@@ -972,6 +972,8 @@ Merged as `9dfe068` (4 commits). Getting it green surfaced three more problems, 
 
 Final CI on PR #5: all 16 checks green. 8 backend build/test jobs (260 tests), 6 UI jobs, and **E2E on GitHub: 77/77** (accounts 21, betting 14, admin 20, lottery 10, reports 12). One admin-ui test was flaky (passed on retry), same as the cold-start flake seen locally.
 
+**`master` is protected by a GitHub repository rule: direct pushes are rejected**, so every change, including docs, goes through a PR.
+
 Tooling: `gh` was installed this session and authenticated with `gh auth login --web` (run it in VS Code's integrated terminal; the chat panel's `!` prefix doesn't execute). Use the full path `C:\Program Files\GitHub CLI\gh.exe` until shells pick up the new PATH.
 
 ### Still open
