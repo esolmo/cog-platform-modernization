@@ -37,6 +37,7 @@ Thumbs.db
 # Logs
 *.log
 npm-debug.log*
+.e2e-logs/
 
 # Env
 .env

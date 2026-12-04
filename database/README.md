@@ -109,3 +109,11 @@ dotnet ef migrations add InitialCreate --output-dir Migrations
 - Migration files: `NNN_PascalCaseName.sql` (three-digit prefix for ordering)
 - Seed files: `NN_snake_case_description.sql`
 - All scripts are T-SQL (SQL Server syntax) for AWS RDS SQL Server SE 15.x
+
+## E2E / Dev Fixtures (`seed/e2e/`)
+
+Dev/CI-only data. **Never run against a shared or production database.**
+
+- `seed/e2e/01_reports_legacy_compat.sql` creates a minimal stand-in for the legacy `COGDB` that reports-service queries (same procedure/table names and result columns), plus the rows `reports-ui/e2e` asserts on. It refuses to run if `dbo.Agent` exists, which means a real legacy COGDB.
+
+Cross-service fixtures (agent1, seedcust1, the NFL game/line) are created through the service APIs by `scripts/e2e/seed.mjs`. That script also applies `04_lottery_games.sql`, `06_betting_sport_types.sql` and the file above. See the root README, "Seed development / E2E data".

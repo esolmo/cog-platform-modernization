@@ -5,8 +5,40 @@ import {
   flexRender,
   getCoreRowModel,
   useReactTable,
+  type Table,
 } from '@tanstack/react-table';
 import { reportsApi, AgentRow, CustomerRow } from '../api/reports';
+
+// Generic so the agents and customers tables (different row types) each render
+// with their own fully typed column defs instead of through a union.
+function ResultsTable<TRow>({ table }: { table: Table<TRow> }) {
+  return (
+    <table className="w-full text-sm">
+      <thead className="bg-gray-50 text-gray-500 text-xs uppercase">
+        {table.getHeaderGroups().map((hg) => (
+          <tr key={hg.id}>
+            {hg.headers.map((h) => (
+              <th key={h.id} className="px-4 py-3 text-left">
+                {flexRender(h.column.columnDef.header, h.getContext())}
+              </th>
+            ))}
+          </tr>
+        ))}
+      </thead>
+      <tbody>
+        {table.getRowModel().rows.map((row) => (
+          <tr key={row.id} className="border-t border-gray-50 hover:bg-gray-50">
+            {row.getVisibleCells().map((cell) => (
+              <td key={cell.id} className="px-4 py-3">
+                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 const agentColumnHelper = createColumnHelper<AgentRow>();
 const agentColumns = [
@@ -68,7 +100,6 @@ export default function AgentsReport() {
   });
 
   const isLoading = mode === 'agents' ? agentsLoading : customersLoading;
-  const table = mode === 'agents' ? agentTable : customerTable;
 
   return (
     <div className="space-y-6">
@@ -133,30 +164,9 @@ export default function AgentsReport() {
             </span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 text-gray-500 text-xs uppercase">
-                {table.getHeaderGroups().map((hg) => (
-                  <tr key={hg.id}>
-                    {hg.headers.map((h) => (
-                      <th key={h.id} className="px-4 py-3 text-left">
-                        {flexRender(h.column.columnDef.header, h.getContext())}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getRowModel().rows.map((row) => (
-                  <tr key={row.id} className="border-t border-gray-50 hover:bg-gray-50">
-                    {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-4 py-3">
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {mode === 'agents'
+              ? <ResultsTable table={agentTable} />
+              : <ResultsTable table={customerTable} />}
           </div>
         </div>
       )}

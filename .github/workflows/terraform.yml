@@ -4,11 +4,11 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'modernization/terraform/**'
+      - 'terraform/**'
   push:
     branches: [main]
     paths:
-      - 'modernization/terraform/**'
+      - 'terraform/**'
 
 env:
   TF_VERSION: '1.6.6'
@@ -22,7 +22,7 @@ jobs:
         env: [dev, staging]
     defaults:
       run:
-        working-directory: modernization/terraform/environments/${{ matrix.env }}
+        working-directory: terraform/environments/${{ matrix.env }}
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tfplan-${{ matrix.env }}
-          path: modernization/terraform/environments/${{ matrix.env }}/tfplan
+          path: terraform/environments/${{ matrix.env }}/tfplan
       - name: Post plan to PR
         if: github.event_name == 'pull_request'
         uses: actions/github-script@v7
@@ -67,7 +67,7 @@ jobs:
     environment: dev
     defaults:
       run:
-        working-directory: modernization/terraform/environments/dev
+        working-directory: terraform/environments/dev
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
@@ -81,6 +81,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: tfplan-dev
-          path: modernization/terraform/environments/dev
+          path: terraform/environments/dev
       - run: terraform init
       - run: terraform apply -auto-approve tfplan

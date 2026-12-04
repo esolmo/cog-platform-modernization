@@ -1,0 +1,138 @@
+name: E2E (Playwright)
+
+# Runs every UI's Playwright suite against a real backend stack:
+# SQL Server + Redis service containers, the .NET services started in Development
+# mode (they apply their own EF migrations), and fixtures from scripts/e2e/seed.mjs.
+#
+# casino-ui is intentionally excluded: casino-service's dev config calls the real
+# external Live Dealer vendor API, and there is no local stub for it yet.
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths-ignore:
+      - 'terraform/**'
+      - '**/*.md'
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'terraform/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_VERSION: '10.0.x'
+  NODE_VERSION: '24'
+  # Must match the sa password in each service's appsettings.Development.json.
+  SA_PASSWORD: 'YourStrong!Passw0rd'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_SA_PASSWORD: 'YourStrong!Passw0rd'
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'YourStrong!Passw0rd' -C -Q 'SELECT 1' -b"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build backend services
+        run: |
+          for svc in auth accounts admin alerts betting lottery reports; do
+            dotnet build "$svc-service/src" -c Debug
+          done
+
+      - name: Start backend services
+        run: |
+          BUILD=0 nohup node scripts/e2e/start-services.mjs > start-services.out 2>&1 &
+          echo "started"
+
+      - name: Seed E2E fixtures
+        env:
+          SQL_CONTAINER: ${{ job.services.mssql.id }}
+        run: node scripts/e2e/seed.mjs
+
+      - name: Install UI dependencies and Playwright browsers
+        id: setup
+        run: |
+          for ui in accounts betting admin lottery reports; do
+            (cd "$ui-ui" && npm ci && npx playwright install --with-deps chromium)
+          done
+
+      - name: accounts-ui E2E
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: accounts-ui
+        run: npx playwright test
+
+      - name: betting-ui E2E
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: betting-ui
+        run: npx playwright test
+
+      - name: admin-ui E2E
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: admin-ui
+        run: npx playwright test
+
+      - name: lottery-ui E2E
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: lottery-ui
+        run: npx playwright test
+
+      - name: reports-ui E2E
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: reports-ui
+        run: npx playwright test
+
+      - name: Upload Playwright reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-reports
+          path: '*-ui/playwright-report'
+          retention-days: 7
+
+      - name: Upload service logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: service-logs
+          path: |
+            .e2e-logs/
+            start-services.out
+          retention-days: 7

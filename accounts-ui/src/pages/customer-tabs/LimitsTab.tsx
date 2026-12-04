@@ -45,7 +45,6 @@ type CasinoFields = z.infer<typeof casinoSchema>;
 function NumField({
   label,
   name,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   register,
   error,
   step = '0.01',
