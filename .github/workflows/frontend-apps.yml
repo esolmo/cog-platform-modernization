@@ -2,15 +2,16 @@ name: Frontend Apps CI/CD
 
 on:
   push:
-    branches: [main, develop]
+    branches: [master, main, develop]
     paths:
-      - 'modernization/betting-ui/**'
-      - 'modernization/accounts-ui/**'
-      - 'modernization/admin-ui/**'
-      - 'modernization/lottery-ui/**'
-      - 'modernization/reports-ui/**'
+      - 'betting-ui/**'
+      - 'accounts-ui/**'
+      - 'admin-ui/**'
+      - 'lottery-ui/**'
+      - 'reports-ui/**'
+      - 'casino-ui/**'
   pull_request:
-    branches: [main, develop]
+    branches: [master, main, develop]
 
 jobs:
   detect-changes:
@@ -21,17 +22,45 @@ jobs:
       admin:    ${{ steps.filter.outputs.admin }}
       lottery:  ${{ steps.filter.outputs.lottery }}
       reports:  ${{ steps.filter.outputs.reports }}
+      casino:   ${{ steps.filter.outputs.casino }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
         id: filter
         with:
           filters: |
-            betting:  ['modernization/betting-ui/**']
-            accounts: ['modernization/accounts-ui/**']
-            admin:    ['modernization/admin-ui/**']
-            lottery:  ['modernization/lottery-ui/**']
-            reports:  ['modernization/reports-ui/**']
+            betting:  ['betting-ui/**']
+            accounts: ['accounts-ui/**']
+            admin:    ['admin-ui/**']
+            lottery:  ['lottery-ui/**']
+            reports:  ['reports-ui/**']
+            casino:   ['casino-ui/**']
+
+  # casino-ui: build + test only. S3/CloudFront deploy is not wired up yet
+  # (no bucket/distribution for it in terraform).
+  build-test-casino-ui:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.casino == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: casino-ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: casino-ui/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run type-check
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
 
   build-test-betting-ui:
     needs: detect-changes
@@ -39,14 +68,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: modernization/betting-ui
+        working-directory: betting-ui
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
-          cache-dependency-path: modernization/betting-ui/package-lock.json
+          cache-dependency-path: betting-ui/package-lock.json
       - run: npm ci
       - name: Type check
         run: npm run type-check
@@ -59,7 +88,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: betting-ui-dist
-          path: modernization/betting-ui/dist
+          path: betting-ui/dist
 
   deploy-betting-ui-dev:
     needs: build-test-betting-ui
@@ -91,14 +120,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: modernization/accounts-ui
+        working-directory: accounts-ui
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
-          cache-dependency-path: modernization/accounts-ui/package-lock.json
+          cache-dependency-path: accounts-ui/package-lock.json
       - run: npm ci
       - name: Type check
         run: npm run type-check
@@ -111,7 +140,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: accounts-ui-dist
-          path: modernization/accounts-ui/dist
+          path: accounts-ui/dist
 
   deploy-accounts-ui-dev:
     needs: build-test-accounts-ui
@@ -143,14 +172,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: modernization/admin-ui
+        working-directory: admin-ui
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
-          cache-dependency-path: modernization/admin-ui/package-lock.json
+          cache-dependency-path: admin-ui/package-lock.json
       - name: Install dependencies
         run: npm ci
       - name: Type check
@@ -163,7 +192,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: admin-ui-dist
-          path: modernization/admin-ui/dist
+          path: admin-ui/dist
 
   deploy-admin-ui-dev:
     needs: build-test-admin-ui
@@ -195,14 +224,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: modernization/lottery-ui
+        working-directory: lottery-ui
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
-          cache-dependency-path: modernization/lottery-ui/package.json
+          cache-dependency-path: lottery-ui/package-lock.json
       - name: Install
         run: npm ci
       - name: Test
@@ -213,7 +242,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lottery-ui-dist
-          path: modernization/lottery-ui/dist
+          path: lottery-ui/dist
 
   deploy-lottery-ui-dev:
     needs: build-test-lottery-ui
@@ -245,14 +274,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: modernization/reports-ui
+        working-directory: reports-ui
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
-          cache-dependency-path: modernization/reports-ui/package.json
+          cache-dependency-path: reports-ui/package-lock.json
       - name: Install
         run: npm ci
       - name: Test
@@ -263,7 +292,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: reports-ui-dist
-          path: modernization/reports-ui/dist
+          path: reports-ui/dist
 
   deploy-reports-ui-dev:
     needs: build-test-reports-ui

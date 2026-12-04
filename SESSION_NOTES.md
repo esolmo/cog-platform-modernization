@@ -937,3 +937,33 @@ All three follow the same pattern established for accounts-ui/betting-ui: since 
 | casino-ui — Playwright E2E | not written (see above) |
 
 ---
+
+## 2026-12-04 session: CI actually runs, E2E in CI, committed E2E seed data, README refresh
+
+### Local prerequisites
+Installed the missing tools via winget: **Terraform 1.17.2, AWS CLI 2.43.2, go-sqlcmd, GitHub CLI 2.106.1**. Already present: .NET SDK 10.0.400, Node 24.19.0, Docker (Rancher Desktop), kubectl 1.37, uv, Playwright Chromium.
+
+### CI was silently broken since the initial commit
+The git root is `modernization/`, but every workflow used `modernization/...` in `paths:` filters, `dorny/paths-filter` rules, `working-directory` and artifact paths. Push triggers never matched and PR jobs would have failed on a missing directory. Fixed in all three workflows. Also: `DOTNET_VERSION` 8.0.x → 10.0.x (all projects target net10.0), Node 20 → 24, and lottery-ui/reports-ui npm cache keyed on `package-lock.json` instead of `package.json`. Added build/test-only jobs for casino-service and casino-ui (no deploy: terraform has no ECR repo or bucket for casino yet).
+
+Since CI was about to run for real, ran every UI's type-check/lint/test/build locally and fixed what would have failed on the first run:
+- accounts-ui: unused `eslint-disable` directive (`--max-warnings 0`).
+- admin-ui: unused `RoleDto` import; `src/test/setup.ts` used `process` with no `@types/node`. Same `setup.ts` issue in lottery-ui and reports-ui broke their `npm run build`. Replaced with a typed `globalThis` lookup.
+- casino-ui: `LoginPage.test.tsx` assigned a plain `vi.fn()` to the type-predicate `axios.isAxiosError`.
+- reports-ui: `AgentsReport.tsx` rendered through a union of two `Table<T>` types, so `flexRender` didn't type-check and the production build failed. Extracted a generic `ResultsTable<TRow>` component.
+
+### E2E seed data is now committed and reproducible
+- `scripts/e2e/start-services.mjs` starts auth/accounts/admin/alerts/betting/lottery/reports in Development, with an optional `SQL_SERVER` override to target a throwaway SQL Server.
+- `scripts/e2e/seed.mjs` creates agent1 / seedcust1 / the NFL game and line **through the service APIs**, and applies `04_lottery_games.sql`, `06_betting_sport_types.sql` and the new `database/seed/e2e/01_reports_legacy_compat.sql` (legacy COGDB stand-in) via `sqlcmd` inside the SQL container. It is idempotent.
+- Gotcha found: lottery-service's port **5060 is on the WHATWG fetch "bad ports" list**, so Node `fetch()` refuses it. The seeder uses `node:http`.
+- Verified from zero: fresh SQL Server container → start-services → seed → **all 77 E2E tests pass** (accounts 21, betting 14, admin 20, lottery 10, reports 12). Re-running the seed is a no-op.
+- Fixed a time-bomb in `reports-ui/e2e`: the "sorting by Amount" test relied on the report's default (today-relative) date range while the seeded rows are dated Aug 2026. It passed on Aug 30 and failed in December. The test now pins From/To.
+
+### New `.github/workflows/e2e.yml`
+SQL Server + Redis service containers → build services → `start-services.mjs` (background) → `seed.mjs` (sqlcmd via `docker exec` into the service container) → Playwright for the 5 UIs. Uploads Playwright reports and service logs on failure. casino-ui is still excluded (real vendor API in dev config). **Not yet executed on GitHub**: first run happens on the next push/PR.
+
+### Still open
+- casino-ui E2E (needs a Live Dealer stub).
+- casino in terraform / deploy jobs.
+- GitHub repo secrets (`AWS_*`, bucket/CF ids) and the `dev` environment don't exist yet, so deploy jobs on `main` will fail until they're configured.
+- Terraform has never been applied against a real AWS account.

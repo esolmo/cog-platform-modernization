@@ -84,6 +84,10 @@ test.describe('Wager Activity report', () => {
 
   test('sorting by clicking the Amount column header does not error', async ({ page }) => {
     await page.getByLabel('Login ID').fill('agent1')
+    // Pin the range to the seeded rows' dates; the report's default range is relative
+    // to today, so relying on it made this test pass only near August 2026.
+    await page.getByLabel('From').fill('2026-08-01')
+    await page.getByLabel('To').fill('2026-09-01')
     await page.getByRole('button', { name: 'Run Report' }).click()
     await expect(page.getByText(/\d+ records/)).toBeVisible({ timeout: 5000 })
 

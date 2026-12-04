@@ -58,7 +58,7 @@ describe('LoginPage', () => {
       response: { data: { title: 'Authentication failed', detail: 'Invalid credentials' }, status: 401 },
     })
     mockedAxios.post = vi.fn().mockRejectedValueOnce(err)
-    mockedAxios.isAxiosError = vi.fn().mockReturnValue(true)
+    mockedAxios.isAxiosError = vi.fn().mockReturnValue(true) as unknown as typeof mockedAxios.isAxiosError
 
     renderPage()
     fireEvent.change(screen.getByLabelText(/username/i), { target: { value: 'bad' } })

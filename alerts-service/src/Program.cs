@@ -167,7 +167,9 @@ try
     app.UseAuthorization();
     app.MapControllers();
     app.MapHub<AlertHub>("/hubs/alerts");
-    app.MapHealthChecks("/health/live");
+    // Liveness = "the process is up". No dependency checks here: a DB/Redis blip must
+    // not make Kubernetes restart every pod. Dependencies are covered by /health/ready.
+    app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = _ => false });
     app.MapHealthChecks("/health/ready");
     Log.Information("[STARTUP] Middleware pipeline configured.");
 

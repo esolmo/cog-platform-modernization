@@ -1,6 +1,6 @@
 # COG Platform Modernization
 
-Modernized architecture for the COG betting and casino management platform. Replaces a 2014-era stack (Delphi Win32 services, WCF, Classic ASP, Node.js) with cloud-native .NET 8 microservices, React TypeScript SPAs, and AWS infrastructure managed via Terraform.
+Modernized architecture for the COG betting and casino management platform. Replaces a 2014-era stack (Delphi Win32 services, WCF, Classic ASP, Node.js) with cloud-native .NET 10 microservices, React TypeScript SPAs, and AWS infrastructure managed via Terraform.
 
 ---
 
@@ -13,57 +13,65 @@ Modernized architecture for the COG betting and casino management platform. Repl
 │  ┌────────────────────────────────────────────────────────────────┐ │
 │  │                        EKS Cluster (cog)                       │ │
 │  │                                                                │ │
-│  │  auth-service    accounts-service   betting-service            │ │
-│  │  :5001           :5002              :5005                      │ │
+│  │  auth-service    accounts-service   admin-service              │ │
+│  │  :5010           :5020              :5030                      │ │
 │  │                                                                │ │
-│  │  admin-service   alerts-service     lottery-service            │ │
-│  │  :5003           :5004 (+SignalR)   :5006                      │ │
+│  │  alerts-service  betting-service    lottery-service            │ │
+│  │  :5040 (SignalR) :5050              :5060                      │ │
 │  │                                                                │ │
-│  │  reports-service                                               │ │
-│  │  :5007                                                         │ │
+│  │  reports-service casino-service                                │ │
+│  │  :5070           :5080                                         │ │
 │  └────────────────────────────────────────────────────────────────┘ │
 │                                                                     │
 │  ┌────────────────────────────────────────────────────────────────┐ │
 │  │              S3 + CloudFront (React SPAs)                      │ │
 │  │                                                                │ │
-│  │  betting-ui      accounts-ui        admin-ui                   │ │
-│  │  lottery-ui      reports-ui                                    │ │
+│  │  betting-ui   accounts-ui   admin-ui                           │ │
+│  │  lottery-ui   reports-ui    casino-ui                          │ │
 │  └────────────────────────────────────────────────────────────────┘ │
 │                                                                     │
 │  RDS SQL Server  ·  ElastiCache Redis  ·  ALB  ·  API Gateway      │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
+Ports shown are the local development ports (`src/Properties/launchSettings.json`).
+
 ---
 
 ## Services
 
-| Service | Port | Description | Replaces |
-|---|---|---|---|
-| [auth-service](auth-service/) | 5001 | JWT auth, refresh tokens, user management | Delphi session + BitPermission bitmask |
-| [accounts-service](accounts-service/) | 5002 | Customers, transactions, agent hierarchy | Accounts desktop + ASP accounts pages |
-| [admin-service](admin-service/) | 5003 | Users, roles, system config, audit log | Admin + LoginsRoles desktops |
-| [alerts-service](alerts-service/) | 5004 | Real-time alerts via SignalR + Redis | Node.js InstantAction (Socket.IO) |
-| [betting-service](betting-service/) | 5005 | Wagers, games, lines, sports | BetMaker desktop + Cog-web-betting |
-| [lottery-service](lottery-service/) | 5006 | Pick3/Pick4 lottery tickets | Lottery WebForms app |
-| [reports-service](reports-service/) | 5007 | Wager/transaction/agent reports | WebReports WebForms app |
+| Service | Dev port | Dev database | Description | Replaces |
+|---|---|---|---|---|
+| [auth-service](auth-service/) | 5010 | `COGDB_Auth` | JWT auth, refresh tokens, user management | Delphi session + BitPermission bitmask |
+| [accounts-service](accounts-service/) | 5020 | `CogAccounts` | Customers, transactions, agent hierarchy; provisions agents/customers into auth + betting | Accounts desktop + ASP accounts pages |
+| [admin-service](admin-service/) | 5030 | `COGDB_Admin` | Users, roles, system config, audit log | Admin + LoginsRoles desktops |
+| [alerts-service](alerts-service/) | 5040 | `COGDB_Alerts` | Real-time alerts via SignalR + Redis | Node.js InstantAction (Socket.IO) |
+| [betting-service](betting-service/) | 5050 | `COGDB_Betting` | Wagers, games, lines, sports | BetMaker desktop + Cog-web-betting |
+| [lottery-service](lottery-service/) | 5060 | `CogLottery` | Pick3/Pick4 lottery tickets | Lottery WebForms app |
+| [reports-service](reports-service/) | 5070 | `COGDB` (legacy) | Wager/transaction/agent reports over the legacy COGDB stored procedures | WebReports WebForms app |
+| [casino-service](casino-service/) | 5080 | `COGDB_Casino` | Live Dealer wallet: register, session, deposit/withdraw | `Cog-web-betting/crazyhorse/` |
 
 ## Front-end Apps
 
-| App | Dev Port | Description | Replaces |
-|---|---|---|---|
-| [betting-ui](betting-ui/) | 5173 | Sport → Game → Wager → Confirmation flow | Cog-web-betting ASP pages + BetMaker desktop |
-| [accounts-ui](accounts-ui/) | 5174 | Customer account dashboard, transactions | Accounts desktop + ASP account pages |
-| [admin-ui](admin-ui/) | 5175 | User/role management, system config | Admin + LoginsRoles desktops |
-| [lottery-ui](lottery-ui/) | 5176 | Pick3/Pick4 ticket purchase | Lottery WebForms |
-| [reports-ui](reports-ui/) | 5177 | Wager/transaction/agent reports | WebReports WebForms |
+| App | Dev port | Talks to | Description | Replaces |
+|---|---|---|---|---|
+| [betting-ui](betting-ui/) | 5173 | auth, betting, alerts | Sport → Game/Line → Wager → Confirmation flow | Cog-web-betting ASP pages + BetMaker desktop |
+| [accounts-ui](accounts-ui/) | 5174 | auth, accounts | Customer account dashboard, transactions, agents | Accounts desktop + ASP account pages |
+| [admin-ui](admin-ui/) | 5175 | auth, admin | User/role management, system config | Admin + LoginsRoles desktops |
+| [lottery-ui](lottery-ui/) | 5176 | lottery | Pick3/Pick4 ticket purchase | Lottery WebForms |
+| [reports-ui](reports-ui/) | 5177 | reports | Wager/transaction/agent reports | WebReports WebForms |
+| [casino-ui](casino-ui/) | 5178 | auth, casino | Live Dealer balance, chip transfer, lobby launch | crazyhorse Classic ASP pages |
+
+Each app's Vite dev server proxies `/api/*` to its backend(s); see `vite.config.ts`.
 
 ## Shared
 
 | Package | Description |
 |---|---|
-| [shared/domain](shared/domain/) | `Cog.Domain` — C# entity classes shared across all services |
-| [database](database/) | EF Core–compatible DDL scripts + seed data |
+| [shared/domain](shared/domain/) | `Cog.Domain`: C# entity classes shared across services |
+| [shared/ui-components](shared/ui-components/) | Shared React components |
+| [database](database/) | DDL scripts, reference seed data, and E2E fixtures |
+| [scripts/e2e](scripts/e2e/) | Local/CI scripts to start the backend and seed E2E fixtures |
 | [terraform](terraform/) | AWS infrastructure-as-code (EKS, RDS, Redis, ALB, S3/CloudFront) |
 
 ---
@@ -72,13 +80,13 @@ Modernized architecture for the COG betting and casino management platform. Repl
 
 | Layer | Technology |
 |---|---|
-| Backend | .NET 8 LTS, ASP.NET Core Web API |
+| Backend | .NET 10, ASP.NET Core Web API |
 | Real-time | ASP.NET Core SignalR + Redis backplane |
-| Frontend | React 18, TypeScript (strict), Vite |
-| Auth | ASP.NET Core Identity, JWT (15 min) + refresh tokens in Redis (7 days) |
-| ORM | Entity Framework Core 8 |
-| Database | SQL Server (RDS on AWS, local SQL Server for dev) |
-| Cache / PubSub | Redis (ElastiCache on AWS, local Redis for dev) |
+| Frontend | React 18, TypeScript (strict), Vite, Tailwind |
+| Auth | JWT (15 min) + refresh tokens in Redis (7 days) |
+| ORM | Entity Framework Core 10 (reports-service: raw ADO.NET over legacy procs) |
+| Database | SQL Server 2022 (RDS on AWS, Docker for dev) |
+| Cache / PubSub | Redis 7 (ElastiCache on AWS, Docker for dev) |
 | Logging | Serilog → CloudWatch Logs |
 | Tracing | OpenTelemetry → AWS X-Ray |
 | Container | Docker (multi-stage builds, non-root user) |
@@ -92,123 +100,141 @@ Modernized architecture for the COG betting and casino management platform. Repl
 
 ## Prerequisites
 
-### Backend
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8)
-- SQL Server (local instance or Docker: `docker run -e ACCEPT_EULA=Y -e SA_PASSWORD=Dev_P@ss1 -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest`)
-- Redis (local or Docker: `docker run -p 6379:6379 redis:7-alpine`)
-- Docker (for integration tests with Testcontainers)
+| Tool | Version | Needed for | Install (Windows) |
+|---|---|---|---|
+| .NET SDK | 10.0.x | Backend build/run/tests | `winget install Microsoft.DotNet.SDK.10` |
+| Node.js | 24 LTS (20+ works) | Frontend apps, E2E scripts | `winget install OpenJS.NodeJS.LTS` |
+| Docker | any recent (Docker Desktop or Rancher Desktop) | SQL Server/Redis containers, Testcontainers | `winget install SUSE.RancherDesktop` |
+| Playwright browsers | per app | E2E tests | `npx playwright install chromium` (in each UI) |
+| Terraform | 1.6+ | Infrastructure | `winget install Hashicorp.Terraform` |
+| AWS CLI | v2 | Deploy, ECR, EKS | `winget install Amazon.AWSCLI` |
+| kubectl | 1.30+ | EKS interaction | `winget install Kubernetes.kubectl` |
+| sqlcmd | optional | Running SQL scripts from the host | `winget install Microsoft.Sqlcmd` |
+| GitHub CLI | optional | PRs, CI runs | `winget install GitHub.cli` |
 
-### Frontend
-- Node.js 20+
-- npm 10+
-
-### Infrastructure
-- Terraform 1.7+
-- AWS CLI (configured with appropriate credentials)
-- `kubectl` (for EKS interaction)
+The E2E seed script runs `sqlcmd` *inside* the SQL Server container, so a host `sqlcmd` is not required for it.
 
 ---
 
-## Quick Start — Local Development
+## Quick Start: Local Development
 
 ### 1. Start dependencies
+
+The services' `appsettings.Development.json` files expect `sa` / `YourStrong!Passw0rd` on `localhost,1433` and Redis on `localhost:6379`.
+
 ```bash
-# SQL Server
 docker run -d --name cog-sql \
-  -e ACCEPT_EULA=Y -e SA_PASSWORD=Dev_P@ss1 \
+  -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=YourStrong!Passw0rd' \
   -p 1433:1433 \
   mcr.microsoft.com/mssql/server:2022-latest
 
-# Redis
-docker run -d --name cog-redis \
-  -p 6379:6379 \
-  redis:7-alpine
+docker run -d --name cog-redis -p 6379:6379 redis:7-alpine
 ```
 
-### 2. Run database migrations
-Each service manages its own schema slice. Run from each service directory:
-```bash
-cd auth-service/src
-dotnet ef database update
+After a reboot just run `docker start cog-sql cog-redis`.
 
-cd ../../accounts-service/src
-dotnet ef database update
+### 2. Databases
 
-# ... repeat for each service
-```
+You do not need to create databases by hand. In `Development`, every EF-based service creates its own database and applies its migrations on startup. auth-service's migrations also seed the `admin` / `Admin123!` user and the system roles.
 
-Or apply the raw SQL scripts in order:
-```bash
-cd database
-# See database/README.md for sqlcmd instructions
-```
+reports-service is the exception: it queries the **legacy 2014 `COGDB`** schema. For local work, either point it at a real legacy database or create the minimal stand-in with `database/seed/e2e/01_reports_legacy_compat.sql` (the seed script below does this for you).
+
+The explicit DDL in [database/migrations](database/) remains available for reviews and for environments where EF migrations can't run. See [database/README.md](database/README.md).
 
 ### 3. Start backend services
+
+One command starts the services in Development mode, each on its dev port, with logs in `.e2e-logs/<service>.log`. Ctrl+C stops all of them.
+
 ```bash
-# Start all services (each in its own terminal or use a process manager)
-cd auth-service/src     && dotnet run
-cd accounts-service/src && dotnet run
-cd admin-service/src    && dotnet run
-cd alerts-service/src   && dotnet run
-cd betting-service/src  && dotnet run
-cd lottery-service/src  && dotnet run
-cd reports-service/src  && dotnet run
+node scripts/e2e/start-services.mjs                    # auth accounts admin alerts betting lottery reports
+node scripts/e2e/start-services.mjs auth casino        # or pick specific services
 ```
 
-### 4. Start frontend apps
+Or run one service on its own: `cd auth-service/src && dotnet run`.
+
+> **Windows port notes:** Windows' Connected Devices Platform service (`svchost`) listens on `0.0.0.0:5040`, so alerts-service ends up bound only to `[::1]:5040`. This works through the Vite proxy; stop `CDPSvc` if you see connection errors to alerts. Port 5060 (lottery-service) is on the browser/`fetch()` "unsafe ports" list. Browsers reach it only via lottery-ui's Vite proxy, and Node scripts must use `node:http` rather than `fetch()`.
+
+### 4. Seed development / E2E data
+
+```bash
+node scripts/e2e/seed.mjs
+```
+
+The script waits for the services and is idempotent. It creates:
+
+| Fixture | Where | Login |
+|---|---|---|
+| `agent1` (MasterAgent) | accounts + auth + betting | `agent1` / `P@ssw0rd!` |
+| `seedcust1` (customer, $1,000 credit) | accounts + betting + auth (`CustomerWeb`) | `seedcust1` / `P@ssw0rd!` |
+| Cowboys @ Eagles, spread −3.5 / −110 | betting | — |
+| NFL/NBA/... sport types | betting (`database/seed/06_betting_sport_types.sql`) | — |
+| Pick 3 / Pick 4 drawings for the next 7 days | lottery (`database/seed/04_lottery_games.sql`) | — |
+| Legacy `COGDB` stand-in + report rows | reports (`database/seed/e2e/01_reports_legacy_compat.sql`) | — |
+| `admin` | auth (EF migration) | `admin` / `Admin123!` |
+
+Cross-service fixtures are created through the services' own APIs, so password hashing and provisioning behave as in production. Lottery drawings are a rolling 7-day window, so re-run the script if the stack has been idle for a week.
+
+Environment overrides: `SQL_CONTAINER` (default `cog-sql`), `SA_PASSWORD`, `SQLCMD`, `AUTH_URL`/`ACCOUNTS_URL`/`BETTING_URL`/`LOTTERY_URL`, `SKIP_SQL=1`.
+
+### 5. Start frontend apps
+
 ```bash
 cd betting-ui   && npm install && npm run dev   # http://localhost:5173
 cd accounts-ui  && npm install && npm run dev   # http://localhost:5174
 cd admin-ui     && npm install && npm run dev   # http://localhost:5175
 cd lottery-ui   && npm install && npm run dev   # http://localhost:5176
 cd reports-ui   && npm install && npm run dev   # http://localhost:5177
+cd casino-ui    && npm install && npm run dev   # http://localhost:5178
 ```
+
+lottery-ui and reports-ui have no login page; they read a JWT from `localStorage.accessToken` (SSO from a sibling app is assumed).
+
+> **casino-service** dev config points at the **real external Live Dealer vendor** (`https://ittds.newland.cr`). Don't run deposit/withdraw flows locally without a sanctioned test account.
 
 ---
 
 ## Running All Tests
 
-### Backend unit tests
+### Backend unit + integration tests (integration tests need Docker)
 ```bash
-# From repo root
-find modernization -name "*.Tests.csproj" | while read p; do
-  dotnet test "$p" --no-build -v minimal
-done
+for sln in */*.sln; do dotnet test "$sln"; done
 ```
-
-### Backend integration tests (requires Docker)
-```bash
-# Testcontainers spins up SQL Server + Redis automatically
-dotnet test auth-service/tests
-dotnet test betting-service/tests
-dotnet test accounts-service/tests
-# ... etc.
-```
+Integration tests use Testcontainers, which starts throwaway SQL Server + Redis containers. They don't touch `cog-sql`.
 
 ### Frontend unit tests
 ```bash
-cd betting-ui  && npm test
-cd accounts-ui && npm test
-# ... etc.
+for ui in *-ui shared/ui-components; do (cd "$ui" && npm test); done
 ```
 
-### E2E tests
+### E2E tests (Playwright)
+Requires steps 1, 3 and 4 above (dependencies running, services started, fixtures seeded). Playwright starts each app's Vite dev server itself.
+
 ```bash
-# Ensure the target service is running first
-cd betting-ui  && npm run test:e2e
-cd accounts-ui && npm run test:e2e
+for ui in accounts betting admin lottery reports; do (cd "$ui-ui" && npx playwright test); done
+```
+
+casino-ui has no E2E suite yet; it needs a local stub for the Live Dealer vendor first.
+
+To run against a throwaway database instead of your dev one:
+```bash
+docker run -d --name cog-sql-e2e -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=YourStrong!Passw0rd' \
+  -p 14330:1433 mcr.microsoft.com/mssql/server:2022-latest
+SQL_SERVER=localhost,14330 node scripts/e2e/start-services.mjs   # terminal 1
+SQL_CONTAINER=cog-sql-e2e node scripts/e2e/seed.mjs               # terminal 2
 ```
 
 ---
 
 ## CI/CD
 
-| Workflow | File | Trigger |
-|---|---|---|
-| .NET services build + test | `.github/workflows/dotnet-services.yml` | Push / PR |
-| Frontend apps build + test | `.github/workflows/frontend-apps.yml` | Push / PR |
-| Terraform validate + plan | `.github/workflows/terraform.yml` | Push / PR |
-| Terraform apply | `.github/workflows/terraform.yml` | Merge to `main` |
+The repository root is this `modernization/` folder; workflow paths are relative to it.
+
+| Workflow | File | Trigger | What it does |
+|---|---|---|---|
+| .NET services | `.github/workflows/dotnet-services.yml` | Push to main/develop (changed services), all PRs | Build + unit/integration tests; on `main`: push image to ECR, deploy to EKS dev |
+| Frontend apps | `.github/workflows/frontend-apps.yml` | Push to main/develop (changed apps), all PRs | Type-check, lint, unit tests, build; on `main`: sync to S3 + CloudFront invalidation |
+| E2E | `.github/workflows/e2e.yml` | PRs, push to main, manual | SQL Server + Redis service containers → start services → `seed.mjs` → Playwright for 5 UIs; uploads reports/logs on failure |
+| Terraform | `.github/workflows/terraform.yml` | Push/PR touching `terraform/**` | Validate + plan (dev, staging); apply dev on `main` |
 
 ---
 
@@ -231,29 +257,37 @@ terraform apply tfplan
 
 Docker images are built and pushed to ECR by GitHub Actions. The EKS deployment uses image tags from the CI pipeline.
 
+> casino-service / casino-ui are not yet wired into Terraform or the deploy jobs.
+
 ---
 
 ## Project Structure
 
 ```
 modernization/
-├── auth-service/           # JWT auth (.NET 8)
-├── betting-service/        # Wagers, games, lines (.NET 8)
-├── betting-ui/             # Web betting SPA (React/TS)
-├── accounts-service/       # Customers, transactions (.NET 8)
+├── auth-service/           # JWT auth (.NET 10)
+├── accounts-service/       # Customers, transactions, agents (.NET 10)
 ├── accounts-ui/            # Account management SPA (React/TS)
-├── admin-service/          # Users, roles, config (.NET 8)
+├── admin-service/          # Users, roles, config (.NET 10)
 ├── admin-ui/               # Admin SPA (React/TS)
-├── alerts-service/         # SignalR real-time alerts (.NET 8)
-├── lottery-service/        # Pick3/Pick4 lottery (.NET 8)
+├── alerts-service/         # SignalR real-time alerts (.NET 10)
+├── betting-service/        # Wagers, games, lines (.NET 10)
+├── betting-ui/             # Web betting SPA (React/TS)
+├── casino-service/         # Live Dealer wallet (.NET 10)
+├── casino-ui/              # Live Dealer SPA (React/TS)
+├── lottery-service/        # Pick3/Pick4 lottery (.NET 10)
 ├── lottery-ui/             # Lottery SPA (React/TS)
-├── reports-service/        # Reporting API (.NET 8)
+├── reports-service/        # Reporting API over legacy COGDB (.NET 10)
 ├── reports-ui/             # Reports dashboard SPA (React/TS)
 ├── shared/
-│   └── domain/             # Cog.Domain shared entity library
+│   ├── domain/             # Cog.Domain shared entity library
+│   └── ui-components/      # Shared React components
 ├── database/
 │   ├── migrations/         # Per-service DDL scripts
 │   └── seed/               # Reference data scripts
+│       └── e2e/            # Dev/CI-only fixtures (legacy COGDB stand-in)
+├── scripts/
+│   └── e2e/                # start-services.mjs, seed.mjs
 └── terraform/
     ├── modules/            # Reusable Terraform modules
     └── environments/       # dev / staging / prod configs
@@ -298,21 +332,22 @@ Each React app follows the same layout:
 
 ## Security Notes
 
-- JWT secret keys in `appsettings.json` are placeholders — **replace with AWS Secrets Manager values before deploying**.
-- The `appsettings.Development.json` files use relaxed settings (e.g., `TrustServerCertificate=True`) for local dev only.
+- JWT secret keys in `appsettings.json` are placeholders. **Replace them with AWS Secrets Manager values before deploying.**
+- The `appsettings.Development.json` files use relaxed settings (e.g., `TrustServerCertificate=True`, a well-known `sa` password) for local dev only.
+- The E2E fixture passwords (`P@ssw0rd!`, `Admin123!`) are for dev/CI only. Never run `scripts/e2e/seed.mjs` against a shared or production environment.
 - All Docker images run as a non-root user (`appuser`).
-- CORS origins are explicitly configured per service — do not use wildcard (`*`) in production.
+- CORS origins are explicitly configured per service. Don't use a wildcard (`*`) in production.
 
 ### JWT Secret Key Setup
 
-All services share a single JWT secret — auth-service **signs** tokens, every other service **validates** them. They must all use the same key.
+All services share a single JWT secret: auth-service **signs** tokens, and every other service **validates** them. They must all use the same key.
 
 **Generate a key (run once, share across all services):**
 ```powershell
 [Convert]::ToBase64String((1..32 | ForEach-Object { [byte](Get-Random -Max 256) }))
 ```
 
-**Configure for local dev** — add to each service's `appsettings.Development.json`:
+**Configure for local dev**: add this to each service's `appsettings.Development.json`:
 ```json
 {
   "Jwt": {
@@ -322,6 +357,6 @@ All services share a single JWT secret — auth-service **signs** tokens, every 
 ```
 The value above is the shared dev key already committed to `appsettings.Development.json` in each service. **Generate a new one for production.**
 
-**Production** — store in AWS Secrets Manager as `cog/jwt-secret-key` and inject as `Jwt__SecretKey` env var in each service's Kubernetes deployment. The Terraform modules provision this automatically.
+**Production**: store the key in AWS Secrets Manager as `cog/jwt-secret-key` and inject it as the `Jwt__SecretKey` env var in each service's Kubernetes deployment. The Terraform modules provision this automatically.
 
-> SQL auth (`User Id=sa;Password=...`) is required for local dev — Windows Authentication (`Trusted_Connection=True`) fails on localhost with SSPI errors.
+> Local dev requires SQL auth (`User Id=sa;Password=...`). Windows Authentication (`Trusted_Connection=True`) fails on localhost with SSPI errors.
