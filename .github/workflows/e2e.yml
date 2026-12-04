@@ -9,12 +9,12 @@ name: E2E (Playwright)
 
 on:
   pull_request:
-    branches: [main, develop]
+    branches: [master, main, develop]
     paths-ignore:
       - 'terraform/**'
       - '**/*.md'
   push:
-    branches: [main]
+    branches: [master, main]
     paths-ignore:
       - 'terraform/**'
       - '**/*.md'

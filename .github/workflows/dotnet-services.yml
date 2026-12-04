@@ -2,7 +2,7 @@ name: .NET Services CI/CD
 
 on:
   push:
-    branches: [main, develop]
+    branches: [master, main, develop]
     paths:
       - 'shared/domain/**'
       - 'auth-service/**'
@@ -15,7 +15,7 @@ on:
       - 'casino-service/**'
   pull_request:
     # Run tests on ALL pull requests to main/develop regardless of path — per project policy
-    branches: [main, develop]
+    branches: [master, main, develop]
 
 env:
   REGISTRY: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com

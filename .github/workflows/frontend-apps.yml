@@ -2,7 +2,7 @@ name: Frontend Apps CI/CD
 
 on:
   push:
-    branches: [main, develop]
+    branches: [master, main, develop]
     paths:
       - 'betting-ui/**'
       - 'accounts-ui/**'
@@ -11,7 +11,7 @@ on:
       - 'reports-ui/**'
       - 'casino-ui/**'
   pull_request:
-    branches: [main, develop]
+    branches: [master, main, develop]
 
 jobs:
   detect-changes:
