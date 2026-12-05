@@ -1,6 +1,6 @@
 # Plan: one source of truth for customers, agents and users (review finding #20)
 
-Status: **agreed**, December 2026 (decisions recorded below). Phase 0 is PR #9. Branch for the work: one PR per phase, below.
+Status: **agreed**, December 2026 (decisions recorded below). Phase 0 is PR #9, phase 1 PR #10, phase 4a PR #11, phase 2 branch `feat/betting-accounts-ids` (based on #10). Branch for the work: one PR per phase, below.
 
 ## Problem
 
@@ -113,6 +113,22 @@ instead of migrating data:
 - betting unit and integration tests pass with a directory fake.
 - E2E (14 betting tests) passes.
 - A canary period in dev compares old and new scope decisions in a log line, and they agree.
+
+**Done (phase 2):**
+
+- Migration `20261205120000_AccountsServiceIds` drops `FK_Wagers_Customers_CustomerId` and
+  `FK_LineShades_Agents_AgentId`, adds `Wagers.CustomerLoginName` and an `(AgentId, Status)`
+  index. It was written by hand: `migrations add` also picked up older snapshot drift, which is
+  a separate follow-up (see betting-service README, Known Issues).
+- The guard is in the migration (THROW 50020 while rows exist) and in
+  `AccountsIdsMigrationGuard` (deletes test rows on Development startup, stops elsewhere).
+- Shades: `LinesController` validates the agent against the directory (unknown → 422,
+  accounts-service down → 503).
+- Limits follow the directory contract: no limits row means no restriction, and 0 means no limit.
+  Parlay legs and parlay payout are now enforced too.
+- `scripts/e2e/seed.mjs` exports `E2E_CUSTOMER_ID` (the accounts id) for the betting-ui suite.
+- Not done: the canary comparison. With no real data, the old and new scope decisions could only
+  be compared on seed data, which the integration tests already cover.
 
 ## Phase 3: remove betting's copies
 

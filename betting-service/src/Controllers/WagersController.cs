@@ -39,7 +39,7 @@ public class WagersController(IWagerService wagerService) : ControllerBase
     public async Task<IActionResult> GetWager(int id, CancellationToken cancellationToken)
     {
         var result = await wagerService.GetWagerByIdAsync(id, cancellationToken);
-        return result.IsSuccess ? Ok(result.Value) : NotFound();
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error, result.ErrorCode);
     }
 
     [HttpGet]

@@ -8,6 +8,7 @@ public class LineShade
 {
     public int Id { get; set; }
     public int LineSetId { get; set; }
+    /// <summary>accounts-service agent id (review finding #20, phase 2).</summary>
     public int AgentId { get; set; }
     public decimal? SpreadAdjustment { get; set; }
     public decimal? HomeMoneyLineAdjustment { get; set; }
@@ -16,5 +17,4 @@ public class LineShade
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public LineSet LineSet { get; set; } = null!;
-    public Agent Agent { get; set; } = null!;
 }

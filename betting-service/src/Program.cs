@@ -79,6 +79,10 @@ try
                     """);
             }
 
+            // Finding #20, phase 2: clear wagers/shades that still hold betting-service ids.
+            await AccountsIdsMigrationGuard.PrepareAsync(db, app.Environment,
+                scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("BettingService.Migrations"));
+
             Log.Information("[STARTUP] Applying pending migrations (will create DB if absent)...");
             await db.Database.MigrateAsync();
             Log.Information("[STARTUP] Migrations complete.");

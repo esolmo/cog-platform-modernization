@@ -4,11 +4,12 @@ using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using Cog.Domain.Common;
 using Cog.Domain.Entities;
+using Cog.ServiceDefaults.Directory;
 using Microsoft.EntityFrameworkCore;
 
 namespace BettingService.Services;
 
-public class LineService(BettingDbContext db, IMapper mapper, ILogger<LineService> logger) : ILineService
+public class LineService(BettingDbContext db, IMapper mapper, IAccountsDirectoryClient directory, ILogger<LineService> logger) : ILineService
 {
     public async Task<Result<LineSetResponse>> GetLinesByGamePeriodAsync(int gamePeriodId, CancellationToken ct)
     {
@@ -67,6 +68,13 @@ public class LineService(BettingDbContext db, IMapper mapper, ILogger<LineServic
             .FirstOrDefaultAsync(l => l.GamePeriodId == gamePeriodId, ct);
 
         if (lineSet is null) return Result.Failure("Line set not found", "NOT_FOUND");
+
+        // Shades are per accounts-service agent (finding #20); refuse ids accounts does not know.
+        var agent = await directory.GetAgentSubtreeAsync(request.AgentId, ct);
+        if (agent.Outcome == DirectoryOutcome.Unavailable)
+            return Result.Failure("accounts-service is unavailable; please retry.", "ACCOUNTS_UNAVAILABLE");
+        if (agent.Outcome == DirectoryOutcome.NotFound)
+            return Result.Failure($"Agent {request.AgentId} does not exist in accounts-service", "AGENT_NOT_FOUND");
 
         var shade = lineSet.Shades.FirstOrDefault(s => s.AgentId == request.AgentId);
         if (shade is null)

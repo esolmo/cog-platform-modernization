@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace BettingService.Tests.Services;
 
 /// <summary>
-/// Seed: master agent "master"(1) → agent "agent1"(2); unrelated agent "agent9"(9).
+/// Directory (accounts-service ids): master agent 1 → agent 2; unrelated agent 9.
 /// Customers: "cust1"(1, active) and "cust2"(2, suspended) under agent 2; "cust3"(3) under agent 9.
 /// Game 1 starts tomorrow (period 1: spread −3.5/−110, ML −150/+130, total 47.5 −110/−110);
 /// game 2 started an hour ago (period 2); game 3 offers no moneyline (period 3).
@@ -21,6 +21,7 @@ public class WagerServiceTests : IDisposable
 {
     private readonly BettingDbContext _db;
     private readonly FakeLedger _ledger = new();
+    private readonly FakeAccountsDirectory _directory = new();
     private readonly TestPrincipalAccessor _principal = new();
     private readonly WagerService _sut;
 
@@ -35,7 +36,8 @@ public class WagerServiceTests : IDisposable
             c => c.AddProfile<BettingService.Mapping.BettingMappingProfile>(),
             NullLoggerFactory.Instance
         ).CreateMapper();
-        _sut = new WagerService(_db, mapper, _principal, new BettingAccessService(_db), _ledger,
+        _sut = new WagerService(_db, mapper, _principal,
+            new BettingAccessService(_directory, NullLogger<BettingAccessService>.Instance), _ledger, _directory,
             TimeProvider.System, NullLogger<WagerService>.Instance);
 
         _principal.SetAdmin();
@@ -61,7 +63,7 @@ public class WagerServiceTests : IDisposable
         result.Value.WinAmount.Should().Be(100m); // -110 line = win 100
         result.Value.WagerType.Should().Be(WagerType.Straight);
         var hold = _ledger.Holds.Should().ContainSingle().Subject;
-        hold.Customer.Should().Be("cust1");
+        hold.Customer.Should().Be("1", "the hold names the accounts-service customer id");
         hold.Amount.Should().Be(110m);
     }
 
@@ -179,11 +181,7 @@ public class WagerServiceTests : IDisposable
     {
         var key = Guid.NewGuid().ToString();
         await _sut.CreateWagerAsync(Straight(key: key), CancellationToken.None);
-        _db.Customers.Add(new Customer
-        {
-            Id = 4, LoginName = "cust4", PasswordHash = "*", FirstName = "A", LastName = "B", AgentId = 2
-        });
-        await _db.SaveChangesAsync();
+        _directory.AddCustomer(4, "cust4", agentId: 2);
 
         var result = await _sut.CreateWagerAsync(Straight(customerId: 4, key: key), CancellationToken.None);
 
@@ -203,7 +201,7 @@ public class WagerServiceTests : IDisposable
     [Fact]
     public async Task Customer_CanWagerForSelf_ButNotForOthers()
     {
-        _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb);
+        _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb, domainId: 1);
 
         (await _sut.CreateWagerAsync(Straight(customerId: 1), CancellationToken.None)).IsSuccess.Should().BeTrue();
         (await _sut.CreateWagerAsync(Straight(customerId: 3), CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
@@ -212,7 +210,7 @@ public class WagerServiceTests : IDisposable
     [Fact]
     public async Task Agent_CanWagerForOwnCustomers_ButNotForAnotherAgents()
     {
-        _principal.Set("master", CogUserType.Agent, CogRoles.MasterAgent);
+        _principal.Set("master", CogUserType.Agent, CogRoles.MasterAgent, domainId: 1);
 
         (await _sut.CreateWagerAsync(Straight(customerId: 1), CancellationToken.None)).IsSuccess.Should().BeTrue();
         (await _sut.CreateWagerAsync(Straight(customerId: 3), CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
@@ -222,7 +220,7 @@ public class WagerServiceTests : IDisposable
     public async Task OtherCustomersWager_IsInvisible()
     {
         var created = await _sut.CreateWagerAsync(Straight(customerId: 3), CancellationToken.None);
-        _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb);
+        _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb, domainId: 1);
 
         (await _sut.GetWagerByIdAsync(created.Value!.Id, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
         (await _sut.GetWagersByCustomerAsync(3, 1, 25, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
@@ -231,7 +229,7 @@ public class WagerServiceTests : IDisposable
     [Fact]
     public async Task Agent_CannotListPendingWagersOfAgentOutsideHierarchy()
     {
-        _principal.Set("agent1", CogUserType.Agent, CogRoles.Agent);
+        _principal.Set("agent1", CogUserType.Agent, CogRoles.Agent, domainId: 2);
 
         (await _sut.GetPendingWagersByAgentAsync(2, 1, 25, CancellationToken.None)).IsSuccess.Should().BeTrue();
         (await _sut.GetPendingWagersByAgentAsync(9, 1, 25, CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
@@ -265,7 +263,7 @@ public class WagerServiceTests : IDisposable
     public async Task CancelWager_ByCustomer_IsForbidden()
     {
         var created = await _sut.CreateWagerAsync(Straight(), CancellationToken.None);
-        _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb);
+        _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb, domainId: 1);
 
         var result = await _sut.CancelWagerAsync(created.Value!.Id, CancellationToken.None);
 
@@ -330,6 +328,120 @@ public class WagerServiceTests : IDisposable
         WagerService.CreateTicketNumber(1, null).Should().HaveLength(32);
     }
 
+    // ── accounts-service directory (finding #20, phase 2) ────────────────────
+
+    [Fact]
+    public async Task CreateWager_RecordsAccountsIdsAndLoginSnapshot()
+    {
+        var result = await _sut.CreateWagerAsync(Straight(), CancellationToken.None);
+
+        var wager = await _db.Wagers.SingleAsync(w => w.Id == result.Value!.Id);
+        (wager.CustomerId, wager.AgentId, wager.CustomerLoginName).Should().Be((1, 2, "cust1"));
+        result.Value!.CustomerLoginName.Should().Be("cust1");
+    }
+
+    [Fact]
+    public async Task CreateWager_UnknownCustomer_IsNotFound() =>
+        (await _sut.CreateWagerAsync(Straight(customerId: 404), CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
+
+    [Fact]
+    public async Task CreateWager_DirectoryDown_FailsWith503_AndHoldsNothing()
+    {
+        _directory.Available = false;
+
+        var result = await _sut.CreateWagerAsync(Straight(), CancellationToken.None);
+
+        result.ErrorCode.Should().Be("ACCOUNTS_UNAVAILABLE");
+        _ledger.Holds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AgentQueries_DirectoryDown_Fail503_NotForbiddenOrEmpty()
+    {
+        var created = await _sut.CreateWagerAsync(Straight(), CancellationToken.None);
+        _principal.Set("agent1", CogUserType.Agent, CogRoles.Agent, domainId: 2);
+        _directory.Available = false;
+
+        (await _sut.GetPendingWagersByAgentAsync(2, 1, 25, CancellationToken.None)).ErrorCode.Should().Be("ACCOUNTS_UNAVAILABLE");
+        (await _sut.GetWagerByIdAsync(created.Value!.Id, CancellationToken.None)).ErrorCode.Should().Be("ACCOUNTS_UNAVAILABLE");
+        (await _sut.CancelWagerAsync(created.Value.Id, CancellationToken.None)).ErrorCode.Should().Be("ACCOUNTS_UNAVAILABLE");
+    }
+
+    [Fact]
+    public async Task Customer_ReadsOwnWagers_WithoutCallingTheDirectory()
+    {
+        await _sut.CreateWagerAsync(Straight(), CancellationToken.None);
+        _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb, domainId: 1);
+        _directory.Available = false;
+
+        var result = await _sut.GetWagersByCustomerAsync(1, 1, 25, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.Items.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AgentTokenWithoutAccountsLink_SeesNothing()
+    {
+        _principal.Set("unlinked", CogUserType.Agent, CogRoles.Agent);   // no domain_id
+
+        (await _sut.CreateWagerAsync(Straight(), CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
+    }
+
+    [Fact]
+    public async Task CustomerMovedToAnotherAgent_IsListedForTheNewAgent()
+    {
+        await _sut.CreateWagerAsync(Straight(), CancellationToken.None);
+        _directory.MoveCustomer(1, newAgentId: 9);
+        _principal.Set("agent9", CogUserType.Agent, CogRoles.Agent, domainId: 9);
+
+        (await _sut.GetWagersByCustomerAsync(1, 1, 25, CancellationToken.None)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CustomerWithoutLimits_IsUnrestricted()
+    {
+        _directory.AddCustomer(5, "nolimits", agentId: 2, noLimits: true);
+
+        (await _sut.CreateWagerAsync(Straight(customerId: 5, risk: 1m), CancellationToken.None)).IsSuccess.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(500, 501, "LIMIT_EXCEEDED")]
+    [InlineData(0, 100000, null)]          // 0 = no limit, as betting has always read it
+    [InlineData(500, 4, "BELOW_MINIMUM")]
+    public void StraightLimits(decimal maxStraight, decimal risk, string? expectedError)
+    {
+        var limits = FakeAccountsDirectory.DefaultLimits with { MaxStraight = maxStraight };
+
+        var result = WagerService.ValidateWagerLimits(limits, Straight(risk: risk));
+
+        result.ErrorCode.Should().Be(expectedError);
+    }
+
+    [Fact]
+    public void Parlay_WithMoreLegsThanAllowed_IsRefused()
+    {
+        var limits = FakeAccountsDirectory.DefaultLimits with { MaxParlayLegs = 2 };
+        var request = new CreateWagerRequest
+        {
+            CustomerId = 1, WagerType = WagerType.Parlay, RiskAmount = 10m,
+            Items = Enumerable.Range(1, 3).Select(i => new WagerItemRequest { GamePeriodId = i }).ToList()
+        };
+
+        WagerService.ValidateWagerLimits(limits, request).ErrorCode.Should().Be("LIMIT_EXCEEDED");
+    }
+
+    [Fact]
+    public void Parlay_PayoutAboveLimit_IsRefused_ZeroMeansNoLimit()
+    {
+        var capped = FakeAccountsDirectory.DefaultLimits with { MaxParlayPayout = 1000m };
+
+        WagerService.ValidateParlayPayout(capped, WagerType.Parlay, 1000.01m).ErrorCode.Should().Be("LIMIT_EXCEEDED");
+        WagerService.ValidateParlayPayout(capped, WagerType.Straight, 5000m).IsSuccess.Should().BeTrue();
+        WagerService.ValidateParlayPayout(capped with { MaxParlayPayout = 0 }, WagerType.Parlay, 1e9m).IsSuccess.Should().BeTrue();
+    }
+
     private void SeedTestData()
     {
         _db.SportTypes.Add(new SportType { Id = 1, Name = "Football", Code = "FB", DisplayOrder = 1 });
@@ -356,15 +468,10 @@ public class WagerServiceTests : IDisposable
             new LineSet { Id = 2, GamePeriodId = 2, Spread = -1m, SpreadJuice = -110m, OfferingSpread = true },
             new LineSet { Id = 3, GamePeriodId = 3, Spread = -2m, SpreadJuice = -110m, OfferingSpread = true, OfferingMoneyLine = false });
 
-        _db.Agents.AddRange(
-            new Agent { Id = 1, LoginName = "master", PasswordHash = "*", Name = "Master" },
-            new Agent { Id = 2, LoginName = "agent1", PasswordHash = "*", Name = "Agent One", ParentAgentId = 1 },
-            new Agent { Id = 9, LoginName = "agent9", PasswordHash = "*", Name = "Agent Nine" });
-
-        _db.Customers.AddRange(
-            new Customer { Id = 1, LoginName = "cust1", PasswordHash = "*", FirstName = "John", LastName = "Doe", AgentId = 2, Status = CustomerStatus.Active },
-            new Customer { Id = 2, LoginName = "cust2", PasswordHash = "*", FirstName = "Jane", LastName = "Doe", AgentId = 2, Status = CustomerStatus.Suspended },
-            new Customer { Id = 3, LoginName = "cust3", PasswordHash = "*", FirstName = "Jim",  LastName = "Roe", AgentId = 9, Status = CustomerStatus.Active });
+        _directory.AddAgent(1).AddAgent(2, parentAgentId: 1).AddAgent(9)
+            .AddCustomer(1, "cust1", agentId: 2)
+            .AddCustomer(2, "cust2", agentId: 2, canWager: false)
+            .AddCustomer(3, "cust3", agentId: 9);
 
         _db.SaveChanges();
     }
@@ -417,12 +524,17 @@ internal sealed class TestPrincipalAccessor : ICurrentPrincipalAccessor
 
     public void SetAdmin() => Set("admin", CogUserType.Employee, CogRoles.Admin);
 
-    public void Set(string loginName, CogUserType userType, string role) =>
-        Current = CogPrincipal.FromClaims(new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim(CogClaimTypes.Subject, "1"),
-            new Claim(CogClaimTypes.LoginName, loginName),
-            new Claim(CogClaimTypes.UserType, ((int)userType).ToString()),
-            new Claim(CogClaimTypes.Role, role)
-        ], "test")));
+    /// <param name="domainId">The accounts-service customer or agent id (the token's domain_id).</param>
+    public void Set(string loginName, CogUserType userType, string role, int? domainId = null)
+    {
+        var claims = new List<Claim>
+        {
+            new(CogClaimTypes.Subject, "1"),
+            new(CogClaimTypes.LoginName, loginName),
+            new(CogClaimTypes.UserType, ((int)userType).ToString()),
+            new(CogClaimTypes.Role, role)
+        };
+        if (domainId is { } id) claims.Add(new Claim(CogClaimTypes.DomainId, id.ToString()));
+        Current = CogPrincipal.FromClaims(new ClaimsPrincipal(new ClaimsIdentity(claims, "test")));
+    }
 }

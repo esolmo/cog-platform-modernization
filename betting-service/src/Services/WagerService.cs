@@ -6,6 +6,7 @@ using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using Cog.Domain.Common;
 using Cog.Domain.Entities;
+using Cog.ServiceDefaults.Directory;
 using Cog.ServiceDefaults.Http;
 using Cog.ServiceDefaults.Ledger;
 using Cog.ServiceDefaults.Security;
@@ -16,6 +17,12 @@ namespace BettingService.Services;
 
 /// <summary>
 /// Wager placement, grading and cancellation.
+/// <para>
+/// Customers, their status and wager limits, and the agent tree belong to accounts-service and
+/// are read through its directory (review finding #20): every customer and agent id here is an
+/// accounts-service id. If accounts-service cannot answer, the request fails with
+/// <c>ACCOUNTS_UNAVAILABLE</c> (503); nothing is guessed.
+/// </para>
 /// <para>
 /// Money: placement puts a hold on the customer's funds in accounts-service (credit check
 /// included), grading settles the hold with the net result, cancellation releases it. The
@@ -28,6 +35,7 @@ public class WagerService(
     ICurrentPrincipalAccessor principalAccessor,
     IBettingAccessService access,
     IAccountsLedgerClient ledger,
+    IAccountsDirectoryClient directory,
     TimeProvider clock,
     ILogger<WagerService> logger) : IWagerService
 {
@@ -39,13 +47,16 @@ public class WagerService(
         if (!WagerPricing.SupportedWagerTypes.Contains(request.WagerType))
             return Fail("NOT_SUPPORTED", $"{request.WagerType} wagers are not available yet.");
 
-        var customer = await db.Customers
-            .Include(c => c.Limits)
-            .FirstOrDefaultAsync(c => c.Id == request.CustomerId, ct);
-        if (customer is null)
+        var lookup = await directory.GetCustomerAsync(request.CustomerId, ct);
+        if (lookup.Outcome == DirectoryOutcome.Unavailable)
+            return AccountsUnavailable<WagerResponse>();
+        if (lookup.Outcome == DirectoryOutcome.NotFound)
             return Fail("NOT_FOUND", "Customer not found");
+        var customer = lookup.Value!;
 
         var scope = await access.GetScopeAsync(Caller, ct);
+        if (scope.IsUnavailable)
+            return AccountsUnavailable<WagerResponse>();
         if (!scope.CanSeeCustomer(customer.Id, customer.AgentId))
         {
             logger.LogWarning("Wager refused: {Caller} may not wager for customer {CustomerId}", Caller.AuditName, customer.Id);
@@ -62,10 +73,10 @@ public class WagerService(
                     : Fail("IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for another customer.");
         }
 
-        if (customer.Status != CustomerStatus.Active)
+        if (!customer.CanWager)
             return Fail("CUSTOMER_INACTIVE", "Customer account is not active");
 
-        var limitCheck = ValidateWagerLimits(customer, request);
+        var limitCheck = ValidateWagerLimits(customer.WagerLimits, request);
         if (!limitCheck.IsSuccess) return limitCheck;
 
         if (request.Items.Select(i => i.GamePeriodId).Distinct().Count() != request.Items.Count)
@@ -97,11 +108,14 @@ public class WagerService(
         }
 
         var winAmount    = WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legLines);
+        var payoutCheck  = ValidateParlayPayout(customer.WagerLimits, request.WagerType, winAmount);
+        if (!payoutCheck.IsSuccess) return payoutCheck;
+
         var ticketNumber = CreateTicketNumber(customer.Id, request.IdempotencyKey);
         var reference    = LedgerReference(ticketNumber);
 
         // 1) Reserve the money. accounts-service performs the authoritative credit check.
-        var hold = await ledger.HoldAsync(reference, LedgerCustomer.ByLoginName(customer.LoginName),
+        var hold = await ledger.HoldAsync(reference, LedgerCustomer.ById(customer.Id),
             request.RiskAmount, $"Wager {ticketNumber}", ct);
         if (!hold.IsSuccess)
         {
@@ -116,8 +130,9 @@ public class WagerService(
         // 2) Record the wager. If that fails, give the money back.
         var wager = new Wager
         {
-            CustomerId     = customer.Id,
-            AgentId        = customer.AgentId,
+            CustomerId        = customer.Id,
+            AgentId           = customer.AgentId,      // the customer's agent at placement
+            CustomerLoginName = customer.LoginName,
             WagerType      = request.WagerType,
             RiskAmount     = request.RiskAmount,
             WinAmount      = winAmount,
@@ -157,7 +172,6 @@ public class WagerService(
             "Wager {WagerId} ({Ticket}) {WagerType} risk {Risk:F2} to win {Win:F2} placed by {Caller} for customer {CustomerId}",
             wager.Id, ticketNumber, wager.WagerType, wager.RiskAmount, wager.WinAmount, Caller.AuditName, customer.Id);
 
-        await db.Entry(wager).Reference(w => w.Customer).LoadAsync(ct);
         foreach (var item in wager.Items)
             item.GamePeriod = periods[item.GamePeriodId];
         return Result<WagerResponse>.Success(mapper.Map<WagerResponse>(wager));
@@ -167,8 +181,10 @@ public class WagerService(
     {
         var wager = await WagersWithDetails().FirstOrDefaultAsync(w => w.Id == id, ct);
         var scope = await access.GetScopeAsync(Caller, ct);
+        if (scope.IsUnavailable)
+            return AccountsUnavailable<WagerResponse>();
 
-        if (wager is null || !scope.CanSeeCustomer(wager.CustomerId, wager.Customer.AgentId))
+        if (wager is null || !scope.CanSeeCustomer(wager.CustomerId, wager.AgentId))
             return Result<WagerResponse>.Failure("Not found", "NOT_FOUND");
         return Result<WagerResponse>.Success(mapper.Map<WagerResponse>(wager));
     }
@@ -177,9 +193,19 @@ public class WagerService(
         int customerId, int page, int pageSize, CancellationToken ct)
     {
         var scope = await access.GetScopeAsync(Caller, ct);
-        var customerAgentId = await db.Customers.Where(c => c.Id == customerId).Select(c => (int?)c.AgentId).FirstOrDefaultAsync(ct);
-        if (customerAgentId is null || !scope.CanSeeCustomer(customerId, customerAgentId.Value))
-            return Result<PagedResult<WagerResponse>>.Failure("Not found", "NOT_FOUND");
+        if (scope.IsUnavailable)
+            return AccountsUnavailable<PagedResult<WagerResponse>>();
+
+        // A customer reading its own wagers needs no lookup; anyone else must be allowed to see
+        // the customer, which depends on the customer's current agent.
+        if (scope.OwnCustomerId != customerId)
+        {
+            var lookup = await directory.GetCustomerAsync(customerId, ct);
+            if (lookup.Outcome == DirectoryOutcome.Unavailable)
+                return AccountsUnavailable<PagedResult<WagerResponse>>();
+            if (lookup.Outcome == DirectoryOutcome.NotFound || !scope.CanSeeCustomer(customerId, lookup.Value!.AgentId))
+                return Result<PagedResult<WagerResponse>>.Failure("Not found", "NOT_FOUND");
+        }
 
         var query = WagersWithDetails()
             .Where(w => w.CustomerId == customerId)
@@ -192,6 +218,8 @@ public class WagerService(
         int agentId, int page, int pageSize, CancellationToken ct)
     {
         var scope = await access.GetScopeAsync(Caller, ct);
+        if (scope.IsUnavailable)
+            return AccountsUnavailable<PagedResult<WagerResponse>>();
         if (!scope.CanSeeAgent(agentId))
             return Result<PagedResult<WagerResponse>>.Failure("You may not view this agent's wagers.", "FORBIDDEN");
 
@@ -308,6 +336,8 @@ public class WagerService(
         int? agentId, int? gameId, int page, int pageSize, CancellationToken ct)
     {
         var scope = await access.GetScopeAsync(Caller, ct);
+        if (scope.IsUnavailable)
+            return AccountsUnavailable<PagedResult<WagerResponse>>();
         if (agentId is { } requested && !scope.CanSeeAgent(requested))
             return Result<PagedResult<WagerResponse>>.Failure("You may not view this agent's wagers.", "FORBIDDEN");
 
@@ -334,11 +364,13 @@ public class WagerService(
 
     public async Task<Result> CancelWagerAsync(int id, CancellationToken ct)
     {
-        var wager = await db.Wagers.Include(w => w.Customer).FirstOrDefaultAsync(w => w.Id == id, ct);
+        var wager = await db.Wagers.FirstOrDefaultAsync(w => w.Id == id, ct);
         var scope = await access.GetScopeAsync(Caller, ct);
-        if (wager is null || !scope.CanSeeCustomer(wager.CustomerId, wager.Customer.AgentId))
+        if (scope.IsUnavailable)
+            return Result.Failure("The wager could not be cancelled right now; please retry.", "ACCOUNTS_UNAVAILABLE");
+        if (wager is null || !scope.CanSeeCustomer(wager.CustomerId, wager.AgentId))
             return Result.Failure("Not found", "NOT_FOUND");
-        if (!scope.IsUnrestricted && !scope.CanSeeAgent(wager.Customer.AgentId))
+        if (!scope.IsUnrestricted && !scope.CanSeeAgent(wager.AgentId))
             return Result.Failure("Only the customer's agent or an administrator can cancel a wager.", "FORBIDDEN");
         if (wager.Status != WagerStatus.Pending)
             return Result.Failure("Only pending wagers can be cancelled", "INVALID_STATE");
@@ -392,7 +424,6 @@ public class WagerService(
     }
 
     private IQueryable<Wager> WagersWithDetails() => db.Wagers
-        .Include(w => w.Customer)
         .Include(w => w.Items).ThenInclude(i => i.GamePeriod).ThenInclude(gp => gp.Game);
 
     private Task<Wager?> FindByIdempotencyKeyAsync(string key, CancellationToken ct) =>
@@ -414,29 +445,43 @@ public class WagerService(
 
     private static Result<WagerResponse> Fail(string code, string message) => Result<WagerResponse>.Failure(message, code);
 
-    private static Result<WagerResponse> ValidateWagerLimits(Customer customer, CreateWagerRequest request)
+    private static Result<T> AccountsUnavailable<T>() =>
+        Result<T>.Failure("accounts-service is unavailable; please retry.", "ACCOUNTS_UNAVAILABLE");
+
+    /// <summary>
+    /// accounts-service limits, with betting's long-standing meaning: no limits configured
+    /// (<c>null</c>) means no restriction, and a maximum of 0 means no limit for that type.
+    /// accounts-service has no reverse limit, so reverses are limited only by the minimum.
+    /// </summary>
+    internal static Result<WagerResponse> ValidateWagerLimits(DirectoryWagerLimits? limits, CreateWagerRequest request)
     {
-        var limits = customer.Limits;
-        if (limits is null) return Result<WagerResponse>.Success(null!); // no limits configured = no restriction
+        if (limits is null) return Result<WagerResponse>.Success(null!);
 
         var max = request.WagerType switch
         {
-            WagerType.Straight => limits.MaxWagerStraight,
-            WagerType.Parlay => limits.MaxWagerParlay,
-            WagerType.Teaser => limits.MaxWagerTeaser,
-            WagerType.IfBet => limits.MaxWagerIfBet,
-            WagerType.Reverse or WagerType.ActionReverse => limits.MaxWagerReverse,
-            _ => 0m
+            WagerType.Straight => limits.MaxStraight,
+            WagerType.Parlay   => limits.MaxParlay,
+            WagerType.Teaser   => limits.MaxTeaser,
+            WagerType.IfBet    => limits.MaxIfBet,
+            _                  => 0m
         };
 
         if (max > 0 && request.RiskAmount > max)
             return Fail("LIMIT_EXCEEDED", $"Wager amount exceeds limit of {max}");
+
+        if (request.WagerType == WagerType.Parlay && limits.MaxParlayLegs > 0 && request.Items.Count > limits.MaxParlayLegs)
+            return Fail("LIMIT_EXCEEDED", $"A parlay may have at most {limits.MaxParlayLegs} legs");
 
         if (request.RiskAmount < limits.MinWager)
             return Fail("BELOW_MINIMUM", $"Wager amount is below minimum of {limits.MinWager}");
 
         return Result<WagerResponse>.Success(null!);
     }
+
+    internal static Result<WagerResponse> ValidateParlayPayout(DirectoryWagerLimits? limits, WagerType type, decimal winAmount) =>
+        type == WagerType.Parlay && limits is { MaxParlayPayout: > 0 } && winAmount > limits.MaxParlayPayout
+            ? Fail("LIMIT_EXCEEDED", $"Parlay payout exceeds limit of {limits.MaxParlayPayout}")
+            : Result<WagerResponse>.Success(null!);
 
     private static async Task<PagedResult<WagerResponse>> ToPagedResultAsync(
         IQueryable<Wager> query, int page, int pageSize, CancellationToken ct)
@@ -457,7 +502,7 @@ public class WagerService(
     {
         Id = w.Id,
         CustomerId = w.CustomerId,
-        CustomerLoginName = w.Customer?.LoginName ?? string.Empty,
+        CustomerLoginName = w.CustomerLoginName,
         WagerType = w.WagerType,
         Status = w.Status,
         RiskAmount = w.RiskAmount,

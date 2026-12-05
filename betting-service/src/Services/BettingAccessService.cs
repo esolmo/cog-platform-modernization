@@ -1,19 +1,22 @@
-using BettingService.Data;
+using Cog.ServiceDefaults.Directory;
 using Cog.ServiceDefaults.Security;
-using Microsoft.EntityFrameworkCore;
 
 namespace BettingService.Services;
 
 /// <summary>
-/// What a caller may see or do in betting-service (review findings #3 and #10).
-/// betting-service has its own Customer/Agent ids, provisioned by login name, so callers are
-/// matched by the token's <c>login_name</c> rather than <c>domain_id</c> (which holds
-/// accounts-service ids).
+/// What a caller may see or do in betting-service (review findings #3, #10 and #20).
+/// All ids are accounts-service ids: a customer is the token's <c>domain_id</c>, and an agent
+/// reaches every agent in its accounts-service subtree (read from the directory).
 /// </summary>
-public sealed record BettingScope(bool IsUnrestricted, int? OwnCustomerId, IReadOnlySet<int> AgentIds)
+/// <param name="IsUnavailable">
+/// accounts-service could not say what the caller may see. Callers answer 503; this is never
+/// treated as "nothing visible", which would look like a missing wager.
+/// </param>
+public sealed record BettingScope(bool IsUnrestricted, int? OwnCustomerId, IReadOnlySet<int> AgentIds, bool IsUnavailable = false)
 {
     public static readonly BettingScope Nothing = new(false, null, new HashSet<int>());
     public static readonly BettingScope Everything = new(true, null, new HashSet<int>());
+    public static readonly BettingScope Unavailable = new(false, null, new HashSet<int>(), IsUnavailable: true);
 
     public bool CanSeeAgent(int agentId) => IsUnrestricted || AgentIds.Contains(agentId);
 
@@ -26,16 +29,18 @@ public interface IBettingAccessService
     Task<BettingScope> GetScopeAsync(CogPrincipal caller, CancellationToken ct);
 }
 
-public sealed class BettingAccessService(BettingDbContext db) : IBettingAccessService
+public sealed class BettingAccessService(IAccountsDirectoryClient directory, ILogger<BettingAccessService> logger)
+    : IBettingAccessService
 {
     private (string Key, BettingScope Scope)? _cached;
 
     public async Task<BettingScope> GetScopeAsync(CogPrincipal caller, CancellationToken ct)
     {
-        var key = $"{caller.UserType}|{caller.LoginName}|{string.Join(',', caller.Roles)}";
+        var key = $"{caller.UserType}|{caller.DomainId}|{string.Join(',', caller.Roles)}";
         if (_cached is { } cached && cached.Key == key) return cached.Scope;
         var scope = await ResolveAsync(caller, ct);
-        _cached = (key, scope);
+        if (!scope.IsUnavailable)
+            _cached = (key, scope);
         return scope;
     }
 
@@ -44,36 +49,26 @@ public sealed class BettingAccessService(BettingDbContext db) : IBettingAccessSe
         if (caller.HasUnrestrictedAccess)
             return BettingScope.Everything;
 
-        if (caller.IsCustomer)
-        {
-            var customerId = await db.Customers.AsNoTracking()
-                .Where(c => c.LoginName == caller.LoginName)
-                .Select(c => (int?)c.Id)
-                .FirstOrDefaultAsync(ct);
-            return customerId is null ? BettingScope.Nothing : new BettingScope(false, customerId, new HashSet<int>());
-        }
+        if (caller.CustomerId is { } customerId)
+            return new BettingScope(false, customerId, new HashSet<int>());
 
-        if (caller.IsAgent)
+        if (caller.AgentId is { } agentId)
         {
-            var edges = await db.Agents.AsNoTracking()
-                .Select(a => new { a.Id, a.ParentAgentId, a.LoginName })
-                .ToListAsync(ct);
-            var root = edges.FirstOrDefault(e => string.Equals(e.LoginName, caller.LoginName, StringComparison.OrdinalIgnoreCase));
-            if (root is null)
-                return BettingScope.Nothing;
-
-            var children = edges.Where(e => e.ParentAgentId.HasValue).ToLookup(e => e.ParentAgentId!.Value, e => e.Id);
-            var subtree = new HashSet<int>();
-            var queue = new Queue<int>([root.Id]);
-            while (queue.Count > 0)
+            var subtree = await directory.GetAgentSubtreeAsync(agentId, ct);
+            switch (subtree.Outcome)
             {
-                var id = queue.Dequeue();
-                if (!subtree.Add(id)) continue;
-                foreach (var child in children[id]) queue.Enqueue(child);
+                case DirectoryOutcome.Found:
+                    return new BettingScope(false, null, subtree.Value!.AgentIds.ToHashSet());
+                case DirectoryOutcome.NotFound:
+                    logger.LogWarning("Agent token for {Login} names agent {AgentId}, which accounts-service does not know",
+                        caller.AuditName, agentId);
+                    return BettingScope.Nothing;
+                default:
+                    return BettingScope.Unavailable;
             }
-            return new BettingScope(false, null, subtree);
         }
 
+        // Employees without Admin, and agent/customer logins not linked to an accounts record.
         return BettingScope.Nothing;
     }
 }

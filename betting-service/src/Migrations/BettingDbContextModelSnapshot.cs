@@ -256,6 +256,7 @@ namespace BettingService.Migrations
                 b.Property<int>("AgentId").HasColumnType("int");
                 b.Property<DateTime>("CreatedAt").HasColumnType("datetime2");
                 b.Property<int>("CustomerId").HasColumnType("int");
+                b.Property<string>("CustomerLoginName").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
                 b.Property<DateTime?>("GradedAt").HasColumnType("datetime2");
                 b.Property<string>("GradedBy").HasMaxLength(100).HasColumnType("nvarchar(100)");
                 b.Property<string>("IdempotencyKey").HasMaxLength(100).HasColumnType("nvarchar(100)");
@@ -269,6 +270,7 @@ namespace BettingService.Migrations
                 b.HasIndex("CreatedAt");
                 b.HasIndex("CustomerId");
                 b.HasIndex("IdempotencyKey").IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL");
+                b.HasIndex("AgentId", "Status");
                 b.ToTable("Wagers");
             });
 
@@ -373,17 +375,11 @@ namespace BettingService.Migrations
 
             modelBuilder.Entity("Cog.Domain.Entities.LineShade", b =>
             {
-                b.HasOne("Cog.Domain.Entities.Agent", "Agent")
-                    .WithMany()
-                    .HasForeignKey("AgentId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
                 b.HasOne("Cog.Domain.Entities.LineSet", "LineSet")
                     .WithMany("Shades")
                     .HasForeignKey("LineSetId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
-                b.Navigation("Agent");
                 b.Navigation("LineSet");
             });
 
@@ -400,16 +396,6 @@ namespace BettingService.Migrations
                     .OnDelete(DeleteBehavior.Restrict);
                 b.Navigation("Customer");
                 b.Navigation("RelatedWager");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.Wager", b =>
-            {
-                b.HasOne("Cog.Domain.Entities.Customer", "Customer")
-                    .WithMany("Wagers")
-                    .HasForeignKey("CustomerId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-                b.Navigation("Customer");
             });
 
             modelBuilder.Entity("Cog.Domain.Entities.WagerItem", b =>
@@ -440,7 +426,6 @@ namespace BettingService.Migrations
                 b.Navigation("Balance");
                 b.Navigation("Limits");
                 b.Navigation("Transactions");
-                b.Navigation("Wagers");
             });
 
             modelBuilder.Entity("Cog.Domain.Entities.Game", b =>
