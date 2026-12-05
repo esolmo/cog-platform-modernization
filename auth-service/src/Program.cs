@@ -31,7 +31,22 @@ try
     Log.Information("[STARTUP] AddApplicationServices complete.");
 
     Log.Information("[STARTUP] Registering JWT authentication...");
-    builder.Services.AddJwtAuthentication(builder.Configuration);
+    builder.Services.AddJwtAuthentication(builder.Configuration, builder.Environment);
+    builder.Services.AddLoginProtection(builder.Configuration);
+
+    // Behind the ALB / ingress the client IP arrives in X-Forwarded-For. Only trust it when
+    // the deployment says a proxy is in front; otherwise a client could spoof the header to
+    // dodge the per-IP login rate limit.
+    if (builder.Configuration.GetValue<bool>("Security:TrustForwardedHeaders"))
+    {
+        builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+                                     | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
+            options.KnownIPNetworks.Clear();
+            options.KnownProxies.Clear();
+        });
+    }
     Log.Information("[STARTUP] AddJwtAuthentication complete.");
 
     Log.Information("[STARTUP] Registering Swagger...");
@@ -66,7 +81,10 @@ try
     }
 
     Log.Information("[STARTUP] Configuring middleware pipeline...");
+    if (app.Configuration.GetValue<bool>("Security:TrustForwardedHeaders"))
+        app.UseForwardedHeaders();
     app.UseSerilogRequestLogging();
+    app.UseRateLimiter();
     app.UseAuthentication();
     app.UseAuthorization();
     app.MapControllers();
@@ -82,6 +100,7 @@ try
 catch (Exception ex) when (ex is not HostAbortedException)
 {
     Log.Fatal(ex, "Auth service terminated unexpectedly");
+    Environment.ExitCode = 1;
 }
 finally
 {

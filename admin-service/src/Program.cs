@@ -1,11 +1,9 @@
 using AdminService.Data;
 using AdminService.Services;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Cog.ServiceDefaults.Security;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Serilog;
-using System.Text;
 using System.Text.Json.Serialization;
 
 Log.Logger = new LoggerConfiguration()
@@ -60,37 +58,9 @@ try
         .ConfigureWarnings(w =>
             w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
 
-    var jwtKey = builder.Configuration["Jwt:SecretKey"]
-        ?? throw new InvalidOperationException("JWT key not configured");
-    var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
-
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-        .AddJwtBearer(options =>
-        {
-            // UseSecurityTokenValidators = true forces legacy JwtSecurityTokenHandler.
-            // Fixes IDX10517 when tokens have no 'kid' header (default from JwtSecurityToken).
-            options.UseSecurityTokenValidators = true;
-
-            options.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKey = signingKey,
-                IssuerSigningKeyResolver = (_, _, _, _) => [signingKey],
-                ValidateIssuer = true,
-                ValidIssuer = builder.Configuration["Jwt:Issuer"],
-                ValidateAudience = true,
-                ValidAudience = builder.Configuration["Jwt:Audience"],
-                ClockSkew = TimeSpan.Zero
-            };
-            options.Events = new JwtBearerEvents
-            {
-                OnAuthenticationFailed = ctx =>
-                {
-                    Log.Warning("[JWT] Authentication failed: {Message}", ctx.Exception.Message);
-                    return Task.CompletedTask;
-                }
-            };
-        });
+    // Shared JWT setup (review finding #1): no fallback key outside Development, and it
+    // registers the service-token handler used to call auth-service below.
+    builder.Services.AddCogJwtAuthentication(builder.Configuration, builder.Environment);
 
     builder.Services.AddAuthorization(options =>
     {
@@ -103,12 +73,14 @@ try
     });
 
     builder.Services.AddHttpContextAccessor();
-    builder.Services.AddHttpClient("auth-service", client =>
+    // Calls to auth-service carry admin-service's own short-lived service token
+    // (review finding #6: no stored admin password).
+    builder.Services.AddHttpClient(AuthProvisioningService.HttpClientName, client =>
     {
         client.BaseAddress = new Uri(
             builder.Configuration["Services:AuthService:BaseUrl"] ?? "http://localhost:5010");
         client.Timeout = TimeSpan.FromSeconds(15);
-    });
+    }).AddHttpMessageHandler<ServiceTokenHandler>();
     builder.Services.AddSingleton<IAuthProvisioningService, AuthProvisioningService>();
     builder.Services.AddScoped<IUserService, UserService>();
     builder.Services.AddScoped<IRoleService, RoleService>();
@@ -173,6 +145,7 @@ try
 catch (Exception ex) when (ex is not HostAbortedException)
 {
     Log.Fatal(ex, "Admin service terminated unexpectedly");
+    Environment.ExitCode = 1;
 }
 finally
 {

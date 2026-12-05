@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using Cog.ServiceDefaults.Ledger;
 using FluentAssertions;
 using LotteryService.Data;
 using LotteryService.Entities;
@@ -74,7 +75,7 @@ public class LotteryIntegrationTests : IAsyncLifetime
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
             DrawingDetailId = drawingId,
-            DateToPlay = DateTime.UtcNow.Date,
+            DateToPlay = LotteryApiFactory.PlayDate,
             PickType = 1, // Straight
             Picks = new[]
             {
@@ -95,7 +96,7 @@ public class LotteryIntegrationTests : IAsyncLifetime
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
             DrawingDetailId = drawingId,
-            DateToPlay = DateTime.UtcNow.Date,
+            DateToPlay = LotteryApiFactory.PlayDate,
             PickType = 2, // Boxed
             Picks = new[]
             {
@@ -117,7 +118,7 @@ public class LotteryIntegrationTests : IAsyncLifetime
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
             DrawingDetailId = drawingId,
-            DateToPlay = DateTime.UtcNow.Date,
+            DateToPlay = LotteryApiFactory.PlayDate,
             PickType = 2, // Boxed
             Picks = new[]
             {
@@ -138,12 +139,43 @@ public class LotteryIntegrationTests : IAsyncLifetime
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
             DrawingDetailId = drawingId,
-            DateToPlay = DateTime.UtcNow.Date,
+            DateToPlay = LotteryApiFactory.PlayDate,
             PickType = 1,
             Picks = new[] { new { Number1 = 5, Number2 = 5, Number3 = 5, Amount = 1m } }
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public async Task PurchaseTicket_ByAgentLogin_Returns403()
+    {
+        // An agent's domain_id is an agent id, never a customer id (review finding #10).
+        var drawingId = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        using var agentClient = _factory.CreateClient();
+        agentClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateTestJwt("Agent", "Agent"));
+
+        var response = await agentClient.PostAsJsonAsync("/api/lottery/tickets", new
+        {
+            DrawingDetailId = drawingId, DateToPlay = LotteryApiFactory.PlayDate, PickType = 1,
+            Picks = new[] { new { Number1 = 1, Number2 = 2, Number3 = 3, Amount = 1m } }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task PreviewPicks_IsAPost_AndExpandsBoxedPicks()
+    {
+        var response = await _client.PostAsJsonAsync("/api/lottery/tickets/preview", new
+        {
+            DrawingDetailId = 1, DateToPlay = LotteryApiFactory.PlayDate, PickType = 2,
+            Picks = new[] { new { Number1 = 1, Number2 = 2, Number3 = 3, Amount = 6m } }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<List<object>>())!.Should().HaveCount(6);
     }
 
     // ── GET /api/lottery/tickets/my ──────────────────────────────────────────────
@@ -154,7 +186,7 @@ public class LotteryIntegrationTests : IAsyncLifetime
         var drawingId = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
         await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
-            DrawingDetailId = drawingId, DateToPlay = DateTime.UtcNow.Date, PickType = 1,
+            DrawingDetailId = drawingId, DateToPlay = LotteryApiFactory.PlayDate, PickType = 1,
             Picks = new[] { new { Number1 = 7, Number2 = 7, Number3 = 7, Amount = 2m } }
         });
 
@@ -208,6 +240,7 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.UseSetting("Jwt:SecretKey", TestSigningKey);
         builder.ConfigureServices(services =>
         {
             var desc = services.SingleOrDefault(d =>
@@ -217,15 +250,23 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddDbContext<LotteryDbContext>(o => o.UseSqlServer(GetTestConnectionString()));
 
             // Avoid a real HTTP dependency on accounts-service in isolated integration tests.
-            services.RemoveAll<IAccountsClient>();
-            services.AddSingleton<IAccountsClient>(new StubAccountsClient());
+            services.RemoveAll<IAccountsLedgerClient>();
+            services.AddSingleton<IAccountsLedgerClient>(new ApprovingLedger());
         });
     }
 
-    private class StubAccountsClient : IAccountsClient
+    /// <summary>The day an open seeded drawing (now + 4h) takes place, even late in the UTC day.</summary>
+    public static DateTime PlayDate => DateTime.UtcNow.AddHours(4).Date;
+
+    public const string TestSigningKey = Cog.ServiceDefaults.Security.JwtSigningKeyGuard.DevelopmentSigningKey;
+
+    private sealed class ApprovingLedger : IAccountsLedgerClient
     {
-        public Task<decimal> GetBalanceAsync(int customerId, CancellationToken ct = default) =>
-            Task.FromResult(10000m);
+        public Task<LedgerResult> HoldAsync(string reference, LedgerCustomer customer, decimal amount, string? description, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
+        public Task<LedgerResult> SettleAsync(string reference, decimal netAmount, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
+        public Task<LedgerResult> ReleaseAsync(string reference, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
+        public Task<LedgerResult> DebitAsync(string reference, LedgerCustomer customer, decimal amount, LedgerEntryType type, string? description, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
+        public Task<LedgerResult> CreditAsync(string reference, LedgerCustomer customer, decimal amount, LedgerEntryType type, string? description, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
     }
 
     /// <summary>
@@ -233,9 +274,9 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// against (see appsettings.json "Jwt" section), matching the claim shape auth-service's
     /// TokenService issues, plus the "customerId"/"agentId" claims TicketsController requires.
     /// </summary>
-    public string GenerateTestJwt()
+    public string GenerateTestJwt(string userType = "Customer", string role = "CustomerWeb")
     {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("6UZhMYYN1EqSmi7rtNvpRBS46WsNbVuYZwXzNft7h8c="));
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestSigningKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var claims = new List<Claim>
@@ -243,11 +284,9 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             new(JwtRegisteredClaimNames.Sub, "1"),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new("login_name", "testcustomer"),
-            new("user_type", "Customer"),
+            new("user_type", userType),
             new("domain_id", "1"),
-            new("customerId", "1"),
-            new("agentId", "1"),
-            new(ClaimTypes.Role, "Customer"),
+            new(ClaimTypes.Role, role),
         };
 
         var token = new JwtSecurityToken(

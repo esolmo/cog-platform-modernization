@@ -1,0 +1,21 @@
+# Build context is the repository root (docker build -f <service>/Dockerfile .).
+# Keep it small and free of local build output, secrets and UI dependencies.
+**/bin/
+**/obj/
+**/logs/
+**/node_modules/
+**/dist/
+**/coverage/
+**/test-results/
+**/playwright-report/
+**/*.user
+**/appsettings.Development.json
+**/.env*
+.git/
+.github/
+.vs/
+.vscode/
+graphify-out/
+terraform/
+database/
+*-ui/

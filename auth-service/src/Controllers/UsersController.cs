@@ -4,7 +4,8 @@ using AuthService.Services;
 using Cog.Domain.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
+using AuthService.Entities;
+using Cog.ServiceDefaults.Security;
 
 namespace AuthService.Controllers;
 
@@ -30,22 +31,33 @@ public class UsersController(IUserService userService) : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetUser(int id, CancellationToken ct)
     {
+        // Users may read their own profile; reading others requires an administrative role.
+        var caller = User.ToCogPrincipal();
+        if (caller.UserId != id && !caller.HasUnrestrictedAccess && !caller.IsInRole(RoleNames.MasterAgent))
+            return Forbid();
+
         var result = await userService.GetUserByIdAsync(id, ct);
         if (!result.IsSuccess) return NotFound();
         return Ok(result.Value);
     }
 
+    /// <summary>
+    /// Admins and internal services (provisioning) may create any login. Master agents may only
+    /// create Agent/SubAgent/CustomerWeb logins that are not linked to a domain entity.
+    /// </summary>
     [HttpPost]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Roles = "Admin,MasterAgent,Service")]
     [ProducesResponseType(typeof(UserInfoResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> CreateUser([FromBody] CreateUserRequest request, CancellationToken ct)
     {
-        request.CreatedBy = User.FindFirstValue("login_name");
-        var result = await userService.CreateUserAsync(request, ct);
+        var result = await userService.CreateUserAsync(request, User.ToCogPrincipal(), ct);
 
         if (!result.IsSuccess)
-            return BadRequest(new ProblemDetails { Title = result.Error });
+            return result.ErrorCode == "FORBIDDEN"
+                ? StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails { Title = result.Error, Status = 403 })
+                : BadRequest(new ProblemDetails { Title = result.Error, Detail = result.ErrorCode });
 
         return CreatedAtAction(nameof(GetUser), new { id = result.Value!.Id }, result.Value);
     }
@@ -56,7 +68,7 @@ public class UsersController(IUserService userService) : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AssignRole(int id, int roleId, CancellationToken ct)
     {
-        var assignedBy = User.FindFirstValue("login_name") ?? "system";
+        var assignedBy = User.ToCogPrincipal().AuditName;
         var result     = await userService.AssignRoleAsync(id, roleId, assignedBy, ct);
 
         if (!result.IsSuccess)
@@ -96,12 +108,9 @@ public class UsersController(IUserService userService) : ControllerBase
         CancellationToken ct)
     {
         // Users can only change their own password unless they are Admin
-        var callerIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier)
-                            ?? User.FindFirstValue("sub");
-        if (!int.TryParse(callerIdClaim, out var callerId)) return Unauthorized();
-
-        var isAdmin = User.IsInRole("Admin");
-        if (callerId != id && !isAdmin)
+        var caller = User.ToCogPrincipal();
+        if (caller.UserId is null && !caller.IsAdmin) return Unauthorized();
+        if (caller.UserId != id && !caller.IsAdmin)
             return Forbid();
 
         var result = await userService.ChangePasswordAsync(id, request, ct);

@@ -11,4 +11,7 @@ public interface IAlertDataService
     Task<string> GetAgentEmailAsync(int agentId, CancellationToken ct = default);
     Task<AlertTicketDto> CreateAlertAsync(CreateAlertRequest request, CancellationToken ct = default);
     Task<bool> DismissAlertAsync(int id, CancellationToken ct = default);
+
+    /// <summary>The agent an alert belongs to, or null when it does not exist.</summary>
+    Task<int?> GetAlertAgentIdAsync(int id, CancellationToken ct = default);
 }

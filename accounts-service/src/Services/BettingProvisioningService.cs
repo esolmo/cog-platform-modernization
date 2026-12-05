@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Text.Json;
 
 namespace AccountsService.Services;
 
@@ -18,9 +17,12 @@ public interface IBettingProvisioningService
         CancellationToken ct = default);
 }
 
+/// <summary>
+/// Mirrors agents/customers into betting-service using a service token (attached by
+/// <c>ServiceTokenHandler</c> on the "betting-service" HttpClient).
+/// </summary>
 public class BettingProvisioningService(
     IHttpClientFactory httpClientFactory,
-    IConfiguration configuration,
     ILogger<BettingProvisioningService> logger) : IBettingProvisioningService
 {
     public Task ProvisionAgentAsync(
@@ -56,44 +58,9 @@ public class BettingProvisioningService(
 
     private async Task ProvisionAsync(string endpoint, object body, string identity, string entityType, CancellationToken ct)
     {
-        var baseUrl = configuration["Services:BettingService:BaseUrl"];
-        if (string.IsNullOrWhiteSpace(baseUrl))
-        {
-            logger.LogWarning("Services:BettingService:BaseUrl not configured. Skipping betting provisioning for {EntityType} {Identity}.",
-                entityType, identity);
-            return;
-        }
-
         try
         {
-            var client = httpClientFactory.CreateClient("betting-service");
-
-            var serviceUsername = configuration["Services:AuthService:ServiceAccount:Username"];
-            var servicePassword = configuration["Services:AuthService:ServiceAccount:Password"];
-
-            if (string.IsNullOrWhiteSpace(serviceUsername) || string.IsNullOrWhiteSpace(servicePassword))
-            {
-                logger.LogWarning("Auth service account credentials not configured. Skipping betting provisioning for {Identity}.", identity);
-                return;
-            }
-
-            var authClient = httpClientFactory.CreateClient("auth-service");
-            var loginResp = await authClient.PostAsJsonAsync("/api/auth/login",
-                new { loginName = serviceUsername, password = servicePassword }, ct);
-
-            if (!loginResp.IsSuccessStatusCode)
-            {
-                logger.LogWarning("Auth-service login failed ({Status}) for service account. Skipping betting provisioning for {Identity}.",
-                    loginResp.StatusCode, identity);
-                return;
-            }
-
-            var loginData  = await loginResp.Content.ReadFromJsonAsync<JsonElement>(ct);
-            var accessToken = loginData.GetProperty("accessToken").GetString();
-
-            client.DefaultRequestHeaders.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
-
+            var client = httpClientFactory.CreateClient(ServiceClientNames.BettingService);
             var resp = await client.PostAsJsonAsync(endpoint, body, ct);
 
             if (resp.IsSuccessStatusCode)
@@ -105,9 +72,9 @@ public class BettingProvisioningService(
                     resp.StatusCode, entityType, identity, bodyText);
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            logger.LogWarning(ex, "Exception while provisioning {EntityType} {Identity} in betting-service. Created locally only.",
+            logger.LogWarning(ex, "Could not reach betting-service to provision {EntityType} {Identity}. Created locally only.",
                 entityType, identity);
         }
     }

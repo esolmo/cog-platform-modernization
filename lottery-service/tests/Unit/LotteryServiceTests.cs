@@ -5,6 +5,7 @@ using LotteryService.Models;
 using LotteryService.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Cog.ServiceDefaults.Ledger;
 using Moq;
 using Xunit;
 
@@ -13,7 +14,9 @@ namespace LotteryService.Tests.Unit;
 public class LotteryServiceTests : IDisposable
 {
     private readonly LotteryDbContext _db;
-    private readonly Mock<IAccountsClient> _accountsClientMock;
+    /// <summary>Fixed clock (10:00 UTC) so drawing-time arithmetic never straddles midnight.</summary>
+    private static readonly DateTime Now = new(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+    private readonly Mock<IAccountsLedgerClient> _ledger = new();
     private readonly LotteryGameService _service;
 
     public LotteryServiceTests()
@@ -24,8 +27,10 @@ public class LotteryServiceTests : IDisposable
         _db = new LotteryDbContext(options);
         _db.Database.EnsureCreated();
 
-        _accountsClientMock = new Mock<IAccountsClient>();
-        _service = new LotteryGameService(_db, _accountsClientMock.Object, NullLogger<LotteryGameService>.Instance);
+        _ledger.Setup(l => l.DebitAsync(It.IsAny<string>(), It.IsAny<LedgerCustomer>(), It.IsAny<decimal>(),
+                It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(LedgerResult.Ok);
+        _service = new LotteryGameService(_db, _ledger.Object, new FixedClock(Now), NullLogger<LotteryGameService>.Instance);
 
         SeedTestData();
     }
@@ -36,7 +41,7 @@ public class LotteryServiceTests : IDisposable
         var drawings = await _service.GetAvailableDrawingsAsync(1);
 
         drawings.Should().HaveCount(2);
-        drawings.Should().AllSatisfy(d => d.DrawingDate.Should().BeAfter(DateTime.UtcNow));
+        drawings.Should().AllSatisfy(d => d.DrawingDate.Should().BeAfter(Now));
     }
 
     [Fact]
@@ -48,14 +53,19 @@ public class LotteryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAvailableDrawings_ExcludesDrawingsPastTheirSalesCutoff()
+    {
+        var drawings = await _service.GetAvailableDrawingsAsync(1);
+
+        drawings.Should().NotContain(d => d.Name == "Imminent Draw");
+    }
+
+    [Fact]
     public async Task PurchaseTicket_WithSufficientBalance_Succeeds()
     {
-        _accountsClientMock.Setup(c => c.GetBalanceAsync(1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(500m);
-
         var request = new PurchaseRequest(
             DrawingDetailId: 1,
-            DateToPlay: DateTime.UtcNow.Date.AddDays(1),
+            DateToPlay: Now.Date.AddDays(1),
             PickType: PickType.Straight,
             Picks: [new PickRequest(1, 2, 3, 0, 5m)]);
 
@@ -63,17 +73,21 @@ public class LotteryServiceTests : IDisposable
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.Total.Should().Be(5m);
+        result.Value.EventDate.Should().Be(Now.Date.AddDays(1).AddHours(16), "the 16:00 drawing on the day played");
+        _ledger.Verify(l => l.DebitAsync(It.Is<string>(r => r.StartsWith("lottery:ticket:")), LedgerCustomer.ById(1), 5m,
+            It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task PurchaseTicket_WithInsufficientBalance_ReturnsFailure()
     {
-        _accountsClientMock.Setup(c => c.GetBalanceAsync(1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1m);
+        _ledger.Setup(l => l.DebitAsync(It.IsAny<string>(), It.IsAny<LedgerCustomer>(), It.IsAny<decimal>(),
+                It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LedgerResult(LedgerOutcome.InsufficientCredit, "INSUFFICIENT_CREDIT", "available 1.00"));
 
         var request = new PurchaseRequest(
             DrawingDetailId: 1,
-            DateToPlay: DateTime.UtcNow.Date.AddDays(1),
+            DateToPlay: Now.Date.AddDays(1),
             PickType: PickType.Straight,
             Picks: [new PickRequest(1, 2, 3, 0, 50m)]);
 
@@ -81,17 +95,85 @@ public class LotteryServiceTests : IDisposable
 
         result.IsSuccess.Should().BeFalse();
         result.ErrorCode.Should().Be("INSUFFICIENT_BALANCE");
+        _db.LotteryTickets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PurchaseTicket_AccountsUnavailable_StoresNothing()
+    {
+        _ledger.Setup(l => l.DebitAsync(It.IsAny<string>(), It.IsAny<LedgerCustomer>(), It.IsAny<decimal>(),
+                It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LedgerResult(LedgerOutcome.Unavailable, "ACCOUNTS_UNAVAILABLE"));
+
+        var result = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(1, Now.Date, PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
+
+        result.ErrorCode.Should().Be("ACCOUNTS_UNAVAILABLE");
+        _db.LotteryTickets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PurchaseTicket_AfterSalesCutoff_IsRefused_AndChargesNothing()
+    {
+        // Drawing 4 is at 10:03 today with a 5-minute cutoff: sales closed at 09:58.
+        var result = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(4, Now.Date, PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
+
+        result.ErrorCode.Should().Be("SALES_CLOSED");
+        _ledger.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task PurchaseTicket_ForAPastDay_IsRefused()
+    {
+        var result = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(1, Now.Date.AddDays(-1), PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
+
+        result.ErrorCode.Should().Be("SALES_CLOSED");
+    }
+
+    [Fact]
+    public async Task PurchaseTicket_TooFarAhead_IsRefused()
+    {
+        var result = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(1, Now.Date.AddDays(LotteryGameService.MaxAdvancePlayDays + 1), PickType.Straight,
+                [new PickRequest(1, 2, 3, 0, 5m)]));
+
+        result.ErrorCode.Should().Be("DATE_OUT_OF_RANGE");
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-5, 1)]
+    [InlineData(1000.01, 1)]
+    [InlineData(5, 10)]
+    [InlineData(5, -1)]
+    public async Task PurchaseTicket_InvalidPick_IsRejected(decimal amount, int digit)
+    {
+        var result = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(1, Now.Date.AddDays(1), PickType.Straight, [new PickRequest(digit, 2, 3, 0, amount)]));
+
+        result.ErrorCode.Should().Be("INVALID_REQUEST");
+        _ledger.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetTicket_ForAnotherCustomer_ReturnsNull()
+    {
+        var bought = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(1, Now.Date.AddDays(1), PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
+
+        (await _service.GetTicketAsync(bought.Value!.Id, ownerCustomerId: 1)).Should().NotBeNull();
+        (await _service.GetTicketAsync(bought.Value.Id, ownerCustomerId: 2)).Should().BeNull();
+        (await _service.GetTicketAsync(bought.Value.Id, ownerCustomerId: null)).Should().NotBeNull();
     }
 
     [Fact]
     public async Task PurchaseTicket_WithExpiredDrawing_ReturnsFailure()
     {
-        _accountsClientMock.Setup(c => c.GetBalanceAsync(1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(500m);
-
         var request = new PurchaseRequest(
             DrawingDetailId: 99, // expired drawing id
-            DateToPlay: DateTime.UtcNow.Date.AddDays(1),
+            DateToPlay: Now.Date.AddDays(1),
             PickType: PickType.Straight,
             Picks: [new PickRequest(1, 2, 3, 0, 5m)]);
 
@@ -154,16 +236,13 @@ public class LotteryServiceTests : IDisposable
     [Fact]
     public async Task GetCustomerTickets_ReturnsOnlyCustomerTickets()
     {
-        _accountsClientMock.Setup(c => c.GetBalanceAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1000m);
-
-        var request = new PurchaseRequest(1, DateTime.UtcNow.Date.AddDays(1), PickType.Straight,
+        var request = new PurchaseRequest(1, Now.Date.AddDays(1), PickType.Straight,
             [new PickRequest(1, 2, 3, 0, 5m)]);
         await _service.PurchaseTicketAsync(1, 10, request);
         await _service.PurchaseTicketAsync(2, 10, request); // different customer
 
         var customer1Tickets = await _service.GetCustomerTicketsAsync(1, null, null);
-        customer1Tickets.Should().AllSatisfy(t => t.Id.Should().BePositive());
+        customer1Tickets.Should().ContainSingle();
     }
 
     private void SeedTestData()
@@ -174,21 +253,31 @@ public class LotteryServiceTests : IDisposable
             new DrawingDetail
             {
                 Id = 1, LotteryGameId = 1, Name = "Morning Draw",
-                DrawingDate = DateTime.UtcNow.AddHours(6), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
+                DrawingDate = Now.AddHours(6), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
             },
             new DrawingDetail
             {
                 Id = 2, LotteryGameId = 1, Name = "Evening Draw",
-                DrawingDate = DateTime.UtcNow.AddHours(12), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
+                DrawingDate = Now.AddHours(12), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
             },
             new DrawingDetail
             {
                 Id = 3, LotteryGameId = 1, Name = "Past Draw",
-                DrawingDate = DateTime.UtcNow.AddHours(-2), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
+                DrawingDate = Now.AddHours(-2), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
+            },
+            new DrawingDetail
+            {
+                Id = 4, LotteryGameId = 1, Name = "Imminent Draw",
+                DrawingDate = Now.AddMinutes(3), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
             }
         );
         _db.SaveChanges();
     }
 
     public void Dispose() => _db.Dispose();
+
+    private sealed class FixedClock(DateTime utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(utcNow);
+    }
 }

@@ -15,12 +15,32 @@ spec:
       labels:
         app: lottery-service
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      automountServiceAccountToken: false
       containers:
         - name: lottery-service
           image: ${ECR_REGISTRY}/cog/lottery-service:${IMAGE_TAG}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: logs
+              mountPath: /app/logs
+            - name: tmp
+              mountPath: /tmp
           ports:
             - containerPort: 8080
           env:
+            - name: Services__AccountsService__BaseUrl
+              value: "http://accounts-service"
             - name: ASPNETCORE_ENVIRONMENT
               value: "Production"
             - name: ConnectionStrings__DefaultConnection
@@ -37,8 +57,6 @@ spec:
               value: "cog-auth-service"
             - name: Jwt__Audience
               value: "cog-services"
-            - name: Services__Accounts
-              value: "http://accounts-service"
           resources:
             requests:
               memory: "128Mi"
@@ -58,6 +76,11 @@ spec:
               port: 8080
             initialDelaySeconds: 5
             periodSeconds: 10
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

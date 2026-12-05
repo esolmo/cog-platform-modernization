@@ -3,13 +3,12 @@ using AuthService.Data;
 using AuthService.Services;
 using FluentValidation;
 using FluentValidation.AspNetCore;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Cog.ServiceDefaults.Security;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
-using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
-using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 
 namespace AuthService.Extensions;
 
@@ -36,7 +35,7 @@ public static class ServiceCollectionExtensions
         services.AddValidatorsFromAssemblyContaining<Program>();
         services.AddFluentValidationAutoValidation();
 
-        services.AddScoped<ITokenService, TokenService>();
+        services.AddSingleton<ITokenService, TokenService>();
         services.AddScoped<IAuthService,  AuthService.Services.AuthService>();
         services.AddScoped<IUserService,  UserService>();
 
@@ -49,54 +48,50 @@ public static class ServiceCollectionExtensions
 
     public static IServiceCollection AddJwtAuthentication(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
-        var jwtSection = configuration.GetSection(JwtOptions.SectionName);
-        var key        = Encoding.UTF8.GetBytes(jwtSection["SecretKey"]!);
-
-        var logger = LoggerFactory.Create(b => b.AddConsole()).CreateLogger("JwtAuth");
-        var keyFingerprint = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(key));
-        logger.LogInformation(
-            "[JWT] Validation key fingerprint: {Fp} | SecretKey length: {Len} | Issuer: {Iss} | Audience: {Aud}",
-            keyFingerprint, jwtSection["SecretKey"]?.Length ?? 0,
-            jwtSection["Issuer"], jwtSection["Audience"]);
-
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer(opts =>
-            {
-                // Force the legacy JwtSecurityTokenHandler for validation so it matches
-                // the handler used in TokenService.GenerateAccessToken (JwtSecurityToken).
-                // The new default JsonWebTokenHandler (NET 7+) rejects tokens with no 'kid'
-                // header, which JwtSecurityTokenHandler does not emit.
-                opts.UseSecurityTokenValidators = true;
-
-                opts.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateIssuer           = true,
-                    ValidateAudience         = true,
-                    ValidateLifetime         = true,
-                    ValidateIssuerSigningKey = true,
-                    ValidIssuer              = jwtSection["Issuer"],
-                    ValidAudience            = jwtSection["Audience"],
-                    IssuerSigningKey         = new SymmetricSecurityKey(key),
-                    ClockSkew                = TimeSpan.Zero
-                };
-
-                opts.Events = new JwtBearerEvents
-                {
-                    OnAuthenticationFailed = ctx =>
-                    {
-                        var log = ctx.HttpContext.RequestServices
-                            .GetRequiredService<ILogger<JwtBearerEvents>>();
-                        log.LogWarning(ctx.Exception,
-                            "[JWT] Authentication failed: {Type} — {Message}",
-                            ctx.Exception.GetType().Name, ctx.Exception.Message);
-                        return Task.CompletedTask;
-                    }
-                };
-            });
-
+        // Same validation as every other service; refuses to start with a missing, weak or
+        // committed-development signing key outside Development/Testing.
+        services.AddCogJwtAuthentication(configuration, environment);
         services.AddAuthorization();
+        return services;
+    }
+
+    /// <summary>
+    /// Brute-force protection for the anonymous credential endpoints: a per-client-IP fixed
+    /// window on /api/auth/login and /api/auth/refresh (see <see cref="AuthRateLimiting"/>),
+    /// plus the per-login lockout in <see cref="ILoginAttemptTracker"/>.
+    /// </summary>
+    public static IServiceCollection AddLoginProtection(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<LoginLockoutOptions>(configuration.GetSection(LoginLockoutOptions.SectionName));
+        services.AddScoped<ILoginAttemptTracker, DistributedLoginAttemptTracker>();
+
+        var limits = configuration.GetSection(AuthRateLimiting.SectionName).Get<AuthRateLimiting>() ?? new AuthRateLimiting();
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy(AuthRateLimiting.LoginPolicy, httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit          = limits.PermitLimit,
+                        Window               = TimeSpan.FromSeconds(limits.WindowSeconds),
+                        QueueLimit           = 0,
+                        AutoReplenishment    = true
+                    }));
+            options.OnRejected = (context, _) =>
+            {
+                context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("AuthService.RateLimiting")
+                    .LogWarning("Login rate limit exceeded for {ClientIp} on {Path}",
+                        context.HttpContext.Connection.RemoteIpAddress, context.HttpContext.Request.Path);
+                return ValueTask.CompletedTask;
+            };
+        });
+
         return services;
     }
 
@@ -135,4 +130,14 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+}
+
+/// <summary>Per-client-IP limit for the anonymous credential endpoints.</summary>
+public sealed class AuthRateLimiting
+{
+    public const string SectionName = "Security:LoginRateLimit";
+    public const string LoginPolicy = "login";
+
+    public int PermitLimit   { get; set; } = 20;
+    public int WindowSeconds { get; set; } = 60;
 }

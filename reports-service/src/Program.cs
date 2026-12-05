@@ -1,9 +1,8 @@
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.Tokens;
+using Cog.ServiceDefaults.Security;
 using Microsoft.OpenApi.Models;
+using ReportsService.Controllers;
 using ReportsService.Services;
 using Serilog;
-using System.Text;
 using System.Text.Json.Serialization;
 
 Log.Logger = new LoggerConfiguration()
@@ -30,44 +29,16 @@ try
 
     Log.Information("[STARTUP] Registering services...");
 
-    var jwtSettings = builder.Configuration.GetSection("Jwt");
-    var reportsSigningKey = new SymmetricSecurityKey(
-        Encoding.UTF8.GetBytes(jwtSettings["SecretKey"]!));
-
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-        .AddJwtBearer(opts =>
-        {
-            // UseSecurityTokenValidators = true forces legacy JwtSecurityTokenHandler.
-            // Fixes IDX10517 when tokens have no 'kid' header (default from JwtSecurityToken).
-            opts.UseSecurityTokenValidators = true;
-
-            opts.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuer = true,
-                ValidateAudience = true,
-                ValidateLifetime = true,
-                ValidateIssuerSigningKey = true,
-                ValidIssuer = jwtSettings["Issuer"],
-                ValidAudience = jwtSettings["Audience"],
-                IssuerSigningKey = reportsSigningKey,
-                IssuerSigningKeyResolver = (_, _, _, _) => [reportsSigningKey]
-            };
-            opts.Events = new JwtBearerEvents
-            {
-                OnAuthenticationFailed = ctx =>
-                {
-                    Log.Warning("[JWT] Authentication failed: {Message}", ctx.Exception.Message);
-                    return Task.CompletedTask;
-                }
-            };
-        });
-
+    // Shared JWT setup: validates issuer/audience/lifetime and refuses to start outside
+    // Development without a real signing key (review finding #1).
+    builder.Services.AddCogJwtAuthentication(builder.Configuration, builder.Environment);
     builder.Services.AddAuthorization(opts =>
     {
-        opts.AddPolicy("CanViewReports", policy =>
-            policy.RequireClaim("permission", "Reports.View", "Reports.Export"));
+        opts.AddPolicy(ReportsPolicies.CanViewReports, policy =>
+            policy.RequireClaim(CogClaimTypes.Permission, "Reports.View", "Reports.Export"));
     });
 
+    builder.Services.AddScoped<IReportAccessService, ReportAccessService>();
     builder.Services.AddScoped<IReportsService, ReportsDataService>();
     builder.Services.AddControllers()
         .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -130,6 +101,7 @@ try
 catch (Exception ex) when (ex is not HostAbortedException)
 {
     Log.Fatal(ex, "Reports service terminated unexpectedly");
+    Environment.ExitCode = 1;
 }
 finally
 {

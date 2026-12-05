@@ -1,13 +1,12 @@
 using BettingService.Data;
 using BettingService.Services;
-using Cog.Domain.Common;
+using Cog.ServiceDefaults.Http;
+using Cog.ServiceDefaults.Ledger;
+using Cog.ServiceDefaults.Security;
 using FluentValidation;
 using FluentValidation.AspNetCore;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
-using System.Text;
 using System.Text.Json.Serialization;
 
 namespace BettingService.Extensions;
@@ -18,7 +17,8 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddControllers()
+        // Audit fields (GradedBy, CreatedBy, ...) come from the token, never the request body.
+        services.AddControllers(o => o.Filters.Add<AuditStampingFilter>())
             .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         services.AddEndpointsApiExplorer();
 
@@ -36,8 +36,9 @@ public static class ServiceCollectionExtensions
         services.AddFluentValidationAutoValidation();
         services.AddAutoMapper(cfg => cfg.AddMaps(typeof(Program).Assembly));
 
-        services.AddHttpContextAccessor();
-        services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddScoped<IBettingAccessService, BettingAccessService>();
+        services.AddAccountsLedgerClient(configuration);
 
         services.AddScoped<IWagerService, WagerService>();
         services.AddScoped<IGameService, GameService>();
@@ -52,44 +53,10 @@ public static class ServiceCollectionExtensions
 
     public static IServiceCollection AddJwtAuthentication(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
-        var jwtSection = configuration.GetSection("Jwt");
-        var key = Encoding.UTF8.GetBytes(jwtSection["SecretKey"]!);
-
-        var signingKey = new SymmetricSecurityKey(key);
-
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer(opts =>
-            {
-                // UseSecurityTokenValidators = true forces legacy JwtSecurityTokenHandler.
-                // Fixes IDX10517 when tokens have no 'kid' header (default from JwtSecurityToken).
-                opts.UseSecurityTokenValidators = true;
-
-                opts.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateIssuer = true,
-                    ValidateAudience = true,
-                    ValidateLifetime = true,
-                    ValidateIssuerSigningKey = true,
-                    ValidIssuer = jwtSection["Issuer"],
-                    ValidAudience = jwtSection["Audience"],
-                    IssuerSigningKey = signingKey,
-                    IssuerSigningKeyResolver = (_, _, _, _) => [signingKey]
-                };
-                opts.Events = new JwtBearerEvents
-                {
-                    OnAuthenticationFailed = ctx =>
-                    {
-                        var logger = ctx.HttpContext.RequestServices
-                            .GetRequiredService<ILogger<JwtBearerEvents>>();
-                        logger.LogWarning(ctx.Exception,
-                            "[JWT] Authentication failed: {Message}", ctx.Exception.Message);
-                        return Task.CompletedTask;
-                    }
-                };
-            });
-
+        services.AddCogJwtAuthentication(configuration, environment);
         services.AddAuthorization();
         return services;
     }

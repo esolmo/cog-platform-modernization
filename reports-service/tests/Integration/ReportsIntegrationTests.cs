@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using FluentAssertions;
+using Cog.ServiceDefaults.Security;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
@@ -166,6 +167,60 @@ public class ReportsIntegrationTests : IAsyncLifetime
         rows![0].LoginName.Should().Be("specific");
     }
 
+    [Fact]
+    public async Task GetChangedTransactions_AgentToken_SeesOwnSubAgentButNotSibling()
+    {
+        await _factory.SeedSubAgentAsync(parentAgentId: 40, agentId: 41);
+        await _factory.SeedCustomerAsync(401, "subplayer", agentId: 41);
+        await _factory.SeedCustomerAsync(402, "siblingplayer", agentId: 42);
+        var when = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        await _factory.SeedChangedTransactionAsync(401, when, "Adjustment", 5m, null, "REF-401");
+        await _factory.SeedChangedTransactionAsync(402, when, "Adjustment", 6m, null, "REF-402");
+
+        using var agentClient = _factory.CreateClient();
+        agentClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateAgentJwt(40, "agent40"));
+        var range = $"from={when.AddDays(-1):yyyy-MM-dd}&to={when.AddDays(1):yyyy-MM-dd}";
+
+        var own = await agentClient.GetAsync($"/api/reports/transactions?agentId=41&{range}");
+        own.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await own.Content.ReadFromJsonAsync<List<ChangedTransactionRow>>())!
+            .Should().ContainSingle().Which.LoginName.Should().Be("subplayer");
+
+        (await agentClient.GetAsync($"/api/reports/transactions?agentId=42&{range}"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden, "agent 42 is not under agent 40");
+        (await agentClient.GetAsync($"/api/reports/transactions?agentId=40&customerId=402&{range}"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden, "customer 402 belongs to agent 42");
+        (await agentClient.GetAsync($"/api/reports/transactions?agentId=40&customerId=401&{range}"))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task AgentToken_CannotReadOtherLoginsOrPackages()
+    {
+        using var agentClient = _factory.CreateClient();
+        agentClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateAgentJwt(40, "agent40"));
+
+        (await agentClient.GetAsync("/api/reports/wagers?loginId=agent1&from=2026-01-01&to=2026-01-31"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await agentClient.GetAsync("/api/reports/wagers?loginId=agent40&from=2026-01-01&to=2026-01-31"))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await agentClient.GetAsync("/api/reports/packages"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task CustomerToken_IsForbiddenEvenWithReportsPermission()
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            _factory.GenerateTestJwt(loginName: "player1", userType: "Customer", role: CogRoles.CustomerWeb, domainId: 101));
+
+        (await client.GetAsync("/api/reports/customers?agentId=5&search=a"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     // ── GET /api/reports/agents ──────────────────────────────────────────────────
 
     [Fact]
@@ -224,7 +279,7 @@ public class ReportsIntegrationCollection : ICollectionFixture<ReportsApiFactory
 
 public class ReportsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private const string DevJwtSecretKey = "6UZhMYYN1EqSmi7rtNvpRBS46WsNbVuYZwXzNft7h8c=";
+    private const string DevJwtSecretKey = JwtSigningKeyGuard.DevelopmentSigningKey;
     private const string TestDatabaseName = "ReportsServiceTest";
 
     private readonly MsSqlContainer _sql = new MsSqlBuilder()
@@ -256,6 +311,8 @@ public class ReportsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        // The base appsettings.json carries no signing key any more (review finding #1).
+        builder.UseSetting("Jwt:SecretKey", DevJwtSecretKey);
     }
 
     private string GetTestConnectionString()
@@ -357,9 +414,15 @@ public class ReportsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             )
             """);
 
-        // Minimal stand-in: returns just the input agent (no recursive descendant lookup —
-        // the real hierarchy-walk is accounts-service's AgentService.GetAllSubAgentIdsAsync,
-        // already covered there). Good enough to exercise the JOIN this SQL performs.
+        // Stand-in for the legacy hierarchy walk: the agent itself plus every descendant
+        // recorded in AgentHierarchySeed (ParentId -> idAgent edges).
+        await ExecAsync("""
+            IF OBJECT_ID('dbo.AgentHierarchySeed') IS NULL
+            CREATE TABLE dbo.AgentHierarchySeed (
+                ParentId INT NOT NULL,
+                idAgent  INT NOT NULL
+            )
+            """);
         await ExecAsync("""
             IF OBJECT_ID('dbo.fn_GetSubAgentHierarchyByID') IS NOT NULL DROP FUNCTION dbo.fn_GetSubAgentHierarchyByID
             """);
@@ -367,7 +430,14 @@ public class ReportsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             CREATE FUNCTION dbo.fn_GetSubAgentHierarchyByID(@IdAgent INT)
             RETURNS TABLE
             AS
-            RETURN (SELECT @IdAgent AS idAgent)
+            RETURN (
+                WITH Hierarchy AS (
+                    SELECT @IdAgent AS idAgent
+                    UNION ALL
+                    SELECT s.idAgent FROM dbo.AgentHierarchySeed s INNER JOIN Hierarchy h ON s.ParentId = h.idAgent
+                )
+                SELECT idAgent FROM Hierarchy
+            )
             """);
 
         await ExecAsync("IF OBJECT_ID('dbo.rptBetMakerActivity') IS NOT NULL DROP PROCEDURE dbo.rptBetMakerActivity");
@@ -424,7 +494,7 @@ public class ReportsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         foreach (var table in new[]
         {
             "WagerActivitySeed", "Customer", "UpdatedCustomerTransaction",
-            "AgentSearchSeed", "CustomerSearchSeed", "PackageTrackerSeed"
+            "AgentSearchSeed", "CustomerSearchSeed", "PackageTrackerSeed", "AgentHierarchySeed"
         })
         {
             await ExecAsync($"DELETE FROM dbo.{table}");
@@ -450,6 +520,9 @@ public class ReportsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         cmd.Parameters.AddWithValue("@grade", gradeNum);
         await cmd.ExecuteNonQueryAsync();
     }
+
+    public Task SeedSubAgentAsync(int parentAgentId, int agentId) =>
+        ExecAsync($"INSERT INTO dbo.AgentHierarchySeed (ParentId, idAgent) VALUES ({parentAgentId}, {agentId})");
 
     public async Task SeedCustomerAsync(int customerId, string loginName, int agentId)
     {
@@ -540,7 +613,13 @@ public class ReportsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// "Reports.View", "Reports.Export")). Pass an empty permissions array to test the
     /// 403 (authenticated but unauthorized) path.
     /// </summary>
-    public string GenerateTestJwt(string[]? permissions = null)
+    /// <summary>An agent token: user_type Agent, domain_id = the legacy idAgent.</summary>
+    public string GenerateAgentJwt(int agentId, string loginName) =>
+        GenerateTestJwt(loginName: loginName, userType: "Agent", role: CogRoles.Agent, domainId: agentId);
+
+    public string GenerateTestJwt(
+        string[]? permissions = null, string loginName = "reportsviewer", string userType = "Employee",
+        string role = CogRoles.ReportsViewer, int? domainId = null)
     {
         permissions ??= ["Reports.View", "Reports.Export"];
 
@@ -551,10 +630,12 @@ public class ReportsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             new(JwtRegisteredClaimNames.Sub, "1"),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            new("login_name", "reportsviewer"),
-            new("user_type", "Employee"),
-            new(ClaimTypes.Role, "ReportsViewer"),
+            new("login_name", loginName),
+            new("user_type", userType),
+            new(ClaimTypes.Role, role),
         };
+        if (domainId is not null)
+            claims.Add(new Claim("domain_id", domainId.Value.ToString()));
         claims.AddRange(permissions.Select(p => new Claim("permission", p)));
 
         var token = new JwtSecurityToken(

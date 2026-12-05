@@ -201,6 +201,19 @@ for sln in */*.sln; do dotnet test "$sln"; done
 ```
 Integration tests use Testcontainers, which starts throwaway SQL Server + Redis containers. They don't touch `cog-sql`.
 
+The shared library has its own suite: `dotnet test shared/service-defaults/Cog.ServiceDefaults.sln`.
+
+**Running .NET tests in a container.** If the host blocks freshly built assemblies (Windows
+Smart App Control does this to test DLLs and to `dotnet-ef`), or has no .NET SDK, run a
+service's tests inside the .NET 10 SDK image instead:
+```bash
+scripts/dotnet-test-in-container.sh accounts-service                        # unit tests only
+INCLUDE_INTEGRATION=1 scripts/dotnet-test-in-container.sh accounts-service  # + Testcontainers
+scripts/dotnet-test-in-container.sh shared/service-defaults
+```
+The script copies the service and `shared/` into the container (no `bin`/`obj`/`node_modules`)
+and caches NuGet packages in the `cog-nuget` Docker volume.
+
 ### Frontend unit tests
 ```bash
 for ui in *-ui shared/ui-components; do (cd "$ui" && npm test); done
@@ -258,6 +271,21 @@ terraform apply tfplan
 Docker images are built and pushed to ECR by GitHub Actions. The EKS deployment uses image tags from the CI pipeline.
 
 > casino-service / casino-ui are not yet wired into Terraform or the deploy jobs.
+
+**Images.** Every service Dockerfile builds from the repository root (so `shared/` is in the
+context) on the .NET 10 SDK/runtime images, and runs as the image's non-root `app` user
+(UID 1654). Build one locally with `docker build -f accounts-service/Dockerfile -t cog/accounts-service .`.
+CI builds all eight images on every PR that touches a Dockerfile, a project file or `shared/`.
+
+**Cluster prerequisites created by Terraform** (`modules/k8s-secrets`): the `cog` namespace
+(Pod Security Standard `restricted`) and the `cog-jwt-secret` secret, generated once and kept in
+Secrets Manager as `cog-<env>-jwt-secret`. The database secret `cog-db-secret` is still created
+by hand.
+
+**EKS API access.** The API endpoint is private unless you list CIDRs in
+`eks_public_access_cidrs` (e.g. your VPN egress). `0.0.0.0/0` is rejected. The deploy jobs run
+`kubectl` from GitHub-hosted runners, so they need either a self-hosted runner inside the VPC or
+the runner egress range in that list.
 
 ---
 
@@ -332,10 +360,41 @@ Each React app follows the same layout:
 
 ## Security Notes
 
-- JWT secret keys in `appsettings.json` are placeholders. **Replace them with AWS Secrets Manager values before deploying.**
+### Security model (after the December 2026 code review)
+
+- **Who is calling.** Every service reads the caller from the token through
+  `Cog.ServiceDefaults.Security.CogPrincipal`: user id, login, `user_type` and `domain_id`.
+  `domain_id` is a customer id only when `user_type` is Customer, and an agent id only when it
+  is Agent, so one kind of id can never be used as the other.
+- **What they may see.** Agents are limited to their own agent hierarchy, customers to their own
+  data. Admins and internal services (role `Service`) are unrestricted. Each service enforces
+  this in its own access service (accounts `AccountAccessService`, betting `BettingAccessService`,
+  reports `ReportAccessService`, alerts per-agent hub groups).
+- **Service-to-service calls** carry a short-lived token that the calling service signs itself
+  (`IServiceTokenProvider` + `ServiceTokenHandler`, role `Service`). No service stores another
+  service's admin password.
+- **Money moves only in accounts-service.** betting, lottery and casino call the ledger API
+  (`/api/ledger`, role `Service` only) through `IAccountsLedgerClient`. Each call carries an
+  idempotency reference, so retries never double-charge; balance writes use optimistic
+  concurrency. See [accounts-service/README.md](accounts-service/README.md#ledger-api).
+- **Audit fields** (`CreatedBy`, `UpdatedBy`, ...) are stamped from the token by
+  `AuditStampingFilter`, never taken from the request body.
+- **Paging** is capped by `PageRequest.Normalize` (page ≥ 1, size 1–200).
+- **No signing key in base config.** `appsettings.json` has no `Jwt:SecretKey`. Outside
+  Development a service refuses to start without a real key (`JwtSigningKeyGuard`).
+- **Browser storage.** The UIs keep tokens in `sessionStorage` (one tab, cleared when the browser
+  closes), not `localStorage`. CloudFront adds CSP, HSTS, `X-Frame-Options: DENY`,
+  `nosniff` and a referrer policy to every response.
+- **Containers** run as non-root with a read-only root filesystem, no privilege escalation and
+  all capabilities dropped; `/app/logs` and `/tmp` are `emptyDir` volumes.
+
+Still open: refresh tokens should move to an `HttpOnly` cookie issued by auth-service, and
+betting-service still keeps its own copies of Customer/Agent (see SESSION_NOTES, finding #20).
+
+### Other notes
+
 - The `appsettings.Development.json` files use relaxed settings (e.g., `TrustServerCertificate=True`, a well-known `sa` password) for local dev only.
 - The E2E fixture passwords (`P@ssw0rd!`, `Admin123!`) are for dev/CI only. Never run `scripts/e2e/seed.mjs` against a shared or production environment.
-- All Docker images run as a non-root user (`appuser`).
 - CORS origins are explicitly configured per service. Don't use a wildcard (`*`) in production.
 
 ### JWT Secret Key Setup
@@ -357,6 +416,6 @@ All services share a single JWT secret: auth-service **signs** tokens, and every
 ```
 The value above is the shared dev key already committed to `appsettings.Development.json` in each service. **Generate a new one for production.**
 
-**Production**: store the key in AWS Secrets Manager as `cog/jwt-secret-key` and inject it as the `Jwt__SecretKey` env var in each service's Kubernetes deployment. The Terraform modules provision this automatically.
+**Production**: Terraform (`modules/k8s-secrets`) generates the key, stores it in Secrets Manager as `cog-<env>-jwt-secret` and writes it to the `cog-jwt-secret` Kubernetes secret, which every deployment injects as `Jwt__SecretKey`. Tests set the dev key explicitly (`UseSetting("Jwt:SecretKey", JwtSigningKeyGuard.DevelopmentSigningKey)`).
 
 > Local dev requires SQL auth (`User Id=sa;Password=...`). Windows Authentication (`Trusted_Connection=True`) fails on localhost with SSPI errors.

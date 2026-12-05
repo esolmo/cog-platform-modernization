@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Text.Json;
 
 namespace AdminService.Services;
 
@@ -18,11 +17,17 @@ public interface IAuthProvisioningService
         CancellationToken ct = default);
 }
 
+/// <summary>
+/// Calls auth-service with admin-service's own short-lived service token, attached by
+/// <c>ServiceTokenHandler</c> on the named HttpClient. No admin password is stored or sent
+/// (review finding #6).
+/// </summary>
 public class AuthProvisioningService(
     IHttpClientFactory httpClientFactory,
-    IConfiguration configuration,
     ILogger<AuthProvisioningService> logger) : IAuthProvisioningService
 {
+    public const string HttpClientName = "auth-service";
+
     public async Task ProvisionUserAsync(
         string username,
         string password,
@@ -31,53 +36,18 @@ public class AuthProvisioningService(
         IReadOnlyList<string> roleNames,
         CancellationToken ct = default)
     {
-        var baseUrl = configuration["Services:AuthService:BaseUrl"];
-        if (string.IsNullOrWhiteSpace(baseUrl))
-        {
-            logger.LogWarning("Services:AuthService:BaseUrl is not configured. Skipping auth provisioning for {Username}.", username);
-            return;
-        }
-
         try
         {
-            var client = httpClientFactory.CreateClient("auth-service");
-
-            // 1. Authenticate with the service account to get a JWT
-            var serviceUsername = configuration["Services:AuthService:ServiceAccount:Username"];
-            var servicePassword = configuration["Services:AuthService:ServiceAccount:Password"];
-
-            if (string.IsNullOrWhiteSpace(serviceUsername) || string.IsNullOrWhiteSpace(servicePassword))
+            var client = httpClientFactory.CreateClient(HttpClientName);
+            using var createResp = await client.PostAsJsonAsync("/api/users", new
             {
-                logger.LogWarning("Auth service account credentials not configured. Skipping auth provisioning for {Username}.", username);
-                return;
-            }
-
-            var loginResp = await client.PostAsJsonAsync("/api/auth/login",
-                new { loginName = serviceUsername, password = servicePassword }, ct);
-
-            if (!loginResp.IsSuccessStatusCode)
-            {
-                logger.LogWarning("Auth-service login failed ({Status}) for service account. Skipping provisioning for {Username}.",
-                    loginResp.StatusCode, username);
-                return;
-            }
-
-            var loginData = await loginResp.Content.ReadFromJsonAsync<JsonElement>(ct);
-            var accessToken = loginData.GetProperty("accessToken").GetString();
-
-            // 2. Create the user in auth-service
-            client.DefaultRequestHeaders.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
-
-            var createResp = await client.PostAsJsonAsync("/api/users", new
-            {
-                loginName      = username,
-                password       = password,
-                email          = email,
-                userType       = "Employee",
-                maxLevel       = maxAccessLevel,
-                roleNames      = roleNames,
-                createdBy      = "admin-service"
+                loginName = username,
+                password,
+                email,
+                userType  = "Employee",
+                maxLevel  = maxAccessLevel,
+                roleNames,
+                createdBy = "admin-service"
             }, ct);
 
             if (createResp.IsSuccessStatusCode)
@@ -88,12 +58,12 @@ public class AuthProvisioningService(
             {
                 var body = await createResp.Content.ReadAsStringAsync(ct);
                 logger.LogWarning("Auth-service user creation failed ({Status}) for {Username}: {Body}",
-                    createResp.StatusCode, username, body);
+                    (int)createResp.StatusCode, username, body);
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "Exception while provisioning auth-service user for {Username}. User created locally only.", username);
+            logger.LogWarning(ex, "Could not reach auth-service to provision {Username}. User created locally only.", username);
         }
     }
 }

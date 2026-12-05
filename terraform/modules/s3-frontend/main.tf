@@ -7,7 +7,16 @@ terraform {
 variable "project"     { type = string }
 variable "environment" { type = string }
 variable "app_name"    { type = string }
-variable "domain_name" { type = string, default = "" }
+variable "domain_name" {
+  type    = string
+  default = ""
+}
+
+# Origins the SPA may call (its API gateway / ALB and SignalR hub), for the CSP connect-src.
+variable "api_origins" {
+  type    = list(string)
+  default = []
+}
 
 locals {
   name        = "${var.project}-${var.environment}-${var.app_name}"
@@ -36,6 +45,53 @@ resource "aws_cloudfront_origin_access_control" "main" {
   signing_protocol                  = "sigv4"
 }
 
+# Security headers on every response (review finding #19): HSTS, a strict CSP for a
+# same-origin SPA, no framing, no MIME sniffing and a conservative referrer policy.
+resource "aws_cloudfront_response_headers_policy" "security" {
+  name    = "${local.name}-security-headers"
+  comment = "Security headers for ${local.name}"
+
+  security_headers_config {
+    strict_transport_security {
+      access_control_max_age_sec = 63072000
+      include_subdomains         = true
+      preload                    = true
+      override                   = true
+    }
+    content_security_policy {
+      content_security_policy = join("; ", [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data:",
+        "font-src 'self' data:",
+        "connect-src ${join(" ", concat(["'self'"], var.api_origins, [for o in var.api_origins : replace(o, "https://", "wss://")]))}",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "object-src 'none'",
+      ])
+      override = true
+    }
+    frame_options {
+      frame_option = "DENY"
+      override     = true
+    }
+    content_type_options {
+      override = true
+    }
+    referrer_policy {
+      referrer_policy = "strict-origin-when-cross-origin"
+      override        = true
+    }
+    xss_protection {
+      protection = true
+      mode_block = true
+      override   = true
+    }
+  }
+}
+
 resource "aws_cloudfront_distribution" "main" {
   enabled             = true
   default_root_object = "index.html"
@@ -51,8 +107,9 @@ resource "aws_cloudfront_distribution" "main" {
     allowed_methods        = ["GET", "HEAD", "OPTIONS"]
     cached_methods         = ["GET", "HEAD"]
     target_origin_id       = "s3-${local.bucket_name}"
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
+    viewer_protocol_policy     = "redirect-to-https"
+    compress                   = true
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
 
     forwarded_values {
       query_string = false

@@ -146,6 +146,119 @@ public class AccountsIntegrationTests : IAsyncLifetime
         customers.Should().AllSatisfy(c => c.AgentId.Should().Be(agent1));
     }
 
+    // ── Tenancy (review finding #2) ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task Agent_CannotReadAnotherAgentsCustomer()
+    {
+        var ownAgent   = await _factory.SeedAgentAsync();
+        var otherAgent = await _factory.SeedAgentAsync();
+        var ownCustomer   = await _factory.SeedCustomerAsync(agentId: ownAgent);
+        var otherCustomer = await _factory.SeedCustomerAsync(agentId: otherAgent);
+        using var agentClient = ClientWith(_factory.GenerateAgentJwt(ownAgent));
+
+        (await agentClient.GetAsync($"/api/customers/{ownCustomer}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await agentClient.GetAsync($"/api/customers/{otherCustomer}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await agentClient.PostAsJsonAsync("/api/transactions", new
+        {
+            CustomerId = otherCustomer, Code = "Credit", Type = "Cash", Amount = 10m
+        })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task CreateTransaction_AmountOutOfRange_Returns400()
+    {
+        var customerId = await _factory.SeedCustomerAsync();
+
+        var response = await _client.PostAsJsonAsync("/api/transactions", new
+        {
+            CustomerId = customerId, Code = "Credit", Type = "Cash", Amount = -50m
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    // ── Ledger (review finding #4) ───────────────────────────────────────────────
+
+    [Fact]
+    public async Task Ledger_RequiresServiceToken()
+    {
+        var customerId = await _factory.SeedCustomerAsync();
+
+        var response = await _client.PostAsJsonAsync("/api/ledger/holds",
+            new { Reference = "w-admin", CustomerId = customerId, Amount = 10m });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "an Admin user token is not a service token");
+    }
+
+    [Fact]
+    public async Task Ledger_HoldAndSettle_MovesMoneyOnce()
+    {
+        var customerId = await _factory.SeedCustomerAsync(loginName: "ledgercust");
+        using var service = ClientWith(_factory.GenerateServiceJwt());
+
+        var hold = await service.PostAsJsonAsync("/api/ledger/holds",
+            new { Reference = "betting:wager:1", CustomerLoginName = "ledgercust", Amount = 110m });
+        hold.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var settle = await service.PostAsJsonAsync("/api/ledger/holds/betting:wager:1/settle", new { NetAmount = 100m });
+        var again  = await service.PostAsJsonAsync("/api/ledger/holds/betting:wager:1/settle", new { NetAmount = 100m });
+        settle.StatusCode.Should().Be(HttpStatusCode.OK);
+        again.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var balance = await (await _client.GetAsync($"/api/customers/{customerId}/balance"))
+            .Content.ReadFromJsonAsync<BalanceResponse>();
+        balance!.CurrentBalance.Should().Be(100m);
+        balance.AvailableCredit.Should().Be(1100m);
+    }
+
+    [Fact]
+    public async Task Ledger_ConcurrentHolds_NeverExceedAvailableCredit()
+    {
+        // Credit limit 1000: of ten concurrent 200 holds exactly five may succeed (no lost updates).
+        var customerId = await _factory.SeedCustomerAsync();
+        var token = _factory.GenerateServiceJwt();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 10).Select(async i =>
+        {
+            using var client = ClientWith(token);
+            return await client.PostAsJsonAsync("/api/ledger/holds",
+                new { Reference = $"race:{i}", CustomerId = customerId, Amount = 200m });
+        }));
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(5);
+        responses.Count(r => r.StatusCode == HttpStatusCode.UnprocessableEntity).Should().Be(5);
+        var balance = await (await _client.GetAsync($"/api/customers/{customerId}/balance"))
+            .Content.ReadFromJsonAsync<BalanceResponse>();
+        balance!.AvailableCredit.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task Ledger_SameReferenceConcurrently_HoldsOnce()
+    {
+        var customerId = await _factory.SeedCustomerAsync();
+        var token = _factory.GenerateServiceJwt();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(async _ =>
+        {
+            using var client = ClientWith(token);
+            return await client.PostAsJsonAsync("/api/ledger/holds",
+                new { Reference = "dup:1", CustomerId = customerId, Amount = 100m });
+        }));
+
+        responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        var balance = await (await _client.GetAsync($"/api/customers/{customerId}/balance"))
+            .Content.ReadFromJsonAsync<BalanceResponse>();
+        balance!.AvailableCredit.Should().Be(900m);
+    }
+
+    private HttpClient ClientWith(string token)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
     // ── /health ───────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -189,37 +302,44 @@ public class AccountsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        // The signing key is no longer in appsettings.json (secrets come from the environment / k8s Secret).
+        builder.UseSetting("Jwt:SecretKey", TestSigningKey);
         builder.ConfigureServices(services =>
         {
             var desc = services.SingleOrDefault(d =>
                 d.ServiceType == typeof(DbContextOptions<AccountsDbContext>));
             if (desc != null) services.Remove(desc);
 
-            services.AddDbContext<AccountsDbContext>(o => o.UseSqlServer(GetTestConnectionString()));
+            services.AddDbContext<AccountsDbContext>(o => o.UseSqlServer(GetTestConnectionString(),
+                sql => sql.EnableRetryOnFailure(maxRetryCount: 5)));
         });
     }
 
-    /// <summary>
-    /// Mints a JWT signed with the same shared dev key/issuer/audience the service validates
-    /// against (see appsettings.json "Jwt" section), matching the claim shape auth-service's
-    /// TokenService issues.
-    /// </summary>
-    public string GenerateTestJwt()
+    public const string TestSigningKey = Cog.ServiceDefaults.Security.JwtSigningKeyGuard.DevelopmentSigningKey;
+
+    /// <summary>Admin token, matching the claim shape auth-service's TokenService issues.</summary>
+    public string GenerateTestJwt() => GenerateJwt("testadmin", "Employee", domainId: null, "Admin");
+
+    /// <summary>Token for an agent login whose domain_id is the accounts agent id.</summary>
+    public string GenerateAgentJwt(int agentId) => GenerateJwt($"agent{agentId}", "Agent", agentId, "Agent");
+
+    /// <summary>Service token, as minted by Cog.ServiceDefaults' ServiceTokenProvider.</summary>
+    public string GenerateServiceJwt() => GenerateJwt("betting-service", "Service", domainId: null, "Service");
+
+    private static string GenerateJwt(string loginName, string userType, int? domainId, params string[] roles)
     {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("6UZhMYYN1EqSmi7rtNvpRBS46WsNbVuYZwXzNft7h8c="));
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestSigningKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, "1"),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            new("login_name", "testadmin"),
-            new("user_type", "Employee"),
-            new("domain_id", "1"),
-            new(ClaimTypes.Role, "Admin"),
-            new(ClaimTypes.Role, "MasterAgent"),
-            new(ClaimTypes.Role, "Agent"),
+            new("login_name", loginName),
+            new("user_type", userType),
         };
+        if (domainId is not null) claims.Add(new Claim("domain_id", domainId.Value.ToString()));
+        claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
 
         var token = new JwtSecurityToken(
             issuer: "cog-auth-service",

@@ -3,8 +3,11 @@ using AuthService.Configuration;
 using AuthService.Entities;
 using AuthService.Services;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
 
 namespace AuthService.Tests.Unit;
 
@@ -23,7 +26,7 @@ public class TokenServiceTests
             AccessTokenExpiryMinutes = 15,
             RefreshTokenExpiryDays   = 7
         };
-        _sut = new TokenService(Options.Create(_options), NullLogger<TokenService>.Instance);
+        _sut = new TokenService(Options.Create(_options));
     }
 
     [Fact]
@@ -39,36 +42,49 @@ public class TokenServiceTests
         token.Split('.').Should().HaveCount(3, "JWT must have three dot-separated parts");
     }
 
+    // Tokens are validated exactly as the downstream services do (Cog.ServiceDefaults
+    // AddCogJwtAuthentication): issuer, audience, lifetime and HMAC signature.
+    private ClaimsPrincipal? Validate(string token)
+    {
+        try
+        {
+            return new JwtSecurityTokenHandler().ValidateToken(token, new TokenValidationParameters
+            {
+                ValidIssuer      = _options.Issuer,
+                ValidAudience    = _options.Audience,
+                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.SecretKey)),
+                ClockSkew        = TimeSpan.Zero
+            }, out _);
+        }
+        catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     [Fact]
-    public void ValidateAccessToken_WithValidToken_ReturnsUserIdAndLoginName()
+    public void GenerateAccessToken_ProducesTokenCarryingUserIdentity()
     {
         var user  = BuildTestUser();
         var token = _sut.GenerateAccessToken(user, [RoleNames.Agent], []);
 
-        var isValid = _sut.ValidateAccessToken(token, out var userId, out var loginName);
+        var principal = Validate(token);
 
-        isValid.Should().BeTrue();
-        userId.Should().Be(user.Id);
-        loginName.Should().Be(user.LoginName);
+        principal.Should().NotBeNull();
+        principal!.FindFirstValue(ClaimTypes.NameIdentifier).Should().Be(user.Id.ToString());
+        principal.FindFirstValue("login_name").Should().Be(user.LoginName);
+        principal.FindFirstValue("user_type").Should().Be("Agent");
+        principal.FindFirstValue("domain_id").Should().Be("10");
     }
 
     [Fact]
-    public void ValidateAccessToken_WithTamperedToken_ReturnsFalse()
+    public void GenerateAccessToken_TamperedTokenFailsValidation()
     {
         var user  = BuildTestUser();
         var token = _sut.GenerateAccessToken(user, [], []);
         var tampered = token[..^5] + "XXXXX";
 
-        var isValid = _sut.ValidateAccessToken(tampered, out _, out _);
-
-        isValid.Should().BeFalse();
-    }
-
-    [Fact]
-    public void ValidateAccessToken_WithEmptyToken_ReturnsFalse()
-    {
-        var isValid = _sut.ValidateAccessToken(string.Empty, out _, out _);
-        isValid.Should().BeFalse();
+        Validate(tampered).Should().BeNull();
     }
 
     [Fact]
@@ -107,11 +123,12 @@ public class TokenServiceTests
         var roles       = new[] { RoleNames.Agent, RoleNames.LinesManager };
         var permissions = new[] { PermissionNames.LinesRead, PermissionNames.LinesWrite };
 
-        var token   = _sut.GenerateAccessToken(user, roles, permissions);
-        var isValid = _sut.ValidateAccessToken(token, out var userId, out _);
+        var token     = _sut.GenerateAccessToken(user, roles, permissions);
+        var principal = Validate(token);
 
-        isValid.Should().BeTrue();
-        userId.Should().Be(user.Id);
+        principal.Should().NotBeNull();
+        principal!.FindAll(ClaimTypes.Role).Select(c => c.Value).Should().BeEquivalentTo(roles);
+        principal.FindAll("permission").Select(c => c.Value).Should().BeEquivalentTo(permissions);
     }
 
     private static ApplicationUser BuildTestUser() => new()

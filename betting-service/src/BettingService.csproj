@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\shared\domain\Cog.Domain.csproj" />
+    <ProjectReference Include="..\..\shared\service-defaults\src\Cog.ServiceDefaults.csproj" />
   </ItemGroup>
 
 </Project>

@@ -8,10 +8,22 @@ variable "project"            { type = string }
 variable "environment"        { type = string }
 variable "vpc_id"             { type = string }
 variable "private_subnet_ids" { type = list(string) }
-variable "db_username"        { type = string, default = "cogadmin" }
-variable "db_password"        { type = string, sensitive = true }
-variable "instance_class"     { type = string, default = "db.t3.large" }
-variable "allocated_storage"  { type = number, default = 100 }
+variable "db_username" {
+  type    = string
+  default = "cogadmin"
+}
+variable "db_password" {
+  type      = string
+  sensitive = true
+}
+variable "instance_class" {
+  type    = string
+  default = "db.t3.large"
+}
+variable "allocated_storage" {
+  type    = number
+  default = 100
+}
 variable "allowed_cidr_blocks" { type = list(string) }
 
 locals { name = "${var.project}-${var.environment}" }

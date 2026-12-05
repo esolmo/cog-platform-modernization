@@ -7,6 +7,7 @@ using System.Text;
 using CasinoService.Data;
 using CasinoService.Entities;
 using CasinoService.Services;
+using Cog.ServiceDefaults.Ledger;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -22,7 +23,7 @@ namespace CasinoService.Tests.Integration;
 
 /// <summary>
 /// Integration tests for casino-service using a real SQL Server via Testcontainers.
-/// ILiveDealerClient and IAccountsClient are replaced with in-test stubs so these tests
+/// ILiveDealerClient and the accounts ledger are replaced with in-test stubs so these tests
 /// don't depend on the real external Live Dealer XML API or a live accounts-service.
 /// </summary>
 [Collection("Casino Integration")]
@@ -152,10 +153,10 @@ public class CasinoIntegrationTests : IAsyncLifetime
     // ── GET /api/casino/balance ─────────────────────────────────────────────────
 
     [Fact]
-    public async Task GetBalance_NotRegistered_Returns400()
+    public async Task GetBalance_NotRegistered_Returns404()
     {
         var response = await _client.GetAsync("/api/casino/balance");
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -178,21 +179,21 @@ public class CasinoIntegrationTests : IAsyncLifetime
     // ── POST /api/casino/deposit ────────────────────────────────────────────────
 
     [Fact]
-    public async Task Deposit_NotRegistered_Returns400()
+    public async Task Deposit_NotRegistered_Returns404()
     {
         var response = await _client.PostAsJsonAsync("/api/casino/deposit", new { Amount = 50m });
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
-    public async Task Deposit_InsufficientFunds_Returns400()
+    public async Task Deposit_InsufficientFunds_Returns422()
     {
         await _factory.SeedPlayerAsync(CustomerId, "Tester", "ext-1001");
         _factory.Accounts.AvailableBalance = 20m;
 
         var response = await _client.PostAsJsonAsync("/api/casino/deposit", new { Amount = 100m });
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         var body = await response.Content.ReadFromJsonAsync<ErrorBody>();
         body!.Code.Should().Be("INSUFFICIENT_FUNDS");
     }
@@ -201,8 +202,7 @@ public class CasinoIntegrationTests : IAsyncLifetime
     public async Task Deposit_Success_Returns200AndPersistsCompletedTransaction()
     {
         await _factory.SeedPlayerAsync(CustomerId, "Tester", "ext-1001");
-        _factory.Accounts.AvailableBalance = 500m;
-        _factory.ConfigureSuccessfulTransfer(remainingAvailable: 400m, remainingCasinoBalance: 100m);
+        _factory.ConfigureSuccessfulTransfer(available: 500m, remainingCasinoBalance: 100m);
 
         var response = await _client.PostAsJsonAsync("/api/casino/deposit", new { Amount = 100m });
 
@@ -217,14 +217,14 @@ public class CasinoIntegrationTests : IAsyncLifetime
         tx!.TransactionType.Should().Be(CasinoTransactionType.Deposit);
         tx.Status.Should().Be(CasinoTransactionStatus.Completed);
         tx.Amount.Should().Be(100m);
+        _factory.Accounts.Debits.Should().ContainSingle().Which.Should().Be($"casino:deposit:{tx.Id}");
     }
 
     [Fact]
-    public async Task Deposit_ExternalInitFails_RollsBackDocumentAndReturns400()
+    public async Task Deposit_ExternalInitFails_RefundsAndReturns400()
     {
         await _factory.SeedPlayerAsync(CustomerId, "Tester", "ext-1001");
         _factory.Accounts.AvailableBalance = 500m;
-        _factory.Accounts.DocumentNumberToReserve = 42;
         _factory.Dealer.InitTransferResult = new LiveDealerTransferResult(
             Success: false, TransferReference: null, RemoteReference: null,
             ErrorCode: "500", ErrorDescription: "Provider unavailable");
@@ -232,9 +232,10 @@ public class CasinoIntegrationTests : IAsyncLifetime
         var response = await _client.PostAsJsonAsync("/api/casino/deposit", new { Amount = 50m });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        _factory.Accounts.RolledBackDocumentNumbers.Should().Contain(42);
-        (await _factory.GetLatestTransactionAsync(CustomerId)).Should().BeNull(
-            "no transaction should be persisted when the provider rejects the transfer");
+        var tx = await _factory.GetLatestTransactionAsync(CustomerId);
+        tx!.Status.Should().Be(CasinoTransactionStatus.RolledBack);
+        _factory.Accounts.Credits.Should().ContainSingle().Which.Should().Be($"casino:deposit:{tx.Id}:refund");
+        _factory.Accounts.AvailableBalance.Should().Be(500m, "the debit was refunded");
     }
 
     [Fact]
@@ -253,7 +254,7 @@ public class CasinoIntegrationTests : IAsyncLifetime
     public async Task Withdraw_Success_Returns200AndPersistsCompletedTransaction()
     {
         await _factory.SeedPlayerAsync(CustomerId, "Tester", "ext-1001");
-        _factory.ConfigureSuccessfulTransfer(remainingAvailable: 150m, remainingCasinoBalance: 0m);
+        _factory.ConfigureSuccessfulTransfer(available: 50m, remainingCasinoBalance: 0m);
 
         var response = await _client.PostAsJsonAsync("/api/casino/withdraw", new { Amount = 100m });
 
@@ -264,13 +265,13 @@ public class CasinoIntegrationTests : IAsyncLifetime
         var tx = await _factory.GetLatestTransactionAsync(CustomerId);
         tx!.TransactionType.Should().Be(CasinoTransactionType.Withdrawal);
         tx.Status.Should().Be(CasinoTransactionStatus.Completed);
+        transfer.AvailableBalance.Should().Be(150m);
     }
 
     [Fact]
-    public async Task Withdraw_ExternalConfirmFails_RollsBackDocument()
+    public async Task Withdraw_ExternalConfirmFails_CreditsNothing()
     {
         await _factory.SeedPlayerAsync(CustomerId, "Tester", "ext-1001");
-        _factory.Accounts.DocumentNumberToReserve = 77;
         _factory.Dealer.InitTransferResult = new LiveDealerTransferResult(
             Success: true, TransferReference: "tr-1", RemoteReference: "rr-1",
             ErrorCode: null, ErrorDescription: null);
@@ -281,7 +282,20 @@ public class CasinoIntegrationTests : IAsyncLifetime
         var response = await _client.PostAsJsonAsync("/api/casino/withdraw", new { Amount = 30m });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        _factory.Accounts.RolledBackDocumentNumbers.Should().Contain(77);
+        _factory.Accounts.Credits.Should().BeEmpty();
+        (await _factory.GetLatestTransactionAsync(CustomerId))!.Status.Should().Be(CasinoTransactionStatus.RolledBack);
+    }
+
+    [Fact]
+    public async Task Deposit_ByAgentLogin_Returns403()
+    {
+        using var agentClient = _factory.CreateClient();
+        agentClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateTestJwt(CustomerId, userType: "Agent", role: "Agent"));
+
+        var response = await agentClient.PostAsJsonAsync("/api/casino/deposit", new { Amount = 50m });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     // ── DTOs matching the actual controller response shapes ───────────────────────
@@ -298,7 +312,7 @@ public class CasinoIntegrationCollection : ICollectionFixture<CasinoApiFactory> 
 
 public class CasinoApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private const string DevJwtSecretKey = "6UZhMYYN1EqSmi7rtNvpRBS46WsNbVuYZwXzNft7h8c=";
+    private const string DevJwtSecretKey = Cog.ServiceDefaults.Security.JwtSigningKeyGuard.DevelopmentSigningKey;
 
     private readonly MsSqlContainer _sql = new MsSqlBuilder()
         .WithImage("mcr.microsoft.com/mssql/server:2022-latest")
@@ -306,7 +320,7 @@ public class CasinoApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         .Build();
 
     public StubLiveDealerClient Dealer { get; } = new();
-    public StubAccountsClient   Accounts { get; } = new();
+    public StubAccounts         Accounts { get; } = new();
 
     public async Task InitializeAsync() => await _sql.StartAsync();
 
@@ -324,6 +338,7 @@ public class CasinoApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.UseSetting("Jwt:SecretKey", DevJwtSecretKey);
         builder.ConfigureServices(services =>
         {
             var desc = services.SingleOrDefault(d =>
@@ -335,8 +350,10 @@ public class CasinoApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.RemoveAll<ILiveDealerClient>();
             services.AddSingleton<ILiveDealerClient>(Dealer);
 
-            services.RemoveAll<IAccountsClient>();
-            services.AddSingleton<IAccountsClient>(Accounts);
+            services.RemoveAll<IAccountsLedgerClient>();
+            services.RemoveAll<IAccountsBalanceClient>();
+            services.AddSingleton<IAccountsLedgerClient>(Accounts);
+            services.AddSingleton<IAccountsBalanceClient>(Accounts);
         });
     }
 
@@ -344,7 +361,7 @@ public class CasinoApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// Mints a JWT matching the claim shape auth-service's TokenService issues, with the
     /// "domain_id" claim CasinoController.GetCustomerId() reads.
     /// </summary>
-    public string GenerateTestJwt(string customerId)
+    public string GenerateTestJwt(string customerId, string userType = "Customer", string role = "CustomerWeb")
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(DevJwtSecretKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -354,9 +371,9 @@ public class CasinoApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             new(JwtRegisteredClaimNames.Sub, customerId),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new("login_name", $"customer{customerId}"),
-            new("user_type", "Customer"),
+            new("user_type", userType),
             new("domain_id", customerId),
-            new(ClaimTypes.Role, "CustomerWeb"),
+            new(ClaimTypes.Role, role),
         };
 
         var token = new JwtSecurityToken(
@@ -411,10 +428,9 @@ public class CasinoApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Wires both stubs to complete a deposit/withdraw's full init→confirm flow successfully.</summary>
-    public void ConfigureSuccessfulTransfer(decimal remainingAvailable, decimal remainingCasinoBalance)
+    public void ConfigureSuccessfulTransfer(decimal available, decimal remainingCasinoBalance)
     {
-        Accounts.DocumentNumberToReserve = 1;
-        Accounts.AvailableBalance = remainingAvailable;
+        Accounts.AvailableBalance = available;
         Dealer.InitTransferResult = new LiveDealerTransferResult(
             Success: true, TransferReference: "tr-ok", RemoteReference: "rr-ok",
             ErrorCode: null, ErrorDescription: null);
@@ -423,8 +439,6 @@ public class CasinoApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ErrorCode: null, ErrorDescription: null);
         Dealer.BalanceResult = new LiveDealerBalanceResult(
             Success: true, Balance: remainingCasinoBalance, BonusBalance: 0, ErrorCode: null, ErrorDescription: null);
-        // AvailableBalance is re-read after the transfer completes — set it to the post-transfer value.
-        Accounts.AvailableBalance = remainingAvailable;
     }
 
     public class StubLiveDealerClient : ILiveDealerClient
@@ -474,35 +488,46 @@ public class CasinoApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             CancellationToken ct = default) => Task.FromResult(ConfirmTransferResult);
     }
 
-    public class StubAccountsClient : IAccountsClient
+    /// <summary>In-memory accounts ledger: debits are credit-checked against AvailableBalance.</summary>
+    public class StubAccounts : IAccountsLedgerClient, IAccountsBalanceClient
     {
         public decimal AvailableBalance { get; set; } = 1000m;
-        public int DocumentNumberToReserve { get; set; } = 1;
-        public List<int> RolledBackDocumentNumbers { get; } = [];
+        public List<string> Debits { get; } = [];
+        public List<string> Credits { get; } = [];
 
         public void Reset()
         {
             AvailableBalance = 1000m;
-            DocumentNumberToReserve = 1;
-            RolledBackDocumentNumbers.Clear();
+            Debits.Clear();
+            Credits.Clear();
         }
 
-        public Task<decimal> GetAvailableBalanceAsync(string customerId, CancellationToken ct = default) =>
-            Task.FromResult(AvailableBalance);
+        public Task<decimal?> GetAvailableCreditAsync(int customerId, CancellationToken ct) =>
+            Task.FromResult<decimal?>(AvailableBalance);
 
-        public Task<int> ReserveDocumentNumberAsync(string customerId, CancellationToken ct = default) =>
-            Task.FromResult(DocumentNumberToReserve);
-
-        public Task RollbackDocumentAsync(string customerId, int documentNumber, CancellationToken ct = default)
+        public Task<LedgerResult> DebitAsync(string reference, LedgerCustomer customer, decimal amount,
+            LedgerEntryType type, string? description, CancellationToken ct)
         {
-            RolledBackDocumentNumbers.Add(documentNumber);
-            return Task.CompletedTask;
+            if (amount > AvailableBalance)
+                return Task.FromResult(new LedgerResult(LedgerOutcome.InsufficientCredit, "INSUFFICIENT_CREDIT"));
+            AvailableBalance -= amount;
+            Debits.Add(reference);
+            return Task.FromResult(LedgerResult.Ok with { AvailableCredit = AvailableBalance });
         }
 
-        public Task RecordDepositAsync(string customerId, int documentNumber, string transferReference,
-            string remoteReference, decimal amount, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<LedgerResult> CreditAsync(string reference, LedgerCustomer customer, decimal amount,
+            LedgerEntryType type, string? description, CancellationToken ct)
+        {
+            AvailableBalance += amount;
+            Credits.Add(reference);
+            return Task.FromResult(LedgerResult.Ok with { AvailableCredit = AvailableBalance });
+        }
 
-        public Task RecordWithdrawalAsync(string customerId, int documentNumber, string transferReference,
-            string remoteReference, decimal amount, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<LedgerResult> HoldAsync(string reference, LedgerCustomer customer, decimal amount, string? description, CancellationToken ct) =>
+            Task.FromResult(LedgerResult.Ok);
+        public Task<LedgerResult> SettleAsync(string reference, decimal netAmount, CancellationToken ct) =>
+            Task.FromResult(LedgerResult.Ok);
+        public Task<LedgerResult> ReleaseAsync(string reference, CancellationToken ct) =>
+            Task.FromResult(LedgerResult.Ok);
     }
 }

@@ -10,6 +10,9 @@ namespace ReportsService.Services;
 /// </summary>
 public class ReportsDataService(IConfiguration configuration, ILogger<ReportsDataService> logger) : IReportsService
 {
+    /// <summary>Upper bound for one report query; a runaway query must not hold a connection for an hour.</summary>
+    internal const int ReportCommandTimeoutSeconds = 120;
+
     private SqlConnection CreateConnection() =>
         new(configuration.GetConnectionString("DefaultConnection"));
 
@@ -23,7 +26,7 @@ public class ReportsDataService(IConfiguration configuration, ILogger<ReportsDat
         await using var cmd = new SqlCommand("dbo.rptBetMakerActivity", conn)
         {
             CommandType = CommandType.StoredProcedure,
-            CommandTimeout = 120
+            CommandTimeout = ReportCommandTimeoutSeconds
         };
         cmd.Parameters.Add(new SqlParameter("@LoginId", SqlDbType.VarChar, 20) { Value = request.LoginId.ToLower() });
         cmd.Parameters.Add(new SqlParameter("@from", SqlDbType.DateTime) { Value = request.From });
@@ -58,7 +61,7 @@ public class ReportsDataService(IConfiguration configuration, ILogger<ReportsDat
         {
             // Agent-scoped query — uses BFS hierarchy view (mirrors fn_GetSubAgentHierarchyByID logic)
             sql = """
-                SELECT u.*, c.LoginName
+                SELECT u.idCustomer, u.UpdatedDateTime, u.TranType, u.Amount, u.Description, u.Reference, c.LoginName
                 FROM dbo.fn_GetSubAgentHierarchyByID(@IdAgent) a
                 INNER JOIN Customer c WITH(NOLOCK) ON c.IdAgent = a.idAgent
                     OR (c.idCustomer = a.idAgent AND @IncludeAgentTran = 1)
@@ -70,7 +73,7 @@ public class ReportsDataService(IConfiguration configuration, ILogger<ReportsDat
         else
         {
             sql = """
-                SELECT u.*, c.LoginName
+                SELECT u.idCustomer, u.UpdatedDateTime, u.TranType, u.Amount, u.Description, u.Reference, c.LoginName
                 FROM UpdatedCustomerTransaction u WITH(NOLOCK)
                 INNER JOIN Customer c ON u.idCustomer = c.idCustomer
                 WHERE u.IdCustomer = @IdCustomer
@@ -79,7 +82,7 @@ public class ReportsDataService(IConfiguration configuration, ILogger<ReportsDat
                 """;
         }
 
-        await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = 3600 };
+        await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = ReportCommandTimeoutSeconds };
         cmd.Parameters.Add(new SqlParameter("@IdAgent", SqlDbType.Int) { Value = request.IdAgent });
         cmd.Parameters.Add(new SqlParameter("@IdCustomer", SqlDbType.Int) { Value = request.IdCustomer });
         cmd.Parameters.Add(new SqlParameter("@from", SqlDbType.DateTime) { Value = request.From });
@@ -111,7 +114,8 @@ public class ReportsDataService(IConfiguration configuration, ILogger<ReportsDat
 
         await using var cmd = new SqlCommand("ICBBSearchAgent", conn)
         {
-            CommandType = CommandType.StoredProcedure
+            CommandType = CommandType.StoredProcedure,
+            CommandTimeout = ReportCommandTimeoutSeconds
         };
         cmd.Parameters.Add(new SqlParameter("@IdAgent", SqlDbType.Int) { Value = request.AgentId });
         cmd.Parameters.Add(new SqlParameter("@Search", SqlDbType.VarChar, 10) { Value = request.Search });
@@ -139,7 +143,8 @@ public class ReportsDataService(IConfiguration configuration, ILogger<ReportsDat
 
         await using var cmd = new SqlCommand("ICBBSearchCust", conn)
         {
-            CommandType = CommandType.StoredProcedure
+            CommandType = CommandType.StoredProcedure,
+            CommandTimeout = ReportCommandTimeoutSeconds
         };
         cmd.Parameters.Add(new SqlParameter("@IdAgent", SqlDbType.Int) { Value = request.AgentId });
         cmd.Parameters.Add(new SqlParameter("@Search", SqlDbType.VarChar, 10) { Value = request.Search });
@@ -167,7 +172,8 @@ public class ReportsDataService(IConfiguration configuration, ILogger<ReportsDat
 
         await using var cmd = new SqlCommand("dbo.rptPackageTracker", conn)
         {
-            CommandType = CommandType.StoredProcedure
+            CommandType = CommandType.StoredProcedure,
+            CommandTimeout = ReportCommandTimeoutSeconds
         };
         cmd.Parameters.Add(new SqlParameter("@viewDep", SqlDbType.Int) { Value = request.ViewDepartment });
         cmd.Parameters.Add(new SqlParameter("@fromDate", SqlDbType.DateTime) { Value = request.From });
@@ -189,5 +195,32 @@ public class ReportsDataService(IConfiguration configuration, ILogger<ReportsDat
         }
 
         return results;
+    }
+
+    public Task<bool> IsAgentInHierarchyAsync(int rootAgentId, int agentId, CancellationToken ct = default) =>
+        ExistsAsync("""
+            SELECT CASE WHEN EXISTS (
+                SELECT 1 FROM dbo.fn_GetSubAgentHierarchyByID(@RootAgent) a WHERE a.idAgent = @Id
+            ) THEN 1 ELSE 0 END
+            """, rootAgentId, agentId, ct);
+
+    public Task<bool> IsCustomerInHierarchyAsync(int rootAgentId, int customerId, CancellationToken ct = default) =>
+        ExistsAsync("""
+            SELECT CASE WHEN EXISTS (
+                SELECT 1
+                FROM dbo.fn_GetSubAgentHierarchyByID(@RootAgent) a
+                INNER JOIN Customer c WITH(NOLOCK) ON c.IdAgent = a.idAgent
+                WHERE c.idCustomer = @Id
+            ) THEN 1 ELSE 0 END
+            """, rootAgentId, customerId, ct);
+
+    private async Task<bool> ExistsAsync(string sql, int rootAgentId, int id, CancellationToken ct)
+    {
+        await using var conn = CreateConnection();
+        await conn.OpenAsync(ct);
+        await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = ReportCommandTimeoutSeconds };
+        cmd.Parameters.Add(new SqlParameter("@RootAgent", SqlDbType.Int) { Value = rootAgentId });
+        cmd.Parameters.Add(new SqlParameter("@Id", SqlDbType.Int) { Value = id });
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
     }
 }

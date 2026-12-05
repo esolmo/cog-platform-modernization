@@ -16,12 +16,32 @@ spec:
       labels:
         app: admin-service
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      automountServiceAccountToken: false
       containers:
         - name: admin-service
           image: ${ECR_REGISTRY}/cog/admin-service:${IMAGE_TAG}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: logs
+              mountPath: /app/logs
+            - name: tmp
+              mountPath: /tmp
           ports:
             - containerPort: 8080
           env:
+            - name: Services__AuthService__BaseUrl
+              value: "http://auth-service"
             - name: ASPNETCORE_ENVIRONMENT
               value: Production
             - name: ConnectionStrings__DefaultConnection
@@ -57,6 +77,11 @@ spec:
               port: 8080
             initialDelaySeconds: 10
             periodSeconds: 10
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

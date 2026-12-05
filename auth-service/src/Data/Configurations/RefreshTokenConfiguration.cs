@@ -15,6 +15,10 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
         builder.Property(rt => rt.CreatedByIp).HasMaxLength(50);
         builder.Property(rt => rt.ReplacedByTokenHash).HasMaxLength(256);
 
+        // Optimistic concurrency on revocation: two refreshes racing with the same token both
+        // read IsRevoked=false, but only the first UPDATE ... WHERE IsRevoked = 0 matches.
+        builder.Property(rt => rt.IsRevoked).IsConcurrencyToken();
+
         builder.HasIndex(rt => rt.TokenHash);
         builder.HasIndex(rt => new { rt.UserId, rt.IsRevoked });
     }

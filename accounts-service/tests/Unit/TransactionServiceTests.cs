@@ -198,5 +198,49 @@ public class TransactionServiceTests : IDisposable
         result.ErrorCode.Should().Be("ALREADY_VERIFIED");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(1_000_000.01)]
+    [InlineData(10.001)]
+    public async Task CreateTransaction_InvalidAmount_IsRejectedWithoutTouchingBalance(decimal amount)
+    {
+        var request = new CreateTransactionRequest
+        {
+            CustomerId = 1, Code = TransactionCode.Credit, Type = TransactionType.Cash, Amount = amount
+        };
+
+        var result = await _sut.CreateTransactionAsync(request, CancellationToken.None);
+
+        result.ErrorCode.Should().Be("INVALID_REQUEST");
+        (await _db.CustomerBalances.AsNoTracking().SingleAsync(b => b.CustomerId == 1)).CurrentBalance.Should().Be(0m);
+    }
+
+    [Fact]
+    public void Validate_UndefinedEnums_AreRejected()
+    {
+        TransactionService.Validate(new CreateTransactionRequest
+        {
+            CustomerId = 1, Code = (TransactionCode)9, Type = TransactionType.Cash, Amount = 1m
+        }).Should().NotBeNull();
+        TransactionService.Validate(new CreateTransactionRequest
+        {
+            CustomerId = 1, Code = TransactionCode.Debit, Type = (TransactionType)99, Amount = 1m
+        }).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task CreateTransaction_Debit_UsesFigureInAvailableCredit()
+    {
+        // A deposit must raise spending power (it used to lower it).
+        await _sut.CreateTransactionAsync(new CreateTransactionRequest
+            { CustomerId = 1, Code = TransactionCode.Credit, Type = TransactionType.Cash, Amount = 500m }, default);
+
+        var result = await _sut.CreateTransactionAsync(new CreateTransactionRequest
+            { CustomerId = 1, Code = TransactionCode.Debit, Type = TransactionType.Cash, Amount = 1400m }, default);
+
+        result.IsSuccess.Should().BeTrue("credit limit 1000 + figure 500 = 1500 available");
+    }
+
     public void Dispose() => _db.Dispose();
 }

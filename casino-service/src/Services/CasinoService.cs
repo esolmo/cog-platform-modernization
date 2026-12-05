@@ -4,15 +4,28 @@ using CasinoService.Data;
 using CasinoService.Entities;
 using CasinoService.Models.Requests;
 using CasinoService.Models.Responses;
+using Cog.ServiceDefaults.Ledger;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace CasinoService.Services;
 
+/// <summary>
+/// Live Dealer integration. Customer money lives in accounts-service; chips live at the vendor.
+/// <list type="bullet">
+///   <item>Deposit (chip BUY): debit the customer in accounts first (credit-checked), then buy at
+///         the vendor; if the vendor refuses, the debit is reversed with a compensating credit.</item>
+///   <item>Withdrawal (chip SALE): sell at the vendor first, then credit the customer.</item>
+/// </list>
+/// Every money movement is idempotent by a reference built from the local CasinoTransaction id,
+/// and a transfer whose last step failed stays <c>Pending</c> for reconciliation (it is logged as
+/// an error); failures are never silently swallowed.
+/// </summary>
 public class CasinoService(
     CasinoDbContext db,
     ILiveDealerClient liveDealerClient,
-    IAccountsClient accountsClient,
+    IAccountsLedgerClient ledger,
+    IAccountsBalanceClient balances,
     IOptions<CasinoOptions> options,
     ILogger<CasinoService> logger) : ICasinoService
 {
@@ -84,14 +97,16 @@ public class CasinoService(
         if (player is null)
             return Result<CasinoBalanceResponse>.Failure("Player not registered", "NOT_REGISTERED");
 
-        var available    = await accountsClient.GetAvailableBalanceAsync(customerId, ct);
-        var casinoResult = await liveDealerClient.GetBalanceAsync(customerId, player.Nickname, ct);
+        var available = await balances.GetAvailableCreditAsync(int.Parse(customerId), ct);
+        if (available is null)
+            return Result<CasinoBalanceResponse>.Failure("Account balance is unavailable right now.", "ACCOUNTS_UNAVAILABLE");
 
+        var casinoResult = await liveDealerClient.GetBalanceAsync(customerId, player.Nickname, ct);
         if (!casinoResult.Success)
             return Result<CasinoBalanceResponse>.Failure(casinoResult.ErrorDescription!, casinoResult.ErrorCode!);
 
         return Result<CasinoBalanceResponse>.Success(
-            new CasinoBalanceResponse(available, casinoResult.Balance, casinoResult.BonusBalance));
+            new CasinoBalanceResponse(available.Value, casinoResult.Balance, casinoResult.BonusBalance));
     }
 
     public async Task<Result<TransferResponse>> DepositAsync(
@@ -101,62 +116,48 @@ public class CasinoService(
         if (player is null)
             return Result<TransferResponse>.Failure("Player not registered", "NOT_REGISTERED");
 
-        var available = await accountsClient.GetAvailableBalanceAsync(customerId, ct);
-        if (available < request.Amount)
-            return Result<TransferResponse>.Failure("Insufficient funds", "INSUFFICIENT_FUNDS");
+        var tx = await StartTransactionAsync(player, CasinoTransactionType.Deposit, request.Amount, ct);
+        var reference = $"casino:deposit:{tx.Id}";
+        var customer = LedgerCustomer.ById(int.Parse(customerId));
 
-        // Reserve document number
-        var docNum = await accountsClient.ReserveDocumentNumberAsync(customerId, ct);
-        if (docNum <= 0)
-            return Result<TransferResponse>.Failure("Could not reserve transaction", "TRANSACTION_ERROR");
-
-        // Init transfer (BUY = move money into casino)
-        var initResult = await liveDealerClient.InitTransferAsync(
-            customerId, request.Amount, "BUY", docNum, "chip buy", ct);
-
-        if (!initResult.Success)
+        // 1) Take the money from the customer's account (accounts-service checks credit).
+        var debit = await ledger.DebitAsync(reference, customer, request.Amount,
+            LedgerEntryType.CasinoAdjustment, $"Casino chip buy #{tx.DocumentNumber}", ct);
+        if (!debit.IsSuccess)
         {
-            await accountsClient.RollbackDocumentAsync(customerId, docNum, ct);
-            return Result<TransferResponse>.Failure(initResult.ErrorDescription!, initResult.ErrorCode!);
+            await MarkAsync(tx, CasinoTransactionStatus.RolledBack, ct);
+            return debit.Outcome switch
+            {
+                LedgerOutcome.InsufficientCredit => Result<TransferResponse>.Failure("Insufficient funds", "INSUFFICIENT_FUNDS"),
+                LedgerOutcome.Unavailable        => Result<TransferResponse>.Failure("Accounts are unavailable; please retry.", "ACCOUNTS_UNAVAILABLE"),
+                _                                => Result<TransferResponse>.Failure(debit.Error ?? "Deposit refused.", "LEDGER_REJECTED")
+            };
         }
 
-        // Confirm transfer
-        var confirmResult = await liveDealerClient.ConfirmTransferAsync(
-            customerId, "BUY", initResult.TransferReference!, initResult.RemoteReference!,
-            includeConfirmation: true, ct);
-
-        if (!confirmResult.Success)
+        // 2) Buy the chips at the vendor; on failure give the money back.
+        var vendor = await TransferAtVendorAsync(customerId, "BUY", tx, includeConfirmation: true, ct);
+        if (vendor.Error is not null)
         {
-            await accountsClient.RollbackDocumentAsync(customerId, docNum, ct);
-            return Result<TransferResponse>.Failure(confirmResult.ErrorDescription!, confirmResult.ErrorCode!);
+            var refund = await ledger.CreditAsync($"{reference}:refund", customer, request.Amount,
+                LedgerEntryType.CasinoAdjustment, $"Casino chip buy #{tx.DocumentNumber} reversed", CancellationToken.None);
+            if (refund.IsSuccess)
+            {
+                await MarkAsync(tx, CasinoTransactionStatus.RolledBack, ct);
+            }
+            else
+            {
+                logger.LogError("[Casino] RECONCILE: deposit {Reference} debited {Amount:F2} but the vendor refused and the refund failed ({Outcome}); transaction {TxId} left Pending",
+                    reference, request.Amount, refund.Outcome, tx.Id);
+            }
+            return Result<TransferResponse>.Failure(vendor.Error.Value.Description, vendor.Error.Value.Code);
         }
 
-        // Persist transaction record
-        var tx = new CasinoTransaction
-        {
-            CasinoPlayerId    = player.Id,
-            TransactionType   = CasinoTransactionType.Deposit,
-            Amount            = request.Amount,
-            DocumentNumber    = docNum,
-            TransferReference = confirmResult.TransferReference!,
-            RemoteReference   = confirmResult.RemoteReference!,
-            Status            = CasinoTransactionStatus.Completed,
-            CompletedAt       = DateTime.UtcNow
-        };
-        db.CasinoTransactions.Add(tx);
-        await db.SaveChangesAsync(ct);
-
-        // Debit COG account
-        await accountsClient.RecordDepositAsync(customerId, docNum, confirmResult.TransferReference!,
-            confirmResult.RemoteReference!, request.Amount, ct);
-
-        var newAvailable = await accountsClient.GetAvailableBalanceAsync(customerId, ct);
+        await CompleteAsync(tx, vendor.TransferReference!, vendor.RemoteReference!, ct);
         var casinoBalance = await liveDealerClient.GetBalanceAsync(customerId, player.Nickname, ct);
 
-        logger.LogInformation("[Casino] Deposit {Amount} for {CustomerId}, doc={Doc}", request.Amount, customerId, docNum);
-
+        logger.LogInformation("[Casino] Deposit {Amount:F2} for {CustomerId}, doc={Doc}", request.Amount, customerId, tx.DocumentNumber);
         return Result<TransferResponse>.Success(
-            new TransferResponse(true, newAvailable, casinoBalance.Balance));
+            new TransferResponse(true, debit.AvailableCredit ?? 0m, casinoBalance.Balance));
     }
 
     public async Task<Result<TransferResponse>> WithdrawAsync(
@@ -166,53 +167,88 @@ public class CasinoService(
         if (player is null)
             return Result<TransferResponse>.Failure("Player not registered", "NOT_REGISTERED");
 
-        var docNum = await accountsClient.ReserveDocumentNumberAsync(customerId, ct);
-        if (docNum <= 0)
-            return Result<TransferResponse>.Failure("Could not reserve transaction", "TRANSACTION_ERROR");
+        var tx = await StartTransactionAsync(player, CasinoTransactionType.Withdrawal, request.Amount, ct);
+        var reference = $"casino:withdrawal:{tx.Id}";
 
-        // Init transfer (SALE = move money out of casino)
-        var initResult = await liveDealerClient.InitTransferAsync(
-            customerId, request.Amount, "SALE", docNum, "chip sale", ct);
-
-        if (!initResult.Success)
+        // 1) Sell the chips at the vendor.
+        var vendor = await TransferAtVendorAsync(customerId, "SALE", tx, includeConfirmation: false, ct);
+        if (vendor.Error is not null)
         {
-            await accountsClient.RollbackDocumentAsync(customerId, docNum, ct);
-            return Result<TransferResponse>.Failure(initResult.ErrorDescription!, initResult.ErrorCode!);
+            await MarkAsync(tx, CasinoTransactionStatus.RolledBack, ct);
+            return Result<TransferResponse>.Failure(vendor.Error.Value.Description, vendor.Error.Value.Code);
         }
 
-        var confirmResult = await liveDealerClient.ConfirmTransferAsync(
-            customerId, "SALE", initResult.TransferReference!, initResult.RemoteReference!, ct: ct);
+        // 2) Credit the customer. The vendor already paid out, so a failure here must be
+        //    reconciled: the transaction stays Pending and the credit can be re-sent (same reference).
+        tx.TransferReference = vendor.TransferReference!;
+        tx.RemoteReference   = vendor.RemoteReference!;
+        await db.SaveChangesAsync(ct);
 
-        if (!confirmResult.Success)
+        var credit = await ledger.CreditAsync(reference, LedgerCustomer.ById(int.Parse(customerId)), request.Amount,
+            LedgerEntryType.CasinoAdjustment, $"Casino chip sale #{tx.DocumentNumber}", ct);
+        if (!credit.IsSuccess)
         {
-            await accountsClient.RollbackDocumentAsync(customerId, docNum, ct);
-            return Result<TransferResponse>.Failure(confirmResult.ErrorDescription!, confirmResult.ErrorCode!);
+            logger.LogError("[Casino] RECONCILE: withdrawal {Reference} of {Amount:F2} sold at the vendor but the account credit failed ({Outcome}); transaction {TxId} left Pending",
+                reference, request.Amount, credit.Outcome, tx.Id);
+            return Result<TransferResponse>.Failure(
+                "Your chips were cashed out; the account credit is delayed and will be completed by support.", "SETTLEMENT_PENDING");
         }
 
+        await CompleteAsync(tx, vendor.TransferReference!, vendor.RemoteReference!, ct);
+        var casinoBalance = await liveDealerClient.GetBalanceAsync(customerId, player.Nickname, ct);
+
+        logger.LogInformation("[Casino] Withdraw {Amount:F2} for {CustomerId}, doc={Doc}", request.Amount, customerId, tx.DocumentNumber);
+        return Result<TransferResponse>.Success(
+            new TransferResponse(true, credit.AvailableCredit ?? 0m, casinoBalance.Balance));
+    }
+
+    /// <summary>Records the transfer as Pending; its id doubles as the vendor document number.</summary>
+    private async Task<CasinoTransaction> StartTransactionAsync(
+        CasinoPlayer player, CasinoTransactionType type, decimal amount, CancellationToken ct)
+    {
         var tx = new CasinoTransaction
         {
-            CasinoPlayerId    = player.Id,
-            TransactionType   = CasinoTransactionType.Withdrawal,
-            Amount            = request.Amount,
-            DocumentNumber    = docNum,
-            TransferReference = confirmResult.TransferReference!,
-            RemoteReference   = confirmResult.RemoteReference!,
-            Status            = CasinoTransactionStatus.Completed,
-            CompletedAt       = DateTime.UtcNow
+            CasinoPlayerId  = player.Id,
+            TransactionType = type,
+            Amount          = amount,
+            Status          = CasinoTransactionStatus.Pending
         };
         db.CasinoTransactions.Add(tx);
         await db.SaveChangesAsync(ct);
+        tx.DocumentNumber = tx.Id;
+        await db.SaveChangesAsync(ct);
+        return tx;
+    }
 
-        await accountsClient.RecordWithdrawalAsync(customerId, docNum, confirmResult.TransferReference!,
-            confirmResult.RemoteReference!, request.Amount, ct);
+    private async Task<(string? TransferReference, string? RemoteReference, (string Code, string Description)? Error)>
+        TransferAtVendorAsync(string customerId, string kind, CasinoTransaction tx, bool includeConfirmation, CancellationToken ct)
+    {
+        var description = kind == "BUY" ? "chip buy" : "chip sale";
+        var init = await liveDealerClient.InitTransferAsync(customerId, tx.Amount, kind, tx.DocumentNumber, description, ct);
+        if (!init.Success)
+            return (null, null, (init.ErrorCode ?? "VENDOR_ERROR", init.ErrorDescription ?? "Live Dealer refused the transfer."));
 
-        var newAvailable = await accountsClient.GetAvailableBalanceAsync(customerId, ct);
-        var casinoBalance = await liveDealerClient.GetBalanceAsync(customerId, player.Nickname, ct);
+        var confirm = await liveDealerClient.ConfirmTransferAsync(
+            customerId, kind, init.TransferReference!, init.RemoteReference!, includeConfirmation, ct);
+        if (!confirm.Success)
+            return (null, null, (confirm.ErrorCode ?? "VENDOR_ERROR", confirm.ErrorDescription ?? "Live Dealer refused the transfer."));
 
-        logger.LogInformation("[Casino] Withdraw {Amount} for {CustomerId}, doc={Doc}", request.Amount, customerId, docNum);
+        return (confirm.TransferReference, confirm.RemoteReference, null);
+    }
 
-        return Result<TransferResponse>.Success(
-            new TransferResponse(true, newAvailable, casinoBalance.Balance));
+    private async Task CompleteAsync(CasinoTransaction tx, string transferReference, string remoteReference, CancellationToken ct)
+    {
+        tx.TransferReference = transferReference;
+        tx.RemoteReference   = remoteReference;
+        tx.Status            = CasinoTransactionStatus.Completed;
+        tx.CompletedAt       = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task MarkAsync(CasinoTransaction tx, CasinoTransactionStatus status, CancellationToken _)
+    {
+        tx.Status = status;
+        await db.SaveChangesAsync(CancellationToken.None);
     }
 
     private Task<CasinoPlayer?> GetPlayerAsync(string customerId, CancellationToken ct) =>

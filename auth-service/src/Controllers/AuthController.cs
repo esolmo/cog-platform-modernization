@@ -3,7 +3,9 @@ using AuthService.Models.Responses;
 using AuthService.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
+using AuthService.Extensions;
+using Cog.ServiceDefaults.Security;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace AuthService.Controllers;
 
@@ -13,6 +15,8 @@ public class AuthController(IAuthService authService, ILogger<AuthController> lo
 {
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting(AuthRateLimiting.LoginPolicy)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(AuthTokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken ct)
@@ -25,7 +29,10 @@ public class AuthController(IAuthService authService, ILogger<AuthController> lo
         if (!result.IsSuccess)
         {
             logger.LogWarning("Login failed for user {LoginName} from {IpAddress}", request.LoginName, ipAddress);
-            return Unauthorized(new ProblemDetails { Title = "Authentication failed", Detail = result.Error });
+            return result.ErrorCode == "ACCOUNT_LOCKED"
+                ? StatusCode(StatusCodes.Status429TooManyRequests,
+                    new ProblemDetails { Title = "Authentication failed", Detail = result.Error, Status = 429 })
+                : Unauthorized(new ProblemDetails { Title = "Authentication failed", Detail = result.Error });
         }
 
         logger.LogInformation("Login succeeded for user {LoginName}", request.LoginName);
@@ -34,6 +41,7 @@ public class AuthController(IAuthService authService, ILogger<AuthController> lo
 
     [HttpPost("refresh")]
     [AllowAnonymous]
+    [EnableRateLimiting(AuthRateLimiting.LoginPolicy)]
     [ProducesResponseType(typeof(AuthTokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Refresh([FromBody] RefreshTokenRequest request, CancellationToken ct)
@@ -62,10 +70,7 @@ public class AuthController(IAuthService authService, ILogger<AuthController> lo
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetCurrentUser(CancellationToken ct)
     {
-        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier)
-                         ?? User.FindFirstValue("sub");
-
-        if (!int.TryParse(userIdClaim, out var userId))
+        if (User.ToCogPrincipal().UserId is not { } userId)
             return Unauthorized();
 
         var result = await authService.GetCurrentUserAsync(userId, ct);

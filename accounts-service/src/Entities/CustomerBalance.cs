@@ -18,9 +18,21 @@ public class CustomerBalance
     public decimal FreePlayPendingBalance  { get; set; }
     public int     FreePlayPendingCount    { get; set; }
 
-    // Computed: effective credit available
+    /// <summary>
+    /// Optimistic-concurrency token. Regenerated on every save of this row
+    /// (AccountsDbContext.SaveChanges), so two concurrent balance updates can never both
+    /// commit from the same starting balance (lost update).
+    /// </summary>
+    public Guid    Version                 { get; set; } = Guid.NewGuid();
+
+    /// <summary>
+    /// Spending power. <see cref="CurrentBalance"/> is the customer's figure (a Credit raises it,
+    /// a Debit lowers it), so available = credit line + temporary adjustment + figure − money
+    /// already at risk in pending wagers/holds. (Previously the figure was subtracted, so every
+    /// deposit reduced the amount a customer could wager.)
+    /// </summary>
     public decimal AvailableCredit =>
-        CreditLimit + TempCreditAdjustment - CurrentBalance - PendingWagerBalance;
+        CreditLimit + TempCreditAdjustment + CurrentBalance - PendingWagerBalance;
 
     public Customer Customer { get; set; } = null!;
 }

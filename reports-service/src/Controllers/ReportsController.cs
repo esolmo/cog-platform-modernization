@@ -1,3 +1,4 @@
+using Cog.ServiceDefaults.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ReportsService.Models;
@@ -5,17 +6,24 @@ using ReportsService.Services;
 
 namespace ReportsService.Controllers;
 
+/// <summary>
+/// Read-only reports over the legacy COGDB. Every endpoint needs the <c>CanViewReports</c>
+/// permission and is further limited to the caller's own data by <see cref="IReportAccessService"/>:
+/// an agent only sees its own hierarchy, never another agent's (review findings #11, #18).
+/// </summary>
 [ApiController]
 [Route("api/reports")]
-[Authorize]
-public class ReportsController(IReportsService reportsService) : ControllerBase
+[Authorize(Policy = ReportsPolicies.CanViewReports)]
+public class ReportsController(IReportsService reportsService, IReportAccessService access) : ControllerBase
 {
+    private CogPrincipal Caller => User.ToCogPrincipal();
+
     /// <summary>
     /// Wager activity for a ticket writer login over a date range.
     /// Replaces WebReports betMakerActivity.aspx + DbAccess.GetBetmakerActivity().
+    /// Agents may only read their own login's activity.
     /// </summary>
     [HttpGet("wagers")]
-    [Authorize(Policy = "CanViewReports")]
     public async Task<IActionResult> GetWagerActivity(
         [FromQuery] string loginId,
         [FromQuery] DateTime from,
@@ -24,6 +32,8 @@ public class ReportsController(IReportsService reportsService) : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(loginId))
             return BadRequest("loginId is required.");
+        if (!access.CanViewLoginActivity(Caller, loginId))
+            return Forbid();
 
         var rows = await reportsService.GetWagerActivityAsync(new WagerActivityRequest(loginId, from, to), ct);
         return Ok(rows);
@@ -34,7 +44,6 @@ public class ReportsController(IReportsService reportsService) : ControllerBase
     /// Replaces WebReports rptChangedTransac.aspx + DbAccess.GetChangedTransactionByPlayers().
     /// </summary>
     [HttpGet("transactions")]
-    [Authorize(Policy = "CanViewReports")]
     public async Task<IActionResult> GetChangedTransactions(
         [FromQuery] int agentId,
         [FromQuery] int customerId = 0,
@@ -43,6 +52,12 @@ public class ReportsController(IReportsService reportsService) : ControllerBase
         [FromQuery] bool includeAgentTransactions = false,
         CancellationToken ct = default)
     {
+        var allowed = customerId != 0
+            ? await access.CanViewCustomerAsync(Caller, customerId, ct)
+            : await access.CanViewAgentAsync(Caller, agentId, ct);
+        if (!allowed)
+            return Forbid();
+
         var request = new ChangedTransactionsRequest(
             agentId,
             customerId,
@@ -58,12 +73,14 @@ public class ReportsController(IReportsService reportsService) : ControllerBase
     /// Search agents under a parent agent. Replaces WebReports agent search.
     /// </summary>
     [HttpGet("agents")]
-    [Authorize(Policy = "CanViewReports")]
     public async Task<IActionResult> SearchAgents(
         [FromQuery] int agentId,
         [FromQuery] string search = "",
         CancellationToken ct = default)
     {
+        if (!await access.CanViewAgentAsync(Caller, agentId, ct))
+            return Forbid();
+
         var rows = await reportsService.SearchAgentsAsync(new AgentSearchRequest(agentId, search), ct);
         return Ok(rows);
     }
@@ -72,21 +89,23 @@ public class ReportsController(IReportsService reportsService) : ControllerBase
     /// Search customers under an agent hierarchy. Replaces WebReports customer search.
     /// </summary>
     [HttpGet("customers")]
-    [Authorize(Policy = "CanViewReports")]
     public async Task<IActionResult> SearchCustomers(
         [FromQuery] int agentId,
         [FromQuery] string search = "",
         CancellationToken ct = default)
     {
+        if (!await access.CanViewAgentAsync(Caller, agentId, ct))
+            return Forbid();
+
         var rows = await reportsService.SearchCustomersAsync(new AgentSearchRequest(agentId, search), ct);
         return Ok(rows);
     }
 
     /// <summary>
     /// Package tracker report. Replaces WebReports rptPackageTracker.aspx + DAReports.PackageTracker().
+    /// Spans every department and agent, so it is limited to callers with full report access.
     /// </summary>
     [HttpGet("packages")]
-    [Authorize(Policy = "CanViewReports")]
     public async Task<IActionResult> GetPackageTracker(
         [FromQuery] int viewDepartment = 0,
         [FromQuery] DateTime? from = null,
@@ -94,6 +113,9 @@ public class ReportsController(IReportsService reportsService) : ControllerBase
         [FromQuery] int agentDestination = 0,
         CancellationToken ct = default)
     {
+        if (!access.HasFullAccess(Caller))
+            return Forbid();
+
         var request = new PackageTrackerRequest(
             viewDepartment,
             from ?? DateTime.UtcNow.AddDays(-7),
@@ -103,4 +125,9 @@ public class ReportsController(IReportsService reportsService) : ControllerBase
         var rows = await reportsService.GetPackageTrackerAsync(request, ct);
         return Ok(rows);
     }
+}
+
+public static class ReportsPolicies
+{
+    public const string CanViewReports = "CanViewReports";
 }

@@ -9,6 +9,7 @@ node_modules/
 dist/
 build/
 .vite/
+*.tsbuildinfo
 coverage/
 
 # Playwright
