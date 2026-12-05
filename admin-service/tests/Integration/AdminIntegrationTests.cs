@@ -5,7 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using AdminService.Data;
-using AdminService.Entities;
+using AdminService.Services.AuthService;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -31,6 +31,7 @@ public class AdminIntegrationTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        _factory.Auth.Reset();
         _client = _factory.CreateClient();
         await _factory.ResetDatabaseAsync();
         _client.DefaultRequestHeaders.Authorization =
@@ -39,19 +40,28 @@ public class AdminIntegrationTests : IAsyncLifetime
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    // ── GET /api/users ────────────────────────────────────────────────────────────
+    // ── Users and roles: auth-service through the facade (finding #20, phase 4b) ──
 
     [Fact]
-    public async Task GetUsers_Returns200WithSeedData()
+    public async Task GetUsers_ListsAuthServiceStaff_WithServiceTokenAndActingUser()
     {
-        var response = await _client.GetAsync("/api/users");
+        _factory.Auth.AddUser("alice", roles: ["Cashier"]);
+
+        var response = await _client.GetAsync("/api/users?search=ali");
+
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var page = await response.Content.ReadFromJsonAsync<UserPage>();
+        page!.Items.Single().Should().BeEquivalentTo(new { Username = "alice", Roles = new[] { "Cashier" } });
+
+        var call = _factory.Auth.Calls.Single();
+        call.PathAndQuery.Should().Contain("userType=Employee").And.Contain("search=ali");
+        call.ActingUser.Should().Be("testadmin");
+        var serviceToken = new JwtSecurityTokenHandler().ReadJwtToken(call.BearerToken);
+        serviceToken.Claims.Should().Contain(c => c.Type == "user_type" && c.Value == "Service");
     }
 
-    // ── POST /api/users ───────────────────────────────────────────────────────────
-
     [Fact]
-    public async Task CreateUser_ValidRequest_Returns201()
+    public async Task CreateUser_CreatesItInAuthService_AndAuditsWithTheCallersAuthId()
     {
         var response = await _client.PostAsJsonAsync("/api/users", new
         {
@@ -60,40 +70,33 @@ public class AdminIntegrationTests : IAsyncLifetime
             Password = "Adm!n_P@ss1",
             FirstName = "New",
             LastName = "Admin",
-            MaxAccessLevel = "Admin",
-            RoleIds = Array.Empty<int>()
+            MaxAccessLevel = "Manager",
+            RoleIds = new[] { 13 }
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = (await response.Content.ReadFromJsonAsync<UserSummary>())!;
+        _factory.Auth.Users.Should().ContainKey(created.Id);
+        _factory.Auth.Calls.Single().Body.Should().Contain("\"userType\":\"Employee\"").And.Contain("\"maxLevel\":\"Manager\"");
+
+        // No ApplicationUsers row exists for the caller (auth id 1): the audit FK is gone.
+        var audit = await _factory.InDbAsync(db => db.AuditLogs.SingleAsync(a => a.Action == "user.create"));
+        (audit.UserId, audit.Username, audit.EntityId).Should().Be((1, "testadmin", created.Id.ToString()));
     }
 
     [Fact]
-    public async Task CreateUser_DuplicateUsername_Returns409()
+    public async Task CreateUser_DuplicateLogin_Returns409()
     {
-        await _factory.SeedUserAsync("dupuser");
+        _factory.Auth.AddUser("dupuser");
 
         var response = await _client.PostAsJsonAsync("/api/users", new
         {
-            Username = "dupuser",
-            Email = "dup2@cog.test",
-            Password = "Adm!n_P@ss1",
-            FirstName = "Dup",
-            LastName = "User",
-            MaxAccessLevel = "Admin",
-            RoleIds = Array.Empty<int>()
+            Username = "dupuser", Email = "dup2@cog.test", Password = "Adm!n_P@ss1",
+            FirstName = "Dup", LastName = "User", MaxAccessLevel = "Standard", RoleIds = Array.Empty<int>()
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
-    }
-
-    // ── GET /api/users/{id} ───────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task GetUser_ExistingId_Returns200()
-    {
-        var userId = await _factory.SeedUserAsync("getuser");
-        var response = await _client.GetAsync($"/api/users/{userId}");
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("DUPLICATE_LOGIN");
     }
 
     [Fact]
@@ -103,33 +106,48 @@ public class AdminIntegrationTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    // ── PUT /api/users/{id} ────────────────────────────────────────────────────────
-
     [Fact]
-    public async Task UpdateUser_ValidRequest_Returns200()
+    public async Task UpdateUser_ReplacesTheProfileInAuthService()
     {
-        var userId = await _factory.SeedUserAsync("updateme");
-        var response = await _client.PutAsJsonAsync($"/api/users/{userId}", new
+        var id = _factory.Auth.AddUser("updateme");
+
+        var response = await _client.PutAsJsonAsync($"/api/users/{id}", new
         {
-            Email = "updateme@cog.test",
-            FirstName = "Updated",
-            LastName = "Name",
-            MaxAccessLevel = "Admin",
-            IsActive = true,
-            RoleIds = Array.Empty<int>()
+            Email = "updateme@cog.test", FirstName = "Updated", LastName = "Name",
+            MaxAccessLevel = "Supervisor", IsActive = false, RoleIds = new[] { 13 }
         });
+
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+        _factory.Auth.Users[id].Should().BeEquivalentTo(new { FirstName = "Updated", IsActive = false, MaxLevel = "Supervisor" });
     }
 
-    // ── GET /api/roles ────────────────────────────────────────────────────────────
-
     [Fact]
-    public async Task GetRoles_Returns200WithSeededRoles()
+    public async Task GetRoles_AreAuthServicesRoles()
     {
         var response = await _client.GetAsync("/api/roles");
+
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var roles = await response.Content.ReadFromJsonAsync<List<RoleSummary>>();
-        roles!.Should().HaveCountGreaterOrEqualTo(6); // seeded roles
+        roles!.Select(r => r.Name).Should().Equal("Admin", "Cashier");
+    }
+
+    [Fact]
+    public async Task AuthServiceDown_Returns503()
+    {
+        _factory.Auth.IsDown = true;
+
+        var response = await _client.GetAsync("/api/users");
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task Migrations_DropTheAuditLogForeignKeyToApplicationUsers()
+    {
+        var foreignKeys = await _factory.InDbAsync(db => db.Database.SqlQueryRaw<string>(
+            "SELECT name AS [Value] FROM sys.foreign_keys WHERE parent_object_id = OBJECT_ID('AuditLogs')").ToListAsync());
+
+        foreignKeys.Should().BeEmpty();
     }
 
     // ── GET /api/config ────────────────────────────────────────────────────────────
@@ -160,6 +178,8 @@ public class AdminIntegrationTests : IAsyncLifetime
     }
 
     private record RoleSummary(int Id, string Name, bool IsSystemRole);
+    private record UserSummary(int Id, string Username, string[] Roles);
+    private record UserPage(List<UserSummary> Items, int TotalCount);
 }
 
 [CollectionDefinition("Admin Integration")]
@@ -171,8 +191,6 @@ public class AdminApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         .WithImage("mcr.microsoft.com/mssql/server:2022-latest")
         .WithPassword("Integration_Test_P@ss1")
         .Build();
-
-    private int _userSeed;
 
     public async Task InitializeAsync() => await _sql.StartAsync();
 
@@ -199,6 +217,10 @@ public class AdminApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             if (desc != null) services.Remove(desc);
 
             services.AddDbContext<AdminDbContext>(o => o.UseSqlServer(GetTestConnectionString()));
+
+            // auth-service is faked behind the real handler chain (service token, acting user).
+            services.AddHttpClient(AuthServiceClient.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Auth);
         });
     }
 
@@ -244,21 +266,12 @@ public class AdminApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await db.Database.MigrateAsync();
     }
 
-    public async Task<int> SeedUserAsync(string username)
+    /// <summary>In-memory auth-service the facade calls.</summary>
+    public FakeAuthService Auth { get; } = new();
+
+    public async Task<T> InDbAsync<T>(Func<AdminDbContext, Task<T>> query)
     {
         using var scope = Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
-        var user = new ApplicationUser
-        {
-            Username = username,
-            Email = $"{username}@test.cog",
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword("Test_P@ss1"),
-            MaxAccessLevel = "Admin",
-            IsActive = true,
-            CreatedAt = DateTime.UtcNow
-        };
-        db.Users.Add(user);
-        await db.SaveChangesAsync();
-        return user.Id;
+        return await query(scope.ServiceProvider.GetRequiredService<AdminDbContext>());
     }
 }

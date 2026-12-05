@@ -118,7 +118,7 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
 
     /// <param name="createdBy">When set, only users created by this login (a master agent's view).</param>
     public async Task<PagedResult<UserInfoResponse>> GetUsersAsync(
-        int page, int pageSize, string? search, string? createdBy, CancellationToken ct)
+        int page, int pageSize, string? search, string? createdBy, CancellationToken ct, UserType? userType = null)
     {
         var paging = PageRequest.Normalize(page, pageSize);
         (page, pageSize) = (paging.Page, paging.PageSize);
@@ -126,6 +126,8 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
         IQueryable<ApplicationUser> users = db.Users;
         if (createdBy is not null)
             users = users.Where(u => u.CreatedBy == createdBy);
+        if (userType is not null)
+            users = users.Where(u => u.UserType == userType);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();

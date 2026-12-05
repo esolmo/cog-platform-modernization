@@ -1,6 +1,6 @@
 using AdminService.Data;
 using AdminService.Entities;
-using Microsoft.EntityFrameworkCore;
+using Cog.ServiceDefaults.Security;
 
 namespace AdminService.Services;
 
@@ -33,10 +33,8 @@ public class AuditService(AdminDbContext db, IHttpContextAccessor httpContextAcc
             ?? httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString()
             ?? "unknown";
 
-        var username = await db.Users
-            .Where(u => u.Id == userId)
-            .Select(u => u.Username)
-            .FirstOrDefaultAsync(ct) ?? "system";
+        // userId is the caller's auth-service id; the name comes from the same token.
+        var username = CogPrincipal.FromClaims(httpContextAccessor.HttpContext?.User).AuditName;
 
         db.AuditLogs.Add(new AuditLog
         {

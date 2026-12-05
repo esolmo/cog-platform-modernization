@@ -19,5 +19,4 @@ public class ApplicationUser
     public DateTime? UpdatedAt { get; set; }
 
     public ICollection<UserRole> UserRoles { get; set; } = [];
-    public ICollection<AuditLog> AuditLogs { get; set; } = [];
 }

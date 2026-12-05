@@ -15,7 +15,10 @@ namespace AuthService.Controllers;
 [Authorize]
 public class UsersController(IUserService userService, UserAdministrationAccess administration) : ControllerBase
 {
-    /// <summary>Administrators see everyone; a master agent sees only the logins it created.</summary>
+    /// <summary>
+    /// Administrators see everyone; a master agent sees only the logins it created.
+    /// <paramref name="userType"/> narrows the list (admin-ui asks for <c>Employee</c>: staff only).
+    /// </summary>
     [HttpGet]
     [Authorize(Policy = UserAdministrationPolicies.CreateOrList)]
     [ProducesResponseType(typeof(PagedResult<UserInfoResponse>), StatusCodes.Status200OK)]
@@ -23,11 +26,12 @@ public class UsersController(IUserService userService, UserAdministrationAccess 
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25,
         [FromQuery] string? search = null,
+        [FromQuery] UserType? userType = null,
         CancellationToken ct = default)
     {
         var caller = User.ToCogPrincipal();
         var createdBy = administration.CanAdminister(caller) ? null : caller.AuditName;
-        var result = await userService.GetUsersAsync(page, pageSize, search, createdBy, ct);
+        var result = await userService.GetUsersAsync(page, pageSize, search, createdBy, ct, userType);
         return Ok(result);
     }
 

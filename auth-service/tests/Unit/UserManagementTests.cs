@@ -262,6 +262,18 @@ public class UserManagementTests : IDisposable
     }
 
     [Fact]
+    public async Task List_filtered_by_user_type_shows_only_that_type()
+    {
+        SeedUser("staff");
+        SeedUser("agent").UserType = UserType.Agent;
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetUsersAsync(1, 25, search: null, createdBy: null, CancellationToken.None, UserType.Employee);
+
+        result.Items.Select(u => u.LoginName).Should().Contain("staff").And.NotContain("agent");
+    }
+
+    [Fact]
     public async Task List_includes_each_users_permissions()
     {
         SeedUser("reporter", true, ReportsRoleId);

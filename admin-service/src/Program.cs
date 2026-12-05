@@ -1,5 +1,6 @@
 using AdminService.Data;
 using AdminService.Services;
+using AdminService.Services.AuthService;
 using Cog.ServiceDefaults.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
@@ -73,15 +74,19 @@ try
     });
 
     builder.Services.AddHttpContextAccessor();
-    // Calls to auth-service carry admin-service's own short-lived service token
-    // (review finding #6: no stored admin password).
-    builder.Services.AddHttpClient(AuthProvisioningService.HttpClientName, client =>
+    // Users, roles and permissions live in auth-service (finding #20, phase 4b). Calls carry
+    // admin-service's own short-lived service token (review finding #6: no stored admin
+    // password) and name the acting administrator for auth-service's audit columns.
+    builder.Services.AddTransient<ActingUserHandler>();
+    builder.Services.AddHttpClient(AuthServiceClient.HttpClientName, client =>
     {
         client.BaseAddress = new Uri(
             builder.Configuration["Services:AuthService:BaseUrl"] ?? "http://localhost:5010");
         client.Timeout = TimeSpan.FromSeconds(15);
-    }).AddHttpMessageHandler<ServiceTokenHandler>();
-    builder.Services.AddSingleton<IAuthProvisioningService, AuthProvisioningService>();
+    })
+    .AddHttpMessageHandler<ServiceTokenHandler>()
+    .AddHttpMessageHandler<ActingUserHandler>();
+    builder.Services.AddSingleton<IAuthServiceClient, AuthServiceClient>();
     builder.Services.AddScoped<IUserService, UserService>();
     builder.Services.AddScoped<IRoleService, RoleService>();
     builder.Services.AddScoped<ISystemConfigService, SystemConfigService>();

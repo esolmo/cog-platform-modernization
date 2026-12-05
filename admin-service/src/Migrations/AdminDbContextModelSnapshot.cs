@@ -150,16 +150,6 @@ namespace AdminService.Migrations
                 b.ToTable("UserRoles");
             });
 
-            modelBuilder.Entity("AdminService.Entities.AuditLog", b =>
-            {
-                b.HasOne("AdminService.Entities.ApplicationUser", "User")
-                    .WithMany("AuditLogs")
-                    .HasForeignKey("UserId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-                b.Navigation("User");
-            });
-
             modelBuilder.Entity("AdminService.Entities.RolePermission", b =>
             {
                 b.HasOne("AdminService.Entities.Permission", "Permission")
@@ -194,7 +184,6 @@ namespace AdminService.Migrations
 
             modelBuilder.Entity("AdminService.Entities.ApplicationUser", b =>
             {
-                b.Navigation("AuditLogs");
                 b.Navigation("UserRoles");
             });
 
