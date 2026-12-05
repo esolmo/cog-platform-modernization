@@ -960,13 +960,30 @@ Since CI was about to run for real, ran every UI's type-check/lint/test/build lo
 - Fixed a time-bomb in `reports-ui/e2e`: the "sorting by Amount" test relied on the report's default (today-relative) date range while the seeded rows are dated Aug 2026. It passed on Aug 30 and failed in December. The test now pins From/To.
 
 ### New `.github/workflows/e2e.yml`
-SQL Server + Redis service containers → build services → `start-services.mjs` (background) → `seed.mjs` (sqlcmd via `docker exec` into the service container) → Playwright for the 5 UIs. Uploads Playwright reports and service logs on failure. casino-ui is still excluded (real vendor API in dev config). **Not yet executed on GitHub**: first run happens on the next push/PR.
+SQL Server + Redis service containers → build services → `start-services.mjs` (background) → `seed.mjs` (sqlcmd via `docker exec` into the service container) → Playwright for the 5 UIs. Uploads Playwright reports and service logs on failure. casino-ui is still excluded (real vendor API in dev config). Runs on `ubuntu-24.04` (see below).
+
+### PR #5: first real CI runs, and what they caught
+Merged as `9dfe068` (4 commits). Getting it green surfaced three more problems, none visible locally:
+
+1. **Workflows never triggered on this repo at all.** The default branch is **`master`**, but every workflow listed only `main`/`develop`. Build/test and E2E now trigger on `master` too. **Deploy jobs and terraform apply are still gated on `refs/heads/main`**, which doesn't exist, so merging to `master` deploys nothing. That's deliberate until AWS secrets and the `dev` environment exist.
+2. **Vulnerable NuGet packages in all 8 services** (5 rated High). CI's fresh NuGet audit data flagged them; the services' `TreatWarningsAsErrors` turns NU1902/NU1903 into restore failures. A local machine with stale audit data built fine. Fixed by moving to patched releases in the same major: Microsoft.AspNetCore.*/EntityFrameworkCore.*/Extensions.* 10.0.0 → **10.0.15** (this also clears transitive `System.Security.Cryptography.Pkcs` 9.0.4 via Microsoft.Data.SqlClient, and `MessagePack` 2.5.187 via SignalR.StackExchangeRedis), AutoMapper 16.1.1 → **16.3.0**, alerts-service's direct `MessagePack` 3.1.8 → **3.1.12**, and Testcontainers 4.1.0 → **4.17.0** (test projects; clears `SSH.NET` 2024.1.0). `dotnet list package --vulnerable --include-transitive` is clean for all 8 services and 8 test projects. Note: several `.csproj` files column-align `Include`/`Version`, so version-bump regexes must allow `[[:space:]]+` between them.
+3. **`/health/live` ran every health check (SQL + Redis) in all 8 services**, and every k8s deployment uses it as the `livenessProbe`. A DB/Redis blip would restart every pod. Found because auth-service's `HealthLive_Returns200` got 503 in CI: its test Redis setting resolves to `localhost:6379`, which only happened to be served by the dev `cog-redis` container locally. Liveness now uses `Predicate = _ => false`; `/health/ready` keeps the dependency checks. **Run backend tests with `cog-sql`/`cog-redis` stopped** to reproduce CI conditions.
+4. **`ubuntu-latest` is now 26.04**, and Playwright 1.59 refuses to install Chromium on it. The E2E job is pinned to `ubuntu-24.04`. Revisit when Playwright adds 26.04 support.
+
+Final CI on PR #5: all 16 checks green. 8 backend build/test jobs (260 tests), 6 UI jobs, and **E2E on GitHub: 77/77** (accounts 21, betting 14, admin 20, lottery 10, reports 12). One admin-ui test was flaky (passed on retry), same as the cold-start flake seen locally.
+
+**`master` is protected by a GitHub repository rule: direct pushes are rejected**, so every change, including docs, goes through a PR.
+
+Tooling: `gh` was installed this session and authenticated with `gh auth login --web` (run it in VS Code's integrated terminal; the chat panel's `!` prefix doesn't execute). Use the full path `C:\Program Files\GitHub CLI\gh.exe` until shells pick up the new PATH.
 
 ### Still open
+- Stabilize the flaky admin-ui E2E test (fails on a cold Vite start, passes on retry).
 - casino-ui E2E (needs a Live Dealer stub).
 - casino in terraform / deploy jobs.
-- GitHub repo secrets (`AWS_*`, bucket/CF ids) and the `dev` environment don't exist yet, so deploy jobs on `main` will fail until they're configured.
+- Deploy gating: decide whether deploys should run from `master` (or rename the default branch to `main`). Either way, the GitHub repo secrets (`AWS_*`, bucket/CF ids) and the `dev` environment must exist first.
 - Terraform has never been applied against a real AWS account.
+- `npm ci` reports 33 audit findings (4 critical) in the UI dependency trees. These are not yet triaged; NuGet is now clean, npm isn't.
+- Merged branches still on GitHub: `fix/integration-test-suite-bugs`, `fix/betting-auth-integration-tests`, `feat/ci-e2e-seed-readme`.
 
 ## 2026-12-04/05 session: all 24 code-review findings fixed (branch `fix/code-review-findings`)
 
@@ -1047,7 +1064,7 @@ truth. Plan for the rest:
 Also still open: refresh tokens should move to an `HttpOnly` cookie set by auth-service;
 `database/migrations/` hand-written DDL duplicates the EF migrations.
 
-### Not fixed here, noticed on the way
-`dotnet-services.yml` pushes/deploys only on `refs/heads/main`, but the default branch is
-`master`, so image push and deploy jobs never run.
-
+### Reminder
+Image push and deploy jobs are still gated on `refs/heads/main` (deliberate until AWS secrets
+exist, see the PR #5 notes above). Once deploys are enabled, the private EKS endpoint means the
+`kubectl` jobs need a runner inside the VPC or its egress range in `eks_public_access_cidrs`.
