@@ -187,7 +187,6 @@ Manifests in `k8s/`: deployment (2 replicas), ClusterIP service, HPA (2–10 rep
 | Issue | Cause | Fix |
 |---|---|---|
 | `IDX10517 The signature key was not found` | .NET 10 JWT bearer defaults to `JsonWebTokenHandler`, which rejects tokens without a `kid` header | Fixed — `UseSecurityTokenValidators = true` in `AddJwtBearer` forces legacy `JwtSecurityTokenHandler` |
-| `PendingModelChangesWarning` is ignored | The model snapshot has drift that predates finding #20 (table names for `Transactions` / `AgentPermissions`, `SportTypes` seed data, some unique indexes); `dotnet ef migrations add` would include it | Follow-up: reconcile the snapshot in its own migration, then stop ignoring the warning |
 | `Cannot generate SSPI context` | `Trusted_Connection=True` fails on localhost SQL Server | Use SQL auth in `appsettings.Development.json`: `User ID=sa;Password=...` |
 
 ---
@@ -204,4 +203,5 @@ Manifests in `k8s/`: deployment (2 replicas), ClusterIP service, HPA (2–10 rep
 - **Payout calculations** — standard -110 juice (risk $110, win $100), parlay multipliers, and teaser point adjustments are computed in `Services/PayoutCalculatorService.cs`, ported from the Delphi `BetMaker` business logic.
 - **Real-time odds** — the `betting-ui` receives live odds updates via the `alerts-service` SignalR hub; `betting-service` publishes line change events to Redis.
 - **Audit log** — every wager creation and cancellation is written to `AuditLogs` with before/after JSON snapshots.
-- **EF Core migrations** — run `dotnet ef migrations add <Name>` from `src/` to create new migrations.
+- **Startup migrations (Development only)** — `Data/StartupMigrator.cs`. A model change without a migration, a migration guard refusing (5002x) or any other migration failure stops startup, rather than leaving the API running on a half-migrated schema. Only an unreachable SQL Server is logged and skipped, so the API can start without it. Deployed environments do not migrate at startup.
+- **EF Core migrations** — run `dotnet ef migrations add <Name>` from `src/` to create new migrations. The model (`Data/Configurations`) and the snapshot describe exactly the schema the migrations build: `MigrationSnapshotTests` fails on any difference, and `PendingModelChangesWarning` is no longer ignored. The two finding #20 migrations were hand-written while the model still lacked configuration for most tables; that drift is fixed and the snapshot is EF-generated again.

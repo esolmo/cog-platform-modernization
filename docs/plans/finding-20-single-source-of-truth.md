@@ -120,8 +120,9 @@ instead of migrating data:
 
 - Migration `20261205120000_AccountsServiceIds` drops `FK_Wagers_Customers_CustomerId` and
   `FK_LineShades_Agents_AgentId`, adds `Wagers.CustomerLoginName` and an `(AgentId, Status)`
-  index. It was written by hand: `migrations add` also picked up older snapshot drift, which is
-  a separate follow-up (see betting-service README, Known Issues).
+  index. It was written by hand: `migrations add` also picked up older snapshot drift (since
+  fixed: the model now configures every table as the migrations built it, and the snapshot is
+  EF-generated again; see betting-service README, Architecture Notes).
 - The guard is in the migration (THROW 50020 while rows exist; 50021 on rollback), which protects
   every environment. `AccountsIdsMigrationGuard` deletes test rows on Development startup.
 - Access to a customer's wagers follows the customer's current agent (as before phase 2);
@@ -244,3 +245,7 @@ Phase 0 should ship on its own and soon, because it fixes an authorization bug.
   (`dotnet ef migrations script`) or delete it.
 
 - Refresh tokens should move to an `HttpOnly` cookie set by auth-service.
+
+- accounts, admin, alerts, casino and lottery services still ignore `PendingModelChangesWarning`,
+  which can hide model/snapshot drift like betting-service had. Give each a `MigrationSnapshotTests`
+  like betting's, fix what it finds, then stop ignoring the warning.

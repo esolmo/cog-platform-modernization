@@ -11,19 +11,15 @@ using Xunit;
 namespace BettingService.Tests.Data;
 
 /// <summary>
-/// The model snapshot was edited by hand in finding #20, phases 2 and 3, because it has older
-/// drift that <c>migrations add</c> would sweep into any new migration. This checks the edits:
-/// snapshot and model may differ only by that known drift (indexes, foreign-key behaviour, column
-/// types and the SportTypes seed rows on existing tables), never by a table or column.
-/// Once the drift is fixed in its own migration, tighten this to "no differences at all".
+/// The model and the migrations' snapshot must describe the same schema: otherwise the next
+/// <c>dotnet ef migrations add</c> silently carries unrelated changes, and <c>MigrateAsync</c>
+/// fails with <c>PendingModelChangesWarning</c> (no longer ignored). If this fails after a model
+/// change, add a migration.
 /// </summary>
 public class MigrationSnapshotTests
 {
-    private static readonly HashSet<string> TablesWithKnownDrift =
-        ["SportTypes", "Games", "GamePeriods", "LineSets", "LineShades", "Wagers", "WagerItems", "AuditLogs"];
-
     [Fact]
-    public void Snapshot_MatchesModel_ExceptKnownDrift()
+    public void Snapshot_MatchesModel()
     {
         using var db = new BettingDbContext(new DbContextOptionsBuilder<BettingDbContext>()
             .UseSqlServer("Server=unused;Database=unused")   // never opened: no query is run
@@ -33,33 +29,26 @@ public class MigrationSnapshotTests
         snapshot.Should().NotBeNull();
         var snapshotModel = db.GetService<IModelRuntimeInitializer>()
             .Initialize((IModel)snapshot!.Model, designTime: true, validationLogger: null);
-        var currentModel = db.GetService<IDesignTimeModel>().Model;
 
-        var operations = db.GetService<IMigrationsModelDiffer>()
-            .GetDifferences(snapshotModel.GetRelationalModel(), currentModel.GetRelationalModel());
+        var operations = db.GetService<IMigrationsModelDiffer>().GetDifferences(
+            snapshotModel.GetRelationalModel(), db.GetService<IDesignTimeModel>().Model.GetRelationalModel());
 
-        operations.Should().NotContain(op => op is CreateTableOperation || op is DropTableOperation
-            || op is AddColumnOperation || op is DropColumnOperation
-            || op is RenameTableOperation || op is RenameColumnOperation,
-            "the snapshot must have exactly the model's tables and columns");
-
-        operations.Should().OnlyContain(op =>
-                op is CreateIndexOperation || op is DropIndexOperation
-                || op is AddForeignKeyOperation || op is DropForeignKeyOperation
-                || op is AlterColumnOperation || op is DeleteDataOperation,
-            "only the known drift kinds are expected");
-
-        operations.Select(TableOf).Should().OnlyContain(t => t != null && TablesWithKnownDrift.Contains(t));
+        operations.Select(Describe).Should().BeEmpty();
     }
 
-    private static string? TableOf(MigrationOperation op) => op switch
+    /// <summary>"AlterColumnOperation Wagers.GradedBy": says where the drift is, not only what kind.</summary>
+    private static string Describe(MigrationOperation op) => op switch
     {
-        CreateIndexOperation o     => o.Table,
-        DropIndexOperation o       => o.Table,
-        AddForeignKeyOperation o   => o.Table,
-        DropForeignKeyOperation o  => o.Table,
-        AlterColumnOperation o     => o.Table,
-        DeleteDataOperation o      => o.Table,
-        _                          => null
+        ColumnOperation c         => $"{op.GetType().Name} {c.Table}.{c.Name}",
+        DropColumnOperation c     => $"{op.GetType().Name} {c.Table}.{c.Name}",
+        RenameColumnOperation c   => $"{op.GetType().Name} {c.Table}.{c.Name}",
+        CreateIndexOperation i    => $"{op.GetType().Name} {i.Table}.{i.Name}",
+        DropIndexOperation i      => $"{op.GetType().Name} {i.Table}.{i.Name}",
+        AddForeignKeyOperation f  => $"{op.GetType().Name} {f.Table}.{f.Name}",
+        DropForeignKeyOperation f => $"{op.GetType().Name} {f.Table}.{f.Name}",
+        TableOperation t          => $"{op.GetType().Name} {t.Name}",
+        DropTableOperation t      => $"{op.GetType().Name} {t.Name}",
+        ITableMigrationOperation t => $"{op.GetType().Name} {t.Table}",
+        _                         => op.GetType().Name
     };
 }
