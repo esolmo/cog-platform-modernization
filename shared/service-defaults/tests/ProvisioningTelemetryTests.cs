@@ -38,13 +38,13 @@ public class ProvisioningTelemetryTests
         listener.Start();
         var logger = new CapturingLogger();
 
-        ProvisioningTelemetry.ReportFailure(logger, "betting-service", "agent", "sub01", "400", "parent not provisioned");
+        ProvisioningTelemetry.ReportFailure(logger, "auth-service", "agent", "sub01", "400", "role not found");
 
-        measurements.Should().ContainSingle(m => (string?)m.Tags["target"] == "betting-service"
+        measurements.Should().ContainSingle(m => (string?)m.Tags["target"] == "auth-service"
             && (string?)m.Tags["entity"] == "agent" && (string?)m.Tags["reason"] == "400" && m.Value == 1);
         logger.Entries.Should().ContainSingle();
         logger.Entries[0].Level.Should().Be(LogLevel.Error);
         logger.Entries[0].EventId.Should().Be(ProvisioningTelemetry.FailedEventId);
-        logger.Entries[0].Message.Should().Contain("sub01").And.Contain("betting-service");
+        logger.Entries[0].Message.Should().Contain("sub01").And.Contain("auth-service");
     }
 }

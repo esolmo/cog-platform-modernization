@@ -13,7 +13,6 @@ namespace AccountsService.Tests.Unit;
 public class AgentServiceTests : IDisposable
 {
     private readonly AccountsDbContext _db;
-    private readonly IBettingProvisioningService _bettingProvisioning;
     private readonly IAuthProvisioningService    _authProvisioning;
     private readonly AgentService      _sut;
 
@@ -24,9 +23,8 @@ public class AgentServiceTests : IDisposable
             .Options;
 
         _db  = new AccountsDbContext(options);
-        _bettingProvisioning = Substitute.For<IBettingProvisioningService>();
         _authProvisioning    = Substitute.For<IAuthProvisioningService>();
-        _sut = new AgentService(_db, _bettingProvisioning, _authProvisioning, NullLogger<AgentService>.Instance);
+        _sut = new AgentService(_db, _authProvisioning, NullLogger<AgentService>.Instance);
 
         SeedAgentHierarchy();
     }
@@ -190,15 +188,6 @@ public class AgentServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateAgent_ValidRequest_CallsBettingProvisioningWithNewAgentDetails()
-    {
-        await _sut.CreateAgentAsync(ValidCreateRequest("newagent01", AgentType.Agent), CancellationToken.None);
-
-        await _bettingProvisioning.Received(1).ProvisionAgentAsync(
-            "newagent01", "New Agent", null, (int)AgentType.Agent, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task CreateAgent_ValidRequest_CallsAuthProvisioningWithNewAgentIdAndGeneratedPassword()
     {
         var result = await _sut.CreateAgentAsync(ValidCreateRequest("newagent01"), CancellationToken.None);
@@ -221,7 +210,7 @@ public class AgentServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateAgent_WithValidParent_SetsParentAgentIdAndPassesItToBettingProvisioning()
+    public async Task CreateAgent_WithValidParent_SetsParentAgentId()
     {
         var result = await _sut.CreateAgentAsync(
             ValidCreateRequest("subagentNew", AgentType.SubAgent, parentAgentId: 2, creditLimitMax: 1_000m),
@@ -230,34 +219,16 @@ public class AgentServiceTests : IDisposable
         result.IsSuccess.Should().BeTrue();
         result.Value!.ParentAgentId.Should().Be(2);
         result.Value.ParentLoginName.Should().Be("agent01");
-
-        // betting-service has its own ids, so the parent is sent by login name (finding #20).
-        await _bettingProvisioning.Received(1).ProvisionAgentAsync(
-            "subagentNew", Arg.Any<string?>(), "agent01", (int)AgentType.SubAgent, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task MoveAgent_ReprovisionsBettingWithNewParentLogin()
+    public async Task MoveAgent_UpdatesParent()
     {
         var result = await _sut.MoveAgentAsync(3, new MoveAgentRequest { NewParentAgentId = 4, UpdatedBy = "admin" },
             CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        await _bettingProvisioning.Received(1).ProvisionAgentAsync(
-            "subagent01", Arg.Any<string?>(), "agent02", (int)AgentType.SubAgent, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task MoveAgent_WhenBettingProvisioningThrows_StillSucceeds()
-    {
-        _bettingProvisioning.ProvisionAgentAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(),
-                Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns<Task>(_ => throw new InvalidOperationException("boom"));
-
-        var result = await _sut.MoveAgentAsync(3, new MoveAgentRequest { NewParentAgentId = 4, UpdatedBy = "admin" },
-            CancellationToken.None);
-
-        result.IsSuccess.Should().BeTrue();
+        (await _db.Agents.SingleAsync(a => a.Id == 3)).ParentAgentId.Should().Be(4);
     }
 
     [Fact]
@@ -267,8 +238,6 @@ public class AgentServiceTests : IDisposable
 
         result.IsSuccess.Should().BeFalse();
         result.ErrorCode.Should().Be("DUPLICATE_LOGIN");
-        await _bettingProvisioning.DidNotReceive().ProvisionAgentAsync(
-            Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
         await _authProvisioning.DidNotReceive().ProvisionAgentAsync(
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
@@ -313,20 +282,6 @@ public class AgentServiceTests : IDisposable
 
         result.IsSuccess.Should().BeTrue();
         (await _db.Agents.AnyAsync(a => a.LoginName == "resilientAgent")).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task CreateAgent_BettingProvisioningThrows_StillReturnsSuccessAndStillCallsAuthProvisioning()
-    {
-        _bettingProvisioning
-            .ProvisionAgentAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new HttpRequestException("betting-service unreachable")));
-
-        var result = await _sut.CreateAgentAsync(ValidCreateRequest("resilientAgent2"), CancellationToken.None);
-
-        result.IsSuccess.Should().BeTrue();
-        await _authProvisioning.Received(1).ProvisionAgentAsync(
-            "resilientAgent2", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     public void Dispose() => _db.Dispose();

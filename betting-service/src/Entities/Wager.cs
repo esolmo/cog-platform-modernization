@@ -1,4 +1,4 @@
-namespace Cog.Domain.Entities;
+namespace BettingService.Entities;
 
 /// <summary>
 /// A placed wager. <see cref="CustomerId"/> and <see cref="AgentId"/> are <b>accounts-service</b>

@@ -1,6 +1,6 @@
 using AutoMapper;
 using BettingService.Models.Responses;
-using Cog.Domain.Entities;
+using BettingService.Entities;
 
 namespace BettingService.Mapping;
 

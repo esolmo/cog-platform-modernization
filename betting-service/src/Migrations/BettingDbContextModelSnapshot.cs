@@ -21,38 +21,7 @@ namespace BettingService.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("Cog.Domain.Entities.Agent", b =>
-            {
-                b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
-                SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-                b.Property<int>("AgentType").HasColumnType("int");
-                b.Property<DateTime>("CreatedAt").HasColumnType("datetime2");
-                b.Property<string>("Email").HasMaxLength(200).HasColumnType("nvarchar(200)");
-                b.Property<bool>("IsActive").HasDefaultValue(true).HasColumnType("bit");
-                b.Property<string>("LoginName").IsRequired().HasMaxLength(50).HasColumnType("nvarchar(50)");
-                b.Property<string>("Name").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
-                b.Property<int?>("ParentAgentId").HasColumnType("int");
-                b.Property<string>("PasswordHash").IsRequired().HasMaxLength(256).HasColumnType("nvarchar(256)");
-                b.Property<DateTime?>("UpdatedAt").HasColumnType("datetime2");
-                b.HasKey("Id");
-                b.HasIndex("LoginName").IsUnique();
-                b.HasIndex("ParentAgentId");
-                b.ToTable("Agents");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.AgentPermission", b =>
-            {
-                b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
-                SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-                b.Property<int>("AgentId").HasColumnType("int");
-                b.Property<bool>("IsGranted").HasDefaultValue(true).HasColumnType("bit");
-                b.Property<string>("PermissionKey").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
-                b.HasKey("Id");
-                b.HasIndex("AgentId");
-                b.ToTable("AgentPermissions");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.AuditLog", b =>
+            modelBuilder.Entity("BettingService.Entities.AuditLog", b =>
             {
                 b.Property<long>("Id").ValueGeneratedOnAdd().HasColumnType("bigint");
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
@@ -70,69 +39,7 @@ namespace BettingService.Migrations
                 b.ToTable("AuditLogs");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.Customer", b =>
-            {
-                b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
-                SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-                b.Property<int>("AgentId").HasColumnType("int");
-                b.Property<DateTime>("CreatedAt").HasColumnType("datetime2");
-                b.Property<string>("Email").HasMaxLength(200).HasColumnType("nvarchar(200)");
-                b.Property<string>("FirstName").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
-                b.Property<bool>("IsVip").HasColumnType("bit");
-                b.Property<string>("LastName").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
-                b.Property<string>("LoginName").IsRequired().HasMaxLength(50).HasColumnType("nvarchar(50)");
-                b.Property<string>("Notes").HasMaxLength(1000).HasColumnType("nvarchar(1000)");
-                b.Property<string>("PasswordHash").IsRequired().HasMaxLength(256).HasColumnType("nvarchar(256)");
-                b.Property<string>("Phone").HasMaxLength(50).HasColumnType("nvarchar(50)");
-                b.Property<int>("Status").HasColumnType("int");
-                b.Property<DateTime?>("UpdatedAt").HasColumnType("datetime2");
-                b.HasKey("Id");
-                b.HasIndex("AgentId");
-                b.HasIndex("LoginName").IsUnique();
-                b.ToTable("Customers");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.CustomerBalance", b =>
-            {
-                b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
-                SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-                b.Property<decimal>("Balance").HasColumnType("decimal(18,2)");
-                b.Property<decimal>("CasinoBalance").HasColumnType("decimal(18,2)");
-                b.Property<decimal>("CreditLimit").HasColumnType("decimal(18,2)");
-                b.Property<int>("CustomerId").HasColumnType("int");
-                b.Property<decimal>("FreePlaysBalance").HasColumnType("decimal(18,2)");
-                b.Property<DateTime>("LastUpdated").HasColumnType("datetime2");
-                b.Property<decimal>("TemporaryCreditLimit").HasColumnType("decimal(18,2)");
-                b.HasKey("Id");
-                b.HasIndex("CustomerId").IsUnique();
-                b.ToTable("CustomerBalances");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.CustomerLimits", b =>
-            {
-                b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
-                SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-                b.Property<bool>("AllowCasino").HasDefaultValue(true).HasColumnType("bit");
-                b.Property<bool>("AllowIfBet").HasDefaultValue(true).HasColumnType("bit");
-                b.Property<bool>("AllowLottery").HasDefaultValue(true).HasColumnType("bit");
-                b.Property<bool>("AllowParlay").HasDefaultValue(true).HasColumnType("bit");
-                b.Property<bool>("AllowReverse").HasDefaultValue(true).HasColumnType("bit");
-                b.Property<bool>("AllowStraight").HasDefaultValue(true).HasColumnType("bit");
-                b.Property<bool>("AllowTeaser").HasDefaultValue(true).HasColumnType("bit");
-                b.Property<int>("CustomerId").HasColumnType("int");
-                b.Property<decimal>("MaxWagerIfBet").HasColumnType("decimal(18,2)");
-                b.Property<decimal>("MaxWagerParlay").HasColumnType("decimal(18,2)");
-                b.Property<decimal>("MaxWagerReverse").HasColumnType("decimal(18,2)");
-                b.Property<decimal>("MaxWagerStraight").HasColumnType("decimal(18,2)");
-                b.Property<decimal>("MaxWagerTeaser").HasColumnType("decimal(18,2)");
-                b.Property<decimal>("MaxWinPerTicket").HasColumnType("decimal(18,2)");
-                b.Property<decimal>("MinWager").HasColumnType("decimal(18,2)");
-                b.HasKey("Id");
-                b.HasIndex("CustomerId").IsUnique();
-                b.ToTable("CustomerLimits");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.Game", b =>
+            modelBuilder.Entity("BettingService.Entities.Game", b =>
             {
                 b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
@@ -150,7 +57,7 @@ namespace BettingService.Migrations
                 b.ToTable("Games");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.GamePeriod", b =>
+            modelBuilder.Entity("BettingService.Entities.GamePeriod", b =>
             {
                 b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
@@ -162,7 +69,7 @@ namespace BettingService.Migrations
                 b.ToTable("GamePeriods");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.LineSet", b =>
+            modelBuilder.Entity("BettingService.Entities.LineSet", b =>
             {
                 b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
@@ -186,7 +93,7 @@ namespace BettingService.Migrations
                 b.HasData(/* sport types seeded via InsertData in migration Up() */);
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.LineShade", b =>
+            modelBuilder.Entity("BettingService.Entities.LineShade", b =>
             {
                 b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
@@ -203,7 +110,7 @@ namespace BettingService.Migrations
                 b.ToTable("LineShades");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.SportType", b =>
+            modelBuilder.Entity("BettingService.Entities.SportType", b =>
             {
                 b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
@@ -228,27 +135,7 @@ namespace BettingService.Migrations
                     new { Id = 10, Name = "Golf",              Code = "GOLF",  IsActive = true, DisplayOrder = 10 });
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.Transaction", b =>
-            {
-                b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
-                SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-                b.Property<decimal>("Amount").HasColumnType("decimal(18,2)");
-                b.Property<decimal>("BalanceAfter").HasColumnType("decimal(18,2)");
-                b.Property<decimal>("BalanceBefore").HasColumnType("decimal(18,2)");
-                b.Property<DateTime>("CreatedAt").HasColumnType("datetime2");
-                b.Property<string>("CreatedBy").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
-                b.Property<int>("CustomerId").HasColumnType("int");
-                b.Property<string>("Description").HasMaxLength(500).HasColumnType("nvarchar(500)");
-                b.Property<int?>("RelatedWagerId").HasColumnType("int");
-                b.Property<int>("TransactionType").HasColumnType("int");
-                b.HasKey("Id");
-                b.HasIndex("CreatedAt");
-                b.HasIndex("CustomerId");
-                b.HasIndex("RelatedWagerId");
-                b.ToTable("Transactions");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.Wager", b =>
+            modelBuilder.Entity("BettingService.Entities.Wager", b =>
             {
                 b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
@@ -274,7 +161,7 @@ namespace BettingService.Migrations
                 b.ToTable("Wagers");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.WagerItem", b =>
+            modelBuilder.Entity("BettingService.Entities.WagerItem", b =>
             {
                 b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
@@ -294,58 +181,9 @@ namespace BettingService.Migrations
 
             // ── Relationships ─────────────────────────────────────────────────────
 
-            modelBuilder.Entity("Cog.Domain.Entities.Agent", b =>
+            modelBuilder.Entity("BettingService.Entities.Game", b =>
             {
-                b.HasOne("Cog.Domain.Entities.Agent", "ParentAgent")
-                    .WithMany("SubAgents")
-                    .HasForeignKey("ParentAgentId")
-                    .OnDelete(DeleteBehavior.Restrict);
-                b.Navigation("ParentAgent");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.AgentPermission", b =>
-            {
-                b.HasOne("Cog.Domain.Entities.Agent", "Agent")
-                    .WithMany("Permissions")
-                    .HasForeignKey("AgentId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-                b.Navigation("Agent");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.Customer", b =>
-            {
-                b.HasOne("Cog.Domain.Entities.Agent", "Agent")
-                    .WithMany("Customers")
-                    .HasForeignKey("AgentId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-                b.Navigation("Agent");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.CustomerBalance", b =>
-            {
-                b.HasOne("Cog.Domain.Entities.Customer", "Customer")
-                    .WithOne("Balance")
-                    .HasForeignKey("Cog.Domain.Entities.CustomerBalance", "CustomerId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-                b.Navigation("Customer");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.CustomerLimits", b =>
-            {
-                b.HasOne("Cog.Domain.Entities.Customer", "Customer")
-                    .WithOne("Limits")
-                    .HasForeignKey("Cog.Domain.Entities.CustomerLimits", "CustomerId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-                b.Navigation("Customer");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.Game", b =>
-            {
-                b.HasOne("Cog.Domain.Entities.SportType", "SportType")
+                b.HasOne("BettingService.Entities.SportType", "SportType")
                     .WithMany("Games")
                     .HasForeignKey("SportTypeId")
                     .OnDelete(DeleteBehavior.Restrict)
@@ -353,9 +191,9 @@ namespace BettingService.Migrations
                 b.Navigation("SportType");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.GamePeriod", b =>
+            modelBuilder.Entity("BettingService.Entities.GamePeriod", b =>
             {
-                b.HasOne("Cog.Domain.Entities.Game", "Game")
+                b.HasOne("BettingService.Entities.Game", "Game")
                     .WithMany("Periods")
                     .HasForeignKey("GameId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -363,19 +201,19 @@ namespace BettingService.Migrations
                 b.Navigation("Game");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.LineSet", b =>
+            modelBuilder.Entity("BettingService.Entities.LineSet", b =>
             {
-                b.HasOne("Cog.Domain.Entities.GamePeriod", "GamePeriod")
+                b.HasOne("BettingService.Entities.GamePeriod", "GamePeriod")
                     .WithOne("LineSet")
-                    .HasForeignKey("Cog.Domain.Entities.LineSet", "GamePeriodId")
+                    .HasForeignKey("BettingService.Entities.LineSet", "GamePeriodId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
                 b.Navigation("GamePeriod");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.LineShade", b =>
+            modelBuilder.Entity("BettingService.Entities.LineShade", b =>
             {
-                b.HasOne("Cog.Domain.Entities.LineSet", "LineSet")
+                b.HasOne("BettingService.Entities.LineSet", "LineSet")
                     .WithMany("Shades")
                     .HasForeignKey("LineSetId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -383,29 +221,14 @@ namespace BettingService.Migrations
                 b.Navigation("LineSet");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.Transaction", b =>
+            modelBuilder.Entity("BettingService.Entities.WagerItem", b =>
             {
-                b.HasOne("Cog.Domain.Entities.Customer", "Customer")
-                    .WithMany("Transactions")
-                    .HasForeignKey("CustomerId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-                b.HasOne("Cog.Domain.Entities.Wager", "RelatedWager")
-                    .WithMany()
-                    .HasForeignKey("RelatedWagerId")
-                    .OnDelete(DeleteBehavior.Restrict);
-                b.Navigation("Customer");
-                b.Navigation("RelatedWager");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.WagerItem", b =>
-            {
-                b.HasOne("Cog.Domain.Entities.GamePeriod", "GamePeriod")
+                b.HasOne("BettingService.Entities.GamePeriod", "GamePeriod")
                     .WithMany()
                     .HasForeignKey("GamePeriodId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
-                b.HasOne("Cog.Domain.Entities.Wager", "Wager")
+                b.HasOne("BettingService.Entities.Wager", "Wager")
                     .WithMany("Items")
                     .HasForeignKey("WagerId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -414,41 +237,27 @@ namespace BettingService.Migrations
                 b.Navigation("Wager");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.Agent", b =>
-            {
-                b.Navigation("Customers");
-                b.Navigation("Permissions");
-                b.Navigation("SubAgents");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.Customer", b =>
-            {
-                b.Navigation("Balance");
-                b.Navigation("Limits");
-                b.Navigation("Transactions");
-            });
-
-            modelBuilder.Entity("Cog.Domain.Entities.Game", b =>
+            modelBuilder.Entity("BettingService.Entities.Game", b =>
             {
                 b.Navigation("Periods");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.GamePeriod", b =>
+            modelBuilder.Entity("BettingService.Entities.GamePeriod", b =>
             {
                 b.Navigation("LineSet");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.LineSet", b =>
+            modelBuilder.Entity("BettingService.Entities.LineSet", b =>
             {
                 b.Navigation("Shades");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.SportType", b =>
+            modelBuilder.Entity("BettingService.Entities.SportType", b =>
             {
                 b.Navigation("Games");
             });
 
-            modelBuilder.Entity("Cog.Domain.Entities.Wager", b =>
+            modelBuilder.Entity("BettingService.Entities.Wager", b =>
             {
                 b.Navigation("Items");
             });

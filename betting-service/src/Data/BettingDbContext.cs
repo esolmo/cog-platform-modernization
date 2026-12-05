@@ -1,8 +1,12 @@
-using Cog.Domain.Entities;
+using BettingService.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace BettingService.Data;
 
+/// <summary>
+/// betting-service's own data: games, lines, wagers and audit. Customers and agents belong to
+/// accounts-service and are read through its directory (review finding #20, phase 3).
+/// </summary>
 public class BettingDbContext(DbContextOptions<BettingDbContext> options) : DbContext(options)
 {
     public DbSet<Game> Games => Set<Game>();
@@ -12,10 +16,6 @@ public class BettingDbContext(DbContextOptions<BettingDbContext> options) : DbCo
     public DbSet<LineShade> LineShades => Set<LineShade>();
     public DbSet<Wager> Wagers => Set<Wager>();
     public DbSet<WagerItem> WagerItems => Set<WagerItem>();
-    public DbSet<Customer> Customers => Set<Customer>();
-    public DbSet<CustomerBalance> CustomerBalances => Set<CustomerBalance>();
-    public DbSet<CustomerLimits> CustomerLimits => Set<CustomerLimits>();
-    public DbSet<Agent> Agents => Set<Agent>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

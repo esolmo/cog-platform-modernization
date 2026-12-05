@@ -23,7 +23,7 @@ public class CustomerServiceTests : IDisposable
             .Options;
 
         _db  = new AccountsDbContext(options);
-        _sut = new CustomerService(_db, Substitute.For<IBettingProvisioningService>(), NullLogger<CustomerService>.Instance);
+        _sut = new CustomerService(_db, NullLogger<CustomerService>.Instance);
 
         _testAgent = new Agent
         {

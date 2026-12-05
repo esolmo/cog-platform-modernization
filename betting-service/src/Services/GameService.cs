@@ -3,7 +3,7 @@ using BettingService.Data;
 using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using Cog.Domain.Common;
-using Cog.Domain.Entities;
+using BettingService.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 

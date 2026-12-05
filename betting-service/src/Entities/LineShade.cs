@@ -1,4 +1,4 @@
-namespace Cog.Domain.Entities;
+namespace BettingService.Entities;
 
 /// <summary>
 /// Per-agent line adjustment (shade) applied on top of the base LineSet.

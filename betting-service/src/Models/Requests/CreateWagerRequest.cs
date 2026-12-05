@@ -1,4 +1,4 @@
-using Cog.Domain.Entities;
+using BettingService.Entities;
 using FluentValidation;
 
 namespace BettingService.Models.Requests;

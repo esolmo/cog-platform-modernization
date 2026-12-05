@@ -43,7 +43,7 @@ Ports shown are the local development ports (`src/Properties/launchSettings.json
 | Service | Dev port | Dev database | Description | Replaces |
 |---|---|---|---|---|
 | [auth-service](auth-service/) | 5010 | `COGDB_Auth` | JWT auth, refresh tokens, user management | Delphi session + BitPermission bitmask |
-| [accounts-service](accounts-service/) | 5020 | `CogAccounts` | Customers, transactions, agent hierarchy; provisions agents/customers into auth + betting | Accounts desktop + ASP accounts pages |
+| [accounts-service](accounts-service/) | 5020 | `CogAccounts` | Customers, transactions, agent hierarchy; owns customers and agents (directory API read by betting-service); provisions logins into auth | Accounts desktop + ASP accounts pages |
 | [admin-service](admin-service/) | 5030 | `COGDB_Admin` | Users, roles, system config, audit log | Admin + LoginsRoles desktops |
 | [alerts-service](alerts-service/) | 5040 | `COGDB_Alerts` | Real-time alerts via SignalR + Redis | Node.js InstantAction (Socket.IO) |
 | [betting-service](betting-service/) | 5050 | `COGDB_Betting` | Wagers, games, lines, sports | BetMaker desktop + Cog-web-betting |

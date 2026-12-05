@@ -5,8 +5,8 @@
 // Creates the data every Playwright suite under *-ui/e2e assumes exists:
 //
 //   admin / Admin123!       auth-service    (comes from an EF migration; verified here)
-//   agent1 / P@ssw0rd!      MasterAgent     accounts-service + auth-service + betting-service
-//   seedcust1 / P@ssw0rd!   Customer        accounts-service + betting-service + auth-service
+//   agent1 / P@ssw0rd!      MasterAgent     accounts-service + auth-service
+//   seedcust1 / P@ssw0rd!   Customer        accounts-service + auth-service
 //                                           (CustomerWeb role, domain_id = accounts customer id)
 //   Cowboys @ Eagles        NFL game        betting-service, spread -3.5 / -110
 //   Pick 3 / Pick 4         lottery games   + 7 days of drawings (database/seed/04_lottery_games.sql)
@@ -182,7 +182,8 @@ async function seedAgent(adminToken) {
   if (agent) {
     log(`agent ${AGENT_LOGIN} already exists in accounts-service (id ${agent.id})`)
   } else {
-    // accounts-service provisions the agent into betting-service and auth-service itself.
+    // accounts-service provisions the auth-service login itself; betting-service reads the
+    // agent from accounts-service's directory (finding #20, phase 3).
     const { data } = await api('POST', `${urls.accounts}/api/agents`, {
       token: adminToken,
       body: {
@@ -225,12 +226,6 @@ async function seedAgent(adminToken) {
     })
     log(`set ${AGENT_LOGIN} password to the E2E default`)
   }
-
-  // Belt and braces: if betting provisioning failed during agent creation, do it now.
-  await api('POST', `${urls.betting}/api/internal/agents`, {
-    token: adminToken,
-    body: { loginName: AGENT_LOGIN, name: 'E2E Test Agent', agentType: 'Master' },
-  })
   return agent
 }
 
@@ -241,7 +236,6 @@ async function seedCustomer(adminToken, agent) {
   if (customer) {
     log(`customer ${CUSTOMER_LOGIN} already exists in accounts-service (id ${customer.id})`)
   } else {
-    // accounts-service provisions the customer into betting-service itself.
     const res = await api('POST', `${urls.accounts}/api/customers`, {
       token: adminToken,
       body: {
@@ -262,20 +256,6 @@ async function seedCustomer(adminToken, agent) {
     customer = res.data
     log(`created customer ${CUSTOMER_LOGIN} (accounts id ${customer.id})`)
   }
-
-  await api('POST', `${urls.betting}/api/internal/customers`, {
-    token: adminToken,
-    body: {
-      loginName: CUSTOMER_LOGIN,
-      agentLoginName: AGENT_LOGIN,
-      creditLimit: CUSTOMER_CREDIT_LIMIT,
-      maxStraightWager: 500,
-      maxParlayWager: 200,
-      maxTeaserWager: 200,
-      maxIfBetWager: 200,
-      minWager: 1,
-    },
-  })
 
   // Customer web login (used by lottery-ui): domain_id must be the accounts customer id.
   const authUser = await findAuthUser(adminToken, CUSTOMER_LOGIN)

@@ -1,4 +1,4 @@
-namespace Cog.Domain.Entities;
+namespace BettingService.Entities;
 
 public class Game
 {

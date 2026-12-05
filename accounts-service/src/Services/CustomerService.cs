@@ -45,7 +45,6 @@ public interface ICustomerService
 
 public class CustomerService(
     AccountsDbContext db,
-    IBettingProvisioningService bettingProvisioning,
     ILogger<CustomerService> logger) : ICustomerService
 {
     // -------------------------------------------------------------------------
@@ -113,18 +112,6 @@ public class CustomerService(
 
         logger.LogInformation("Created customer {LoginName} (Id={Id}) under agent {AgentId}",
             customer.LoginName, customer.Id, customer.AgentId);
-
-        await bettingProvisioning.ProvisionCustomerAsync(
-            customer.LoginName,
-            agent.LoginName,
-            customer.Email,
-            customer.Phone,
-            request.MaxStraightWager,
-            request.MaxParlayWager,
-            request.MaxTeaserWager,
-            request.MaxIfBetWager,
-            request.CreditLimit,
-            ct);
 
         return Result<CustomerResponse>.Success(MapToResponse(customer, agent.LoginName));
     }
