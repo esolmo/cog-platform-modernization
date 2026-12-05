@@ -1,5 +1,8 @@
+using System.Security.Claims;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using ReportsService.Controllers;
 using ReportsService.Models;
@@ -16,8 +19,14 @@ public class ReportsControllerTests
     public ReportsControllerTests()
     {
         _serviceMock = new Mock<IReportsService>();
-        _controller = new ReportsController(_serviceMock.Object);
+        _controller = CreateController(TestUsers.ReportsViewer());
     }
+
+    private ReportsController CreateController(ClaimsPrincipal user) =>
+        new(_serviceMock.Object, new ReportAccessService(_serviceMock.Object, NullLogger<ReportAccessService>.Instance))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = user } }
+        };
 
     [Fact]
     public async Task GetWagerActivity_WithValidLoginId_ReturnsOk()
@@ -144,5 +153,111 @@ public class ReportsControllerTests
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         var rows = ok.Value.Should().BeAssignableTo<List<WagerActivityRow>>().Subject;
         rows.Should().BeEmpty();
+    }
+
+    // ── caller scoping (review findings #11, #18) ────────────────────────────────
+
+    [Fact]
+    public async Task GetWagerActivity_AgentAskingForAnotherLogin_ReturnsForbid()
+    {
+        var controller = CreateController(TestUsers.Agent(5, login: "agent5"));
+
+        var result = await controller.GetWagerActivity("agent6", DateTime.Today, DateTime.Today, default);
+
+        result.Should().BeOfType<ForbidResult>();
+        _serviceMock.Verify(s => s.GetWagerActivityAsync(It.IsAny<WagerActivityRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetWagerActivity_AgentAskingForOwnLogin_ReturnsOk()
+    {
+        _serviceMock.Setup(s => s.GetWagerActivityAsync(It.IsAny<WagerActivityRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var controller = CreateController(TestUsers.Agent(5, login: "agent5"));
+
+        var result = await controller.GetWagerActivity("AGENT5", DateTime.Today, DateTime.Today, default);
+
+        result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task GetChangedTransactions_AgentOutsideHierarchy_ReturnsForbid()
+    {
+        _serviceMock.Setup(s => s.IsAgentInHierarchyAsync(5, 6, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var controller = CreateController(TestUsers.Agent(5));
+
+        var result = await controller.GetChangedTransactions(6, 0, null, null, false, default);
+
+        result.Should().BeOfType<ForbidResult>();
+        _serviceMock.Verify(s => s.GetChangedTransactionsAsync(It.IsAny<ChangedTransactionsRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetChangedTransactions_AgentForSubAgent_ReturnsOk()
+    {
+        _serviceMock.Setup(s => s.IsAgentInHierarchyAsync(5, 7, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _serviceMock.Setup(s => s.GetChangedTransactionsAsync(It.IsAny<ChangedTransactionsRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var controller = CreateController(TestUsers.Agent(5));
+
+        var result = await controller.GetChangedTransactions(7, 0, null, null, false, default);
+
+        result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task GetChangedTransactions_AgentForCustomerOfAnotherHierarchy_ReturnsForbid()
+    {
+        // The agentId is the caller's own, but the customer belongs elsewhere: the customer wins.
+        _serviceMock.Setup(s => s.IsCustomerInHierarchyAsync(5, 900, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var controller = CreateController(TestUsers.Agent(5));
+
+        var result = await controller.GetChangedTransactions(5, 900, null, null, false, default);
+
+        result.Should().BeOfType<ForbidResult>();
+    }
+
+    [Fact]
+    public async Task SearchCustomers_CustomerCaller_ReturnsForbid()
+    {
+        var controller = CreateController(TestUsers.Customer(5));
+
+        var result = await controller.SearchCustomers(5, "", default);
+
+        result.Should().BeOfType<ForbidResult>();
+    }
+
+    [Fact]
+    public async Task SearchAgents_EmployeeWithoutReportsViewer_ReturnsForbid()
+    {
+        var controller = CreateController(TestUsers.LinesManager());
+
+        var result = await controller.SearchAgents(1, "", default);
+
+        result.Should().BeOfType<ForbidResult>();
+    }
+
+    [Fact]
+    public async Task GetPackageTracker_Agent_ReturnsForbid()
+    {
+        var controller = CreateController(TestUsers.Agent(5));
+
+        var result = await controller.GetPackageTracker(0, null, null, 0, default);
+
+        result.Should().BeOfType<ForbidResult>();
+    }
+
+    [Theory]
+    [InlineData("admin")]
+    [InlineData("service")]
+    public async Task GetPackageTracker_AdminOrService_ReturnsOk(string who)
+    {
+        _serviceMock.Setup(s => s.GetPackageTrackerAsync(It.IsAny<PackageTrackerRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var controller = CreateController(who == "admin" ? TestUsers.Admin() : TestUsers.Service());
+
+        var result = await controller.GetPackageTracker(0, null, null, 0, default);
+
+        result.Should().BeOfType<OkObjectResult>();
     }
 }

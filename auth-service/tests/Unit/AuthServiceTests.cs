@@ -6,6 +6,8 @@ using AuthService.Models.Requests;
 using AuthService.Services;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -18,6 +20,7 @@ public class AuthServiceTests : IDisposable
     private readonly ITokenService                   _tokenService;
     private readonly AuthService.Services.AuthService _sut;
     private readonly JwtOptions                      _options;
+    private readonly ILoginAttemptTracker            _loginAttempts;
 
     public AuthServiceTests()
     {
@@ -35,11 +38,16 @@ public class AuthServiceTests : IDisposable
             RefreshTokenExpiryDays   = 7
         };
 
-        _tokenService = new TokenService(Options.Create(_options), NullLogger<TokenService>.Instance);
+        _tokenService = new TokenService(Options.Create(_options));
+        _loginAttempts = new DistributedLoginAttemptTracker(
+            new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())),
+            Options.Create(new LoginLockoutOptions { MaxFailedAttempts = 3, WindowMinutes = 15 }),
+            NullLogger<DistributedLoginAttemptTracker>.Instance);
 
         _sut = new AuthService.Services.AuthService(
             _db,
             _tokenService,
+            _loginAttempts,
             Options.Create(_options),
             NullLogger<AuthService.Services.AuthService>.Instance);
 
@@ -58,6 +66,34 @@ public class AuthServiceTests : IDisposable
         result.Value.RefreshToken.Should().NotBeNullOrEmpty();
         result.Value.LoginName.Should().Be("testagent");
         result.Value.Roles.Should().Contain(RoleNames.Agent);
+    }
+
+    [Fact]
+    public async Task Login_LocksAccountAfterRepeatedFailures_EvenWithCorrectPassword()
+    {
+        for (var i = 0; i < 3; i++)
+            await _sut.LoginAsync(new LoginRequest { LoginName = "testagent", Password = "Wrong!" }, null, CancellationToken.None);
+
+        var result = await _sut.LoginAsync(
+            new LoginRequest { LoginName = "testagent", Password = "TestPass123!" }, null, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be("ACCOUNT_LOCKED");
+    }
+
+    [Fact]
+    public async Task Login_SuccessResetsFailureCounter()
+    {
+        for (var i = 0; i < 2; i++)
+            await _sut.LoginAsync(new LoginRequest { LoginName = "testagent", Password = "Wrong!" }, null, CancellationToken.None);
+        (await _sut.LoginAsync(new LoginRequest { LoginName = "testagent", Password = "TestPass123!" }, null, CancellationToken.None))
+            .IsSuccess.Should().BeTrue();
+
+        for (var i = 0; i < 2; i++)
+            await _sut.LoginAsync(new LoginRequest { LoginName = "testagent", Password = "Wrong!" }, null, CancellationToken.None);
+
+        (await _sut.LoginAsync(new LoginRequest { LoginName = "testagent", Password = "TestPass123!" }, null, CancellationToken.None))
+            .IsSuccess.Should().BeTrue("the earlier success cleared the counter");
     }
 
     [Fact]

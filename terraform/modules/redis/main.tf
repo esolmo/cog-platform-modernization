@@ -8,8 +8,14 @@ variable "project"             { type = string }
 variable "environment"         { type = string }
 variable "vpc_id"              { type = string }
 variable "private_subnet_ids"  { type = list(string) }
-variable "node_type"           { type = string, default = "cache.t3.medium" }
-variable "num_cache_nodes"     { type = number, default = 1 }
+variable "node_type" {
+  type    = string
+  default = "cache.t3.medium"
+}
+variable "num_cache_nodes" {
+  type    = number
+  default = 1
+}
 variable "allowed_cidr_blocks" { type = list(string) }
 
 locals { name = "${var.project}-${var.environment}" }

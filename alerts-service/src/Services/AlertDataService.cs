@@ -158,6 +158,9 @@ public class AlertDataService(AlertsDbContext db, ILogger<AlertDataService> logg
         return true;
     }
 
+    public Task<int?> GetAlertAgentIdAsync(int id, CancellationToken ct = default) =>
+        db.AlertTickets.Where(t => t.Id == id).Select(t => (int?)t.AgentId).FirstOrDefaultAsync(ct);
+
     private static AlertTicketDto MapToDto(AlertTicket ticket) =>
         new(
             ticket.Id,

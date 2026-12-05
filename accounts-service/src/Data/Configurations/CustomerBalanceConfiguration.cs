@@ -19,6 +19,10 @@ public class CustomerBalanceConfiguration : IEntityTypeConfiguration<CustomerBal
         builder.Property(b => b.FreePlayBalance).HasPrecision(18, 2);
         builder.Property(b => b.FreePlayPendingBalance).HasPrecision(18, 2);
 
+        builder.Property(b => b.Version)
+            .IsConcurrencyToken()
+            .HasDefaultValueSql("NEWID()");
+
         // AvailableCredit is a computed property — not mapped to DB column
         builder.Ignore(b => b.AvailableCredit);
     }

@@ -984,3 +984,87 @@ Tooling: `gh` was installed this session and authenticated with `gh auth login -
 - Terraform has never been applied against a real AWS account.
 - `npm ci` reports 33 audit findings (4 critical) in the UI dependency trees. These are not yet triaged; NuGet is now clean, npm isn't.
 - Merged branches still on GitHub: `fix/integration-test-suite-bugs`, `fix/betting-auth-integration-tests`, `feat/ci-e2e-seed-readme`.
+
+## 2026-12-04/05 session: all 24 code-review findings fixed (branch `fix/code-review-findings`)
+
+A `/code-review-expert` pass over the whole modernization codebase found 24 issues (P0 4, P1 9,
+P2 7, P3 4). All are fixed on this branch except #20, which is documented and deferred.
+
+### Shared library `shared/service-defaults` (Cog.ServiceDefaults), now used by all 8 services
+- `CogPrincipal` / `ICurrentPrincipalAccessor`: the typed caller from the token. `CustomerId` and
+  `AgentId` are only set when `user_type` says what `domain_id` is.
+- `AddCogJwtAuthentication`: one JWT setup for every service. `JwtSigningKeyGuard` refuses to
+  start outside Development without a real key. No base `appsettings.json` has a key any more.
+- `IServiceTokenProvider` + `ServiceTokenHandler`: services sign their own short-lived `Service`
+  tokens. The stored admin passwords for provisioning (accounts, admin) are gone.
+- `AuditStampingFilter` (audit fields from the token), `PageRequest.Normalize` (page caps).
+- `IAccountsLedgerClient` / `IAccountsBalanceClient`: client for the new accounts ledger.
+- 34 tests (`shared/service-defaults/tests`).
+
+### Money: one ledger in accounts-service (P0 findings)
+- `/api/ledger` (Service role): holds, settle, release, debits, credits; idempotent by
+  `reference`. `CustomerBalance.Version` gives optimistic concurrency (`BalanceWriteExecutor`,
+  10 retries with jitter). Migration `20261205120000_LedgerAndBalanceConcurrency` was written
+  by hand: `dotnet-ef` is blocked by Smart App Control on this machine.
+- betting: a wager holds its risk at placement (server-side pricing in `WagerPricing`, only
+  Straight and Parlay), settles at grading, releases on cancel/no-action. Idempotency races
+  return the winning wager instead of a 500.
+- lottery: tickets debit the ledger (refund credit if the save fails); sales close at the
+  drawing's cutoff.
+- casino: deposit = debit first, then vendor; withdrawal = vendor first, then credit. Failures
+  that need a human are logged with `RECONCILE` and the transaction is left Pending.
+
+### Authorization (who may see what)
+- accounts, betting, alerts, reports, lottery, casino now scope every read and write to the
+  caller (agent hierarchy, own customer, or unrestricted for Admin/Service). Negative tests in
+  every suite.
+- reports: `ReportAccessService` (see reports-service/README.md); explicit column list instead
+  of `SELECT u.*`; command timeout 3600 s → 120 s.
+- alerts: SignalR hub groups per agent plus an `admins` group, instead of broadcasting to all.
+
+### Auth-service session handling
+Password change revokes refresh tokens; refresh-token rotation is race-safe; login takes the same
+time for unknown users and wrong passwords. Fingerprint logging and the unused
+`ValidateAccessToken` are removed.
+
+### Platform
+- Dockerfiles: all eight rebuilt on one pattern (.NET 10, repository-root context, built-in
+  non-root `app` user, no curl HEALTHCHECK). casino's was broken (`../../` paths, root user).
+  Root `.dockerignore` added. Verified by building casino and hitting `/health/live`.
+- k8s: pod and container `securityContext` (non-root, read-only root FS, all capabilities
+  dropped, RuntimeDefault seccomp), `emptyDir` for `/app/logs` and `/tmp`. The service-URL env
+  vars were wrong (`Services__Accounts`); they are now `Services__AccountsService__BaseUrl` etc.
+- Terraform: EKS endpoint is private unless `eks_public_access_cidrs` is set (`0.0.0.0/0`
+  rejected); new `k8s-secrets` module creates the `cog` namespace and `cog-jwt-secret`;
+  CloudFront `response_headers_policy` (CSP, HSTS, frame/nosniff/referrer). Also fixed
+  **pre-existing invalid HCL**: one-line blocks with several arguments
+  (`variable "x" { type = string, default = "" }`), which `terraform validate` rejects. All
+  three environments now validate (checked in the `hashicorp/terraform:1.6` image).
+- UIs: auth stores persist to `sessionStorage` (old `localStorage` copies are removed on load).
+  lottery-ui's preview call is now POST.
+- CI: `shared/service-defaults/**` added to every service's path filter; new jobs
+  `build-test-shared` and `docker-build-check` (builds all images and checks they are non-root).
+
+### Testing on this machine
+Windows Smart App Control blocks freshly built test DLLs, so .NET tests ran in the SDK container
+via `scripts/dotnet-test-in-container.sh` (with `INCLUDE_INTEGRATION=1` for Testcontainers).
+
+### Deferred: finding #20 (duplicate sources of truth)
+betting-service still keeps its own Customer/Agent tables (from `shared/domain`), provisioned
+by login name, and admin-service keeps its own user store next to auth-service's. The money part
+is solved: betting no longer has a balance of its own that matters, the ledger is the source of
+truth. Plan for the rest:
+1. betting reads customer status and agent hierarchy from accounts-service (cached), keyed by
+   login name.
+2. Stop writing betting's copies through `/internal/*` provisioning; keep the tables read-only
+   for one release.
+3. Delete the copies and `InternalController`; checkpoint: betting E2E suite passes.
+4. admin-service: make auth-service the only user store and have admin-ui call it; then remove
+   `AdminDbContext.Users` and `AuthProvisioningService`.
+Also still open: refresh tokens should move to an `HttpOnly` cookie set by auth-service;
+`database/migrations/` hand-written DDL duplicates the EF migrations.
+
+### Reminder
+Image push and deploy jobs are still gated on `refs/heads/main` (deliberate until AWS secrets
+exist, see the PR #5 notes above). Once deploys are enabled, the private EKS endpoint means the
+`kubectl` jobs need a runner inside the VPC or its egress range in `eks_public_access_cidrs`.

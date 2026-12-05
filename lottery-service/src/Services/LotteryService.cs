@@ -3,19 +3,35 @@ using LotteryService.Common;
 using LotteryService.Data;
 using LotteryService.Entities;
 using LotteryService.Models;
+using Cog.ServiceDefaults.Ledger;
 using Microsoft.EntityFrameworkCore;
 
 namespace LotteryService.Services;
 
-public class LotteryGameService(LotteryDbContext db, IAccountsClient accountsClient, ILogger<LotteryGameService> logger)
+/// <summary>
+/// Lottery drawings and ticket sales. A purchase debits the customer's figure in
+/// accounts-service (the ledger, which also performs the credit check) before the ticket is
+/// stored; if storing fails the debit is reversed.
+/// </summary>
+public class LotteryGameService(
+    LotteryDbContext db,
+    IAccountsLedgerClient ledger,
+    TimeProvider clock,
+    ILogger<LotteryGameService> logger)
     : ILotteryService
 {
+    /// <summary>How many days ahead a ticket may be bought for.</summary>
+    public const int MaxAdvancePlayDays = 7;
+    public const int MaxPicksPerTicket  = 50;
+    public const decimal MaxPickAmount  = 1_000m;
+    public const int MaxTicketsPerQuery = 500;
+
     public async Task<List<DrawingDetailDto>> GetAvailableDrawingsAsync(int gameId, CancellationToken ct = default)
     {
-        var now = DateTime.UtcNow;
+        var now = clock.GetUtcNow().UtcDateTime;
         return await db.DrawingDetails
             .Include(d => d.LotteryGame)
-            .Where(d => d.LotteryGameId == gameId && d.IsActive && d.DrawingDate > now)
+            .Where(d => d.LotteryGameId == gameId && d.IsActive && d.DrawingDate.AddMinutes(-d.MinutesToDraw) > now) // still on sale
             .OrderBy(d => d.DrawingDate)
             .Select(d => new DrawingDetailDto(
                 d.Id,
@@ -28,14 +44,13 @@ public class LotteryGameService(LotteryDbContext db, IAccountsClient accountsCli
             .ToListAsync(ct);
     }
 
-    public async Task<decimal> GetCustomerBalanceAsync(int customerId, CancellationToken ct = default)
-    {
-        return await accountsClient.GetBalanceAsync(customerId, ct);
-    }
-
     public async Task<Result<TicketDto>> PurchaseTicketAsync(
         int customerId, int agentId, PurchaseRequest request, CancellationToken ct = default)
     {
+        var validationError = Validate(request);
+        if (validationError is not null)
+            return Result<TicketDto>.Failure(validationError, "INVALID_REQUEST");
+
         var drawing = await db.DrawingDetails
             .Include(d => d.LotteryGame)
             .FirstOrDefaultAsync(d => d.Id == request.DrawingDetailId && d.IsActive, ct);
@@ -43,36 +58,52 @@ public class LotteryGameService(LotteryDbContext db, IAccountsClient accountsCli
         if (drawing is null)
             return Result<TicketDto>.Failure("Drawing not found or no longer available.", "DRAWING_NOT_FOUND");
 
-        if (drawing.DrawingDate <= DateTime.UtcNow)
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (drawing.DrawingDate <= now)
             return Result<TicketDto>.Failure("Drawing has already occurred.", "DRAWING_EXPIRED");
+
+        // The drawing recurs daily at DrawingDate's time of day; DateToPlay picks the day.
+        var eventDate = EventDateFor(drawing, request.DateToPlay);
+        if (request.DateToPlay.Date > now.Date.AddDays(MaxAdvancePlayDays))
+            return Result<TicketDto>.Failure(
+                $"Tickets can be bought at most {MaxAdvancePlayDays} days ahead.", "DATE_OUT_OF_RANGE");
+        if (eventDate.AddMinutes(-drawing.MinutesToDraw) <= now)
+            return Result<TicketDto>.Failure(
+                $"Sales for this drawing closed {drawing.MinutesToDraw} minutes before the draw.", "SALES_CLOSED");
 
         var prizeMultiplier = 100m; // Default prize multiplier — should come from parameters
         var expandedPicks = ExpandPicks(request, prizeMultiplier);
         var total = expandedPicks.Sum(p => p.Cost);
 
-        var balance = await accountsClient.GetBalanceAsync(customerId, ct);
-        if (total > balance)
-            return Result<TicketDto>.Failure(
-                $"Insufficient balance. Required: {total:C}, Available: {balance:C}",
-                "INSUFFICIENT_BALANCE");
-
-        var eventDate = new DateTime(
-            request.DateToPlay.Year, request.DateToPlay.Month, request.DateToPlay.Day,
-            drawing.DrawingDate.Hour, drawing.DrawingDate.Minute, drawing.DrawingDate.Second);
-
         var descParts = expandedPicks.Select(p => BuildDescription(p, drawing.Name, request.DateToPlay));
         var description = string.Join("; ", descParts.Distinct());
+
+        // 1) Take the money (accounts-service checks available credit).
+        var reference = $"lottery:ticket:{Guid.NewGuid():N}";
+        var debit = await ledger.DebitAsync(reference, LedgerCustomer.ById(customerId), total,
+            LedgerEntryType.ManualCorrection, $"Lottery {drawing.Name} {request.DateToPlay:yyyy-MM-dd}", ct);
+        if (!debit.IsSuccess)
+        {
+            return debit.Outcome switch
+            {
+                LedgerOutcome.InsufficientCredit => Result<TicketDto>.Failure(
+                    $"Insufficient balance. Required: {total:F2}. {debit.Error}", "INSUFFICIENT_BALANCE"),
+                LedgerOutcome.Unavailable => Result<TicketDto>.Failure(
+                    "The ticket could not be purchased right now; please retry.", "ACCOUNTS_UNAVAILABLE"),
+                _ => Result<TicketDto>.Failure(debit.Error ?? "The purchase was refused.", "LEDGER_REJECTED")
+            };
+        }
 
         var ticket = new LotteryTicket
         {
             DrawingDetailId = drawing.Id,
             CustomerId = customerId,
             AgentId = agentId,
-            DateToPlay = request.DateToPlay,
+            DateToPlay = request.DateToPlay.Date,
             EventDate = eventDate,
             Total = total,
             Description = description,
-            PurchasedAt = DateTime.UtcNow,
+            PurchasedAt = now,
             Picks = expandedPicks.Select(p => new LotteryPickEntry
             {
                 Number1 = p.Number1,
@@ -88,13 +119,50 @@ public class LotteryGameService(LotteryDbContext db, IAccountsClient accountsCli
             }).ToList()
         };
 
+        // 2) Store the ticket; give the money back if that fails.
         db.LotteryTickets.Add(ticket);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            var refund = await ledger.CreditAsync($"{reference}:refund", LedgerCustomer.ById(customerId), total,
+                LedgerEntryType.ManualCorrection, "Lottery purchase reversed", CancellationToken.None);
+            logger.LogError(ex, "Storing lottery ticket {Reference} failed; refund {Outcome}", reference, refund.Outcome);
+            throw;
+        }
 
-        logger.LogInformation("Lottery ticket {TicketId} purchased by customer {CustomerId}, total {Total}",
-            ticket.Id, customerId, total);
+        logger.LogInformation(
+            "Lottery ticket {TicketId} ({Reference}) purchased by customer {CustomerId}, total {Total:F2}",
+            ticket.Id, reference, customerId, total);
 
         return Result<TicketDto>.Success(MapToDto(ticket, drawing));
+    }
+
+    /// <summary>The moment of the draw a ticket plays in: DateToPlay's day at the drawing's time.</summary>
+    internal static DateTime EventDateFor(DrawingDetail drawing, DateTime dateToPlay) =>
+        DateTime.SpecifyKind(dateToPlay.Date + drawing.DrawingDate.TimeOfDay, DateTimeKind.Utc);
+
+    /// <summary>Returns an error message, or null when the request is well-formed.</summary>
+    internal static string? Validate(PurchaseRequest request)
+    {
+        if (request.DrawingDetailId <= 0)
+            return "DrawingDetailId is required.";
+        if (!Enum.IsDefined(request.PickType))
+            return "Unknown pick type.";
+        if (request.Picks is null || request.Picks.Count == 0)
+            return "At least one pick is required.";
+        if (request.Picks.Count > MaxPicksPerTicket)
+            return $"A ticket can have at most {MaxPicksPerTicket} picks.";
+        foreach (var pick in request.Picks)
+        {
+            if (pick.Amount <= 0 || pick.Amount > MaxPickAmount || decimal.Round(pick.Amount, 2) != pick.Amount)
+                return $"Each pick amount must be greater than 0 and at most {MaxPickAmount:F2}.";
+            if (new[] { pick.Number1, pick.Number2, pick.Number3, pick.Number4 }.Any(n => n is < 0 or > 9))
+                return "Pick numbers must be single digits (0-9).";
+        }
+        return null;
     }
 
     public async Task<List<TicketDto>> GetCustomerTicketsAsync(
@@ -108,13 +176,17 @@ public class LotteryGameService(LotteryDbContext db, IAccountsClient accountsCli
         if (from.HasValue) query = query.Where(t => t.PurchasedAt >= from.Value);
         if (to.HasValue) query = query.Where(t => t.PurchasedAt <= to.Value);
 
-        var tickets = await query.OrderByDescending(t => t.PurchasedAt).ToListAsync(ct);
+        var tickets = await query.AsNoTracking()
+            .OrderByDescending(t => t.PurchasedAt)
+            .Take(MaxTicketsPerQuery)
+            .ToListAsync(ct);
         return tickets.Select(t => MapToDto(t, t.DrawingDetail)).ToList();
     }
 
-    public async Task<TicketDto?> GetTicketAsync(long ticketId, CancellationToken ct = default)
+    public async Task<TicketDto?> GetTicketAsync(long ticketId, int? ownerCustomerId, CancellationToken ct = default)
     {
         var ticket = await db.LotteryTickets
+            .Where(t => ownerCustomerId == null || t.CustomerId == ownerCustomerId)
             .Include(t => t.DrawingDetail).ThenInclude(d => d.LotteryGame)
             .Include(t => t.Picks)
             .FirstOrDefaultAsync(t => t.Id == ticketId, ct);

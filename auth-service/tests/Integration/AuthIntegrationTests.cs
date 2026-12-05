@@ -161,6 +161,40 @@ public class AuthIntegrationTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    // ── Brute-force protection ───────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Login_RateLimitedPerClientIp_Returns429()
+    {
+        using var limitedFactory = _factory.WithWebHostBuilder(b =>
+            b.UseSetting("Security:LoginRateLimit:PermitLimit", "2"));
+        var client = limitedFactory.CreateClient();
+        var body = new { LoginName = "nobody", Password = "whatever1A" };
+
+        (await client.PostAsJsonAsync("/api/auth/login", body)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await client.PostAsJsonAsync("/api/auth/login", body)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await client.PostAsJsonAsync("/api/auth/login", body)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    // ── /users privilege escalation (code review finding #1) ─────────────────────
+
+    [Fact]
+    public async Task CreateUser_MasterAgentGrantingAdmin_Returns403()
+    {
+        await _factory.SeedUserAsync("master1", "P@ssw0rd!", UserType.Agent, roleName: RoleNames.MasterAgent);
+        var login = await _client.PostAsJsonAsync("/api/auth/login", new { LoginName = "master1", Password = "P@ssw0rd!" });
+        var tokens = await login.Content.ReadFromJsonAsync<LoginResponse>();
+        _client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokens!.AccessToken);
+
+        var response = await _client.PostAsJsonAsync("/api/users", new
+        {
+            loginName = "sneaky", password = "P@ssw0rd!1", userType = "Agent", roleNames = new[] { "Admin" }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     // ── /health ──────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -209,6 +243,14 @@ public class AuthApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        // The signing key is no longer in base appsettings.json (it must come from the
+        // environment); the committed development key is accepted in "Testing".
+        builder.UseSetting("Jwt:SecretKey", Cog.ServiceDefaults.Security.JwtSigningKeyGuard.DevelopmentSigningKey);
+        builder.UseSetting("ConnectionStrings:Redis", _redisContainer.GetConnectionString());
+        // Tests share one Redis and log in many times from 127.0.0.1; keep the protections
+        // out of the way here (dedicated tests below and unit tests cover them).
+        builder.UseSetting("Security:LoginRateLimit:PermitLimit", "10000");
+        builder.UseSetting("Security:Lockout:MaxFailedAttempts", "10000");
         builder.ConfigureServices(services =>
         {
             // Replace EF registration with test database
@@ -235,19 +277,25 @@ public class AuthApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     public async Task SeedUserAsync(string loginName, string password,
-        UserType userType, bool isActive = true)
+        UserType userType, bool isActive = true, string? roleName = null)
     {
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         var passwordHash = BCrypt.Net.BCrypt.HashPassword(password);
-        db.Users.Add(new ApplicationUser
+        var user = new ApplicationUser
         {
             LoginName = loginName,
             PasswordHash = passwordHash,
             UserType = userType,
             IsActive = isActive,
             CreatedAt = DateTime.UtcNow
-        });
+        };
+        if (roleName is not null)
+        {
+            var role = await db.Roles.SingleAsync(r => r.Name == roleName);
+            user.UserRoles.Add(new UserRole { RoleId = role.Id, AssignedBy = "test" });
+        }
+        db.Users.Add(user);
         await db.SaveChangesAsync();
     }
 

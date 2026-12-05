@@ -1,7 +1,6 @@
-using AlertsService.Services;
+using Cog.ServiceDefaults.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
-using System.Security.Claims;
 
 namespace AlertsService.Hubs;
 
@@ -9,61 +8,53 @@ namespace AlertsService.Hubs;
 /// SignalR hub replacing Socket.IO /al namespace from InstantAction/ac/app.js.
 ///
 /// Client events (server → client):
-///   "alert"    — new alert ticket broadcast to agents who own the customer
-///   "unAlert"  — alert dismissed (customer ID)
-///   "connected" — confirms connection with agent username
+///   "alert"     — new alert ticket, delivered only to the owning agent's group and to admins
+///   "unAlert"   — alert dismissed (customer ID), same targeting
+///   "connected" — confirms connection with the login name
 ///
 /// Client → server events:
-///   "echo"    — keepalive ping (no response required)
+///   "echo"      — keepalive ping (no response required)
+///
+/// Groups (review finding #9): an agent login (user_type Agent) joins <c>agent:{domain_id}</c>;
+/// Admin joins <see cref="AdminsGroup"/>. Other logins receive nothing.
 /// </summary>
 [Authorize]
-#pragma warning disable CS9113 // Primary constructor parameter unused — reserved for future agent-lookup methods
-public class AlertHub(
-    IAgentService _agentService,
-    ILogger<AlertHub> logger) : Hub
-#pragma warning restore CS9113
+public class AlertHub(ILogger<AlertHub> logger) : Hub
 {
-    /// <summary>
-    /// Called when an agent connects. Joins them to their personal group
-    /// so targeted broadcasts can route to them efficiently.
-    /// </summary>
+    public const string AdminsGroup = "admins";
+
     public override async Task OnConnectedAsync()
     {
-        var agentId = GetAgentId();
-        var agentName = GetAgentName();
+        var caller = Context.User.ToCogPrincipal();
 
-        if (agentId.HasValue)
+        if (caller.AgentId is { } agentId)
         {
-            // Each agent joins a group keyed by their ID for targeted delivery
-            await Groups.AddToGroupAsync(Context.ConnectionId, AgentGroup(agentId.Value));
-            logger.LogInformation("Agent {AgentName} (ID {AgentId}) connected via SignalR", agentName, agentId);
+            await Groups.AddToGroupAsync(Context.ConnectionId, AgentGroup(agentId));
+            logger.LogInformation("Agent {AgentName} (ID {AgentId}) connected via SignalR", caller.LoginName, agentId);
+        }
+        else if (caller.IsAdmin)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, AdminsGroup);
+            logger.LogInformation("Admin {Login} connected via SignalR", caller.LoginName);
+        }
+        else
+        {
+            logger.LogInformation("{Login} ({UserType}) connected via SignalR without alert subscriptions",
+                caller.LoginName, caller.UserType);
         }
 
         // Confirm connection (replaces socket.emit('au', username) in legacy code)
-        await Clients.Caller.SendAsync("connected", agentName);
+        await Clients.Caller.SendAsync("connected", caller.LoginName);
         await base.OnConnectedAsync();
     }
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
-        var agentName = GetAgentName();
-        logger.LogInformation("Agent {AgentName} disconnected from SignalR", agentName);
+        logger.LogInformation("{Login} disconnected from SignalR", Context.User.ToCogPrincipal().LoginName);
         return base.OnDisconnectedAsync(exception);
     }
 
     public Task Echo() => Task.CompletedTask; // keepalive, no response needed
 
     public static string AgentGroup(int agentId) => $"agent:{agentId}";
-
-    private int? GetAgentId()
-    {
-        var claim = Context.User?.FindFirst("agentId")?.Value
-                    ?? Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return int.TryParse(claim, out var id) ? id : null;
-    }
-
-    private string GetAgentName() =>
-        Context.User?.FindFirst(ClaimTypes.Name)?.Value
-        ?? Context.User?.FindFirst("sub")?.Value
-        ?? "unknown";
 }

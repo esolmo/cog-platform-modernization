@@ -3,12 +3,11 @@ using CasinoService.Data;
 using CasinoService.Services;
 using FluentValidation;
 using FluentValidation.AspNetCore;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Cog.ServiceDefaults.Ledger;
+using Cog.ServiceDefaults.Security;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Serilog;
-using System.Text;
 using System.Text.Json.Serialization;
 
 Log.Logger = new LoggerConfiguration()
@@ -51,57 +50,23 @@ try
         c.Timeout = TimeSpan.FromSeconds(30);
     });
 
-    builder.Services.AddHttpClient<IAccountsClient, AccountsHttpClient>(c =>
-    {
-        c.BaseAddress = new Uri(
-            builder.Configuration["Services:Accounts"] ?? "http://accounts-service");
-        c.Timeout = TimeSpan.FromSeconds(10);
-    });
-
     // ── Application services ───────────────────────────────────────────────
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICasinoService, CasinoService.Services.CasinoService>();
     builder.Services.AddValidatorsFromAssemblyContaining<Program>();
     builder.Services.AddFluentValidationAutoValidation();
 
-    // ── JWT authentication ─────────────────────────────────────────────────
-    var jwtSection = builder.Configuration.GetSection("Jwt");
-    var key        = Encoding.UTF8.GetBytes(jwtSection["SecretKey"]!);
-    var signingKey = new SymmetricSecurityKey(key);
-
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-        .AddJwtBearer(opts =>
-        {
-            opts.UseSecurityTokenValidators = true;
-            opts.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKey         = signingKey,
-                IssuerSigningKeyResolver = (_, _, _, _) => [signingKey],
-                ValidateIssuer           = true,
-                ValidIssuer              = jwtSection["Issuer"],
-                ValidateAudience         = true,
-                ValidAudience            = jwtSection["Audience"],
-                ClockSkew                = TimeSpan.FromSeconds(30)
-            };
-            opts.Events = new JwtBearerEvents
-            {
-                OnAuthenticationFailed = ctx =>
-                {
-                    Log.Warning("[JWT] Authentication failed: {Message}", ctx.Exception.Message);
-                    return Task.CompletedTask;
-                }
-            };
-        });
-
+    // ── JWT authentication + accounts ledger (service token) ─────────────────
+    builder.Services.AddCogJwtAuthentication(builder.Configuration, builder.Environment);
     builder.Services.AddAuthorization();
+    builder.Services.AddAccountsLedgerClient(builder.Configuration);
 
     // ── Health checks ──────────────────────────────────────────────────────
     builder.Services.AddHealthChecks()
         .AddDbContextCheck<CasinoDbContext>("database");
 
     // ── Swagger ────────────────────────────────────────────────────────────
-    builder.Services.AddControllers()
+    builder.Services.AddControllers(o => o.Filters.Add<Cog.ServiceDefaults.Http.AuditStampingFilter>())
         .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(c =>

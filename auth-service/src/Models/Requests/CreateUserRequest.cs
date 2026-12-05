@@ -11,7 +11,6 @@ public class CreateUserRequest
     public UserType        UserType     { get; set; } = UserType.Agent;
     public int?            DomainEntityId { get; set; }
     public string?         MaxLevel     { get; set; }
-    public string?         CreatedBy    { get; set; }
     public List<int>       RoleIds      { get; set; } = [];
     /// <summary>Role names to assign (resolved to IDs at creation time). Used by inter-service provisioning.</summary>
     public List<string>    RoleNames    { get; set; } = [];
@@ -29,5 +28,7 @@ public class CreateUserRequestValidator : AbstractValidator<CreateUserRequest>
             .Matches(@"[A-Z]").WithMessage("Password must contain at least one uppercase letter.")
             .Matches(@"[0-9]").WithMessage("Password must contain at least one digit.");
         RuleFor(x => x.Email).EmailAddress().When(x => x.Email is not null);
+        RuleFor(x => x.UserType).IsInEnum();
+        RuleFor(x => x.DomainEntityId).GreaterThan(0).When(x => x.DomainEntityId.HasValue);
     }
 }

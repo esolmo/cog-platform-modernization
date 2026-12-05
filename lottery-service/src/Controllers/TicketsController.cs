@@ -1,49 +1,59 @@
+using Cog.ServiceDefaults.Security;
 using LotteryService.Models;
 using LotteryService.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
 
 namespace LotteryService.Controllers;
 
+/// <summary>
+/// Ticket purchase and lookup. Only customer logins buy tickets; the customer id is the
+/// token's <c>domain_id</c>, read only when <c>user_type</c> is Customer (review finding #10).
+/// </summary>
 [ApiController]
 [Route("api/lottery/tickets")]
 [Authorize]
 public class TicketsController(ILotteryService lotteryService) : ControllerBase
 {
+    private CogPrincipal Caller => User.ToCogPrincipal();
+
     [HttpPost]
     public async Task<IActionResult> Purchase([FromBody] PurchaseRequest request, CancellationToken ct)
     {
-        // "domain_id" is the identity claim auth-service's TokenService actually issues
-        // (for a Customer-type login, it's the customer's own id) — "customerId" is never
-        // emitted by any real token. "agentId" is stored on the ticket for reporting only
-        // (see LotteryService.PurchaseTicketAsync) and isn't required to authorize the
-        // purchase, so it's read as optional rather than blocking every real purchase.
-        var customerIdClaim = User.FindFirstValue("domain_id");
-        if (!int.TryParse(customerIdClaim, out int customerId))
-            return Unauthorized("Missing customer identity claim.");
+        if (Caller.CustomerId is not { } customerId)
+            return Problem(title: "Only customer logins can buy lottery tickets.", statusCode: StatusCodes.Status403Forbidden);
 
-        _ = int.TryParse(User.FindFirstValue("agentId"), out int agentId);
-
-        var result = await lotteryService.PurchaseTicketAsync(customerId, agentId, request, ct);
+        // The customer's agent is not part of the token; tickets carry 0 and reports join on the customer.
+        var result = await lotteryService.PurchaseTicketAsync(customerId, agentId: 0, request, ct);
         if (!result.IsSuccess)
         {
             return result.ErrorCode switch
             {
-                "DRAWING_NOT_FOUND" => NotFound(new { error = result.Error }),
-                "DRAWING_EXPIRED" => UnprocessableEntity(new { error = result.Error }),
-                "INSUFFICIENT_BALANCE" => UnprocessableEntity(new { error = result.Error }),
-                _ => BadRequest(new { error = result.Error })
+                "DRAWING_NOT_FOUND"    => NotFound(new { error = result.Error, code = result.ErrorCode }),
+                "DRAWING_EXPIRED" or "SALES_CLOSED" or "INSUFFICIENT_BALANCE" or "LEDGER_REJECTED"
+                                       => UnprocessableEntity(new { error = result.Error, code = result.ErrorCode }),
+                "ACCOUNTS_UNAVAILABLE" => StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = result.Error, code = result.ErrorCode }),
+                _                      => BadRequest(new { error = result.Error, code = result.ErrorCode })
             };
         }
 
         return CreatedAtAction(nameof(GetTicket), new { id = result.Value!.Id }, result.Value);
     }
 
+    /// <summary>Customers see their own tickets; Admin, LotteryManager and services see all.</summary>
     [HttpGet("{id:long}")]
     public async Task<IActionResult> GetTicket(long id, CancellationToken ct)
     {
-        var ticket = await lotteryService.GetTicketAsync(id, ct);
+        var caller = Caller;
+        int? owner;
+        if (caller.HasUnrestrictedAccess || caller.IsInRole(CogRoles.LotteryManager))
+            owner = null;
+        else if (caller.CustomerId is { } customerId)
+            owner = customerId;
+        else
+            return NotFound();
+
+        var ticket = await lotteryService.GetTicketAsync(id, owner, ct);
         return ticket is null ? NotFound() : Ok(ticket);
     }
 
@@ -53,18 +63,21 @@ public class TicketsController(ILotteryService lotteryService) : ControllerBase
         [FromQuery] DateTime? to,
         CancellationToken ct)
     {
-        var customerIdClaim = User.FindFirstValue("domain_id");
-        if (!int.TryParse(customerIdClaim, out int customerId))
-            return Unauthorized();
+        if (Caller.CustomerId is not { } customerId)
+            return Ok(Array.Empty<TicketDto>());
 
         var tickets = await lotteryService.GetCustomerTicketsAsync(customerId, from, to, ct);
         return Ok(tickets);
     }
 
-    [HttpGet("preview")]
+    /// <summary>Expands picks (e.g. boxed permutations) without buying. POST: it carries a body.</summary>
+    [HttpPost("preview")]
     public IActionResult PreviewPicks([FromBody] PurchaseRequest request)
     {
-        var picks = lotteryService.ExpandPicks(request, 100m);
-        return Ok(picks);
+        var error = LotteryGameService.Validate(request);
+        if (error is not null)
+            return BadRequest(new { error, code = "INVALID_REQUEST" });
+
+        return Ok(lotteryService.ExpandPicks(request, 100m));
     }
 }

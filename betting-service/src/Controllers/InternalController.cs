@@ -9,7 +9,7 @@ namespace BettingService.Controllers;
 
 [ApiController]
 [Route("api/internal")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = "Admin,Service")]  // accounts-service provisions with its service token
 public class InternalController(BettingDbContext db, ILogger<InternalController> logger) : ControllerBase
 {
     [HttpPost("agents")]

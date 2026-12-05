@@ -16,9 +16,27 @@ spec:
       labels:
         app: alerts-service
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      automountServiceAccountToken: false
       containers:
         - name: alerts-service
           image: ${ECR_REGISTRY}/cog/alerts-service:${IMAGE_TAG}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: logs
+              mountPath: /app/logs
+            - name: tmp
+              mountPath: /tmp
           ports:
             - containerPort: 8080
           env:
@@ -83,6 +101,11 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 10
       terminationGracePeriodSeconds: 30
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

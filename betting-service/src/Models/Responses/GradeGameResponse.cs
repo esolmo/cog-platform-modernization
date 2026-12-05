@@ -8,4 +8,7 @@ public class GradeGameResponse
     public int     WagersLost    { get; set; }
     public int     WagersPushed  { get; set; }
     public decimal TotalPayout   { get; set; }
+
+    /// <summary>Graded wagers whose money movement in accounts-service failed; retry via POST /api/wagers/{id}/settle.</summary>
+    public int     LedgerSettlementFailures { get; set; }
 }

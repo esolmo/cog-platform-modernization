@@ -1,11 +1,10 @@
 using LotteryService.Data;
 using LotteryService.Services;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Cog.ServiceDefaults.Ledger;
+using Cog.ServiceDefaults.Security;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Serilog;
-using System.Text;
 using System.Text.Json.Serialization;
 
 Log.Logger = new LoggerConfiguration()
@@ -39,48 +38,13 @@ try
         .ConfigureWarnings(w =>
             w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
 
-    var jwtSettings = builder.Configuration.GetSection("Jwt");
-    var lotterySigningKey = new SymmetricSecurityKey(
-        Encoding.UTF8.GetBytes(jwtSettings["SecretKey"]!));
-
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-        .AddJwtBearer(opts =>
-        {
-            // UseSecurityTokenValidators = true forces legacy JwtSecurityTokenHandler.
-            // Fixes IDX10517 when tokens have no 'kid' header (default from JwtSecurityToken).
-            opts.UseSecurityTokenValidators = true;
-
-            opts.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuer = true,
-                ValidateAudience = true,
-                ValidateLifetime = true,
-                ValidateIssuerSigningKey = true,
-                ValidIssuer = jwtSettings["Issuer"],
-                ValidAudience = jwtSettings["Audience"],
-                IssuerSigningKey = lotterySigningKey,
-                IssuerSigningKeyResolver = (_, _, _, _) => [lotterySigningKey]
-            };
-            opts.Events = new JwtBearerEvents
-            {
-                OnAuthenticationFailed = ctx =>
-                {
-                    Log.Warning("[JWT] Authentication failed: {Message}", ctx.Exception.Message);
-                    return Task.CompletedTask;
-                }
-            };
-        });
-
+    builder.Services.AddCogJwtAuthentication(builder.Configuration, builder.Environment);
     builder.Services.AddAuthorization();
-
-    builder.Services.AddHttpContextAccessor();
-    builder.Services.AddHttpClient<IAccountsClient, AccountsClient>(client =>
-    {
-        client.BaseAddress = new Uri(builder.Configuration["Services:Accounts"] ?? "http://accounts-service:5020");
-    });
+    builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.AddAccountsLedgerClient(builder.Configuration);
 
     builder.Services.AddScoped<ILotteryService, LotteryGameService>();
-    builder.Services.AddControllers()
+    builder.Services.AddControllers(o => o.Filters.Add<Cog.ServiceDefaults.Http.AuditStampingFilter>())
         .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(c =>
@@ -188,6 +152,7 @@ try
 catch (Exception ex) when (ex is not HostAbortedException)
 {
     Log.Fatal(ex, "Lottery service terminated unexpectedly");
+    Environment.ExitCode = 1;
 }
 finally
 {

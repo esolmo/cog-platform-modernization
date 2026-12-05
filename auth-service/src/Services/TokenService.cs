@@ -9,17 +9,13 @@ using System.Text;
 
 namespace AuthService.Services;
 
-public class TokenService(IOptions<JwtOptions> jwtOptions, ILogger<TokenService> logger) : ITokenService
+public class TokenService(IOptions<JwtOptions> jwtOptions) : ITokenService
 {
     private readonly JwtOptions _jwt = jwtOptions.Value;
 
     public string GenerateAccessToken(ApplicationUser user, IEnumerable<string> roles, IEnumerable<string> permissions)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwt.SecretKey));
-        var signingBytes = Encoding.UTF8.GetBytes(_jwt.SecretKey);
-        var signingFingerprint = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(signingBytes));
-        logger.LogDebug("[TOKEN] Signing key fingerprint: {Fp} | SecretKey length: {Len}",
-            signingFingerprint, _jwt.SecretKey?.Length ?? 0);
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var claims = new List<Claim>
@@ -61,41 +57,5 @@ public class TokenService(IOptions<JwtOptions> jwtOptions, ILogger<TokenService>
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(token));
         return Convert.ToBase64String(bytes);
-    }
-
-    public bool ValidateAccessToken(string token, out int userId, out string loginName)
-    {
-        userId = 0;
-        loginName = string.Empty;
-
-        try
-        {
-            var handler = new JwtSecurityTokenHandler();
-            var key = Encoding.UTF8.GetBytes(_jwt.SecretKey);
-
-            var principal = handler.ValidateToken(token, new TokenValidationParameters
-            {
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKey         = new SymmetricSecurityKey(key),
-                ValidateIssuer           = true,
-                ValidIssuer              = _jwt.Issuer,
-                ValidateAudience         = true,
-                ValidAudience            = _jwt.Audience,
-                ValidateLifetime         = true,
-                ClockSkew                = TimeSpan.Zero
-            }, out _);
-
-            var subClaim = principal.FindFirstValue(ClaimTypes.NameIdentifier)
-                           ?? principal.FindFirstValue(JwtRegisteredClaimNames.Sub);
-
-            if (!int.TryParse(subClaim, out userId)) return false;
-            loginName = principal.FindFirstValue("login_name") ?? string.Empty;
-            return true;
-        }
-        catch (Exception ex)
-        {
-            logger.LogDebug(ex, "Token validation failed");
-            return false;
-        }
     }
 }

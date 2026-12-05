@@ -30,4 +30,8 @@
     <ProjectReference Include="..\..\shared\domain\Cog.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\shared\service-defaults\src\Cog.ServiceDefaults.csproj" />
+  </ItemGroup>
+
 </Project>

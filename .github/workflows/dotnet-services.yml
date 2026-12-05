@@ -5,6 +5,7 @@ on:
     branches: [master, main, develop]
     paths:
       - 'shared/domain/**'
+      - 'shared/service-defaults/**'
       - 'auth-service/**'
       - 'betting-service/**'
       - 'accounts-service/**'
@@ -33,20 +34,59 @@ jobs:
       lottery:  ${{ steps.filter.outputs.lottery }}
       reports:  ${{ steps.filter.outputs.reports }}
       casino:   ${{ steps.filter.outputs.casino }}
+      shared:   ${{ steps.filter.outputs.shared }}
+      docker:   ${{ steps.filter.outputs.docker }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
         id: filter
         with:
           filters: |
-            auth:     ['auth-service/**', 'shared/domain/**']
-            betting:  ['betting-service/**', 'shared/domain/**']
-            accounts: ['accounts-service/**', 'shared/domain/**']
-            admin:    ['admin-service/**', 'shared/domain/**']
-            alerts:   ['alerts-service/**', 'shared/domain/**']
-            lottery:  ['lottery-service/**', 'shared/domain/**']
-            reports:  ['reports-service/**', 'shared/domain/**']
-            casino:   ['casino-service/**', 'shared/domain/**']
+            auth:     ['auth-service/**', 'shared/domain/**', 'shared/service-defaults/**']
+            betting:  ['betting-service/**', 'shared/domain/**', 'shared/service-defaults/**']
+            accounts: ['accounts-service/**', 'shared/domain/**', 'shared/service-defaults/**']
+            admin:    ['admin-service/**', 'shared/domain/**', 'shared/service-defaults/**']
+            alerts:   ['alerts-service/**', 'shared/domain/**', 'shared/service-defaults/**']
+            lottery:  ['lottery-service/**', 'shared/domain/**', 'shared/service-defaults/**']
+            reports:  ['reports-service/**', 'shared/domain/**', 'shared/service-defaults/**']
+            casino:   ['casino-service/**', 'shared/domain/**', 'shared/service-defaults/**']
+            shared:   ['shared/service-defaults/**']
+            docker:   ['*-service/Dockerfile', '.dockerignore', 'shared/**', '*-service/src/*.csproj']
+
+  # Shared library used by every service (JWT, service tokens, ledger client, audit filter).
+  build-test-shared:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.shared == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Test
+        run: dotnet test shared/service-defaults/Cog.ServiceDefaults.sln -c Release --collect:"XPlat Code Coverage" --results-directory coverage
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-coverage
+          path: coverage
+
+  # Build every service image (no push) whenever a Dockerfile, the build context or a
+  # project file changes, so a broken Dockerfile is caught in the PR, not at release.
+  docker-build-check:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.docker == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [auth, betting, accounts, admin, alerts, lottery, reports, casino]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f ${{ matrix.service }}-service/Dockerfile -t cog/${{ matrix.service }}-service:ci .
+      - name: Image runs as non-root
+        run: test "$(docker run --rm --entrypoint id cog/${{ matrix.service }}-service:ci -u)" != "0"
 
   build-test-auth:
     needs: detect-changes

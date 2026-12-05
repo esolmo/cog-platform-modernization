@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
 using Testcontainers.MsSql;
@@ -44,10 +45,19 @@ public class WagersIntegrationTests : IAsyncLifetime
     // ── GET /api/wagers ──────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task GetWagers_ReturnsOk()
+    public async Task GetWagers_ForKnownCustomer_ReturnsOk()
     {
-        var response = await _client.GetAsync("/api/wagers");
+        await _factory.SeedCustomerAsync(6);
+
+        var response = await _client.GetAsync("/api/wagers?customerId=6");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task GetWagers_ForUnknownCustomer_Returns404()
+    {
+        var response = await _client.GetAsync("/api/wagers?customerId=987654");
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     // ── POST /api/wagers ─────────────────────────────────────────────────────────
@@ -115,6 +125,45 @@ public class WagersIntegrationTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task CreateWager_SameIdempotencyKeyConcurrently_CreatesOneWager()
+    {
+        var (_, periodId) = await _factory.SeedGameAsync();
+        await _factory.SeedCustomerAsync(4);
+        var key = Guid.NewGuid().ToString();
+        var token = _factory.GenerateTestJwt();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(async _ =>
+        {
+            using var client = _factory.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return await client.PostAsJsonAsync("/api/wagers", new
+            {
+                CustomerId = 4, WagerType = 1, RiskAmount = 20m, IdempotencyKey = key,
+                Items = new[] { new { GamePeriodId = periodId, ItemType = 1, Side = 1 } }
+            });
+        }));
+
+        responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Created, "a lost race must not surface as 500");
+        var ids = await Task.WhenAll(responses.Select(async r => (await r.Content.ReadFromJsonAsync<WagerResponse>())!.Id));
+        ids.Distinct().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CreateWager_TeaserNotSupported_Returns400()
+    {
+        var (_, periodId) = await _factory.SeedGameAsync();
+        await _factory.SeedCustomerAsync(5);
+
+        var response = await _client.PostAsJsonAsync("/api/wagers", new
+        {
+            CustomerId = 5, WagerType = 3, RiskAmount = 20m,
+            Items = new[] { new { GamePeriodId = periodId, ItemType = 1, Side = 1 } }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     // ── DELETE /api/wagers/{id} ──────────────────────────────────────────────────
 
     [Fact]
@@ -172,6 +221,11 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         .WithImage("redis:7-alpine")
         .Build();
 
+    public const string TestSigningKey = Cog.ServiceDefaults.Security.JwtSigningKeyGuard.DevelopmentSigningKey;
+
+    /// <summary>Thread-safe stand-in for accounts-service's ledger.</summary>
+    internal ConcurrentLedger Ledger { get; } = new();
+
     private int _agentIdSeed = 100;
     private int _gameSeed = 1;
 
@@ -193,13 +247,20 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        // The signing key is no longer in appsettings.json (it comes from the environment / k8s Secret).
+        builder.UseSetting("Jwt:SecretKey", TestSigningKey);
         builder.ConfigureServices(services =>
         {
+            // accounts-service is not running here: use the in-memory ledger.
+            services.RemoveAll<Cog.ServiceDefaults.Ledger.IAccountsLedgerClient>();
+            services.AddSingleton<Cog.ServiceDefaults.Ledger.IAccountsLedgerClient>(Ledger);
+
             var desc = services.SingleOrDefault(d =>
                 d.ServiceType == typeof(DbContextOptions<BettingDbContext>));
             if (desc != null) services.Remove(desc);
 
-            services.AddDbContext<BettingDbContext>(o => o.UseSqlServer(GetTestConnectionString()));
+            services.AddDbContext<BettingDbContext>(o => o.UseSqlServer(GetTestConnectionString(),
+                sql => sql.EnableRetryOnFailure(3)));
 
             services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
                 StackExchange.Redis.ConnectionMultiplexer.Connect(_redis.GetConnectionString()));
@@ -276,7 +337,8 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             GamePeriodId = period.Id, Spread = -3m, SpreadJuice = -110m,
             HomeMoneyLine = -150m, AwayMoneyLine = 130m,
-            Total = 45m, OverJuice = -110m, UnderJuice = -110m
+            Total = 45m, OverJuice = -110m, UnderJuice = -110m,
+            OfferingSpread = true, OfferingMoneyLine = true, OfferingTotal = true
         });
         await db.SaveChangesAsync();
 
@@ -324,7 +386,7 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// </summary>
     public string GenerateTestJwt()
     {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("6UZhMYYN1EqSmi7rtNvpRBS46WsNbVuYZwXzNft7h8c="));
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestSigningKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var claims = new List<Claim>
@@ -348,4 +410,29 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
+}
+
+/// <summary>Thread-safe in-memory ledger for integration tests (idempotent by reference).</summary>
+internal sealed class ConcurrentLedger : Cog.ServiceDefaults.Ledger.IAccountsLedgerClient
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, decimal> _holds = new();
+    public IReadOnlyDictionary<string, decimal> Holds => _holds;
+
+    public Task<Cog.ServiceDefaults.Ledger.LedgerResult> HoldAsync(string reference, Cog.ServiceDefaults.Ledger.LedgerCustomer customer, decimal amount, string? description, CancellationToken ct)
+    {
+        _holds.TryAdd(reference, amount);
+        return Task.FromResult(Cog.ServiceDefaults.Ledger.LedgerResult.Ok);
+    }
+
+    public Task<Cog.ServiceDefaults.Ledger.LedgerResult> SettleAsync(string reference, decimal netAmount, CancellationToken ct) =>
+        Task.FromResult(Cog.ServiceDefaults.Ledger.LedgerResult.Ok);
+
+    public Task<Cog.ServiceDefaults.Ledger.LedgerResult> ReleaseAsync(string reference, CancellationToken ct) =>
+        Task.FromResult(Cog.ServiceDefaults.Ledger.LedgerResult.Ok);
+
+    public Task<Cog.ServiceDefaults.Ledger.LedgerResult> DebitAsync(string reference, Cog.ServiceDefaults.Ledger.LedgerCustomer customer, decimal amount, Cog.ServiceDefaults.Ledger.LedgerEntryType type, string? description, CancellationToken ct) =>
+        Task.FromResult(Cog.ServiceDefaults.Ledger.LedgerResult.Ok);
+
+    public Task<Cog.ServiceDefaults.Ledger.LedgerResult> CreditAsync(string reference, Cog.ServiceDefaults.Ledger.LedgerCustomer customer, decimal amount, Cog.ServiceDefaults.Ledger.LedgerEntryType type, string? description, CancellationToken ct) =>
+        Task.FromResult(Cog.ServiceDefaults.Ledger.LedgerResult.Ok);
 }

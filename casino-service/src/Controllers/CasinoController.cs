@@ -1,11 +1,15 @@
 using CasinoService.Models.Requests;
 using CasinoService.Services;
+using Cog.ServiceDefaults.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
 
 namespace CasinoService.Controllers;
 
+/// <summary>
+/// Live Dealer casino for customer logins. The customer is the token's <c>domain_id</c>, read
+/// only for <c>user_type</c> Customer (review finding #10); other logins get 403.
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
@@ -17,7 +21,7 @@ public class CasinoController(ICasinoService casinoService) : ControllerBase
         [FromBody] RegisterPlayerRequest request, CancellationToken ct)
     {
         var customerId = GetCustomerId();
-        if (customerId is null) return Unauthorized();
+        if (customerId is null) return NotACustomer();
 
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "0.0.0.0";
         var result = await casinoService.RegisterPlayerAsync(
@@ -33,7 +37,7 @@ public class CasinoController(ICasinoService casinoService) : ControllerBase
     public async Task<IActionResult> GetSession(CancellationToken ct)
     {
         var customerId = GetCustomerId();
-        if (customerId is null) return Unauthorized();
+        if (customerId is null) return NotACustomer();
 
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "0.0.0.0";
         var result = await casinoService.GetSessionAsync(customerId, ipAddress, ct);
@@ -51,12 +55,10 @@ public class CasinoController(ICasinoService casinoService) : ControllerBase
     public async Task<IActionResult> GetBalance(CancellationToken ct)
     {
         var customerId = GetCustomerId();
-        if (customerId is null) return Unauthorized();
+        if (customerId is null) return NotACustomer();
 
         var result = await casinoService.GetBalanceAsync(customerId, ct);
-        return result.IsSuccess
-            ? Ok(result.Value)
-            : BadRequest(new { error = result.Error, code = result.ErrorCode });
+        return result.IsSuccess ? Ok(result.Value) : TransferFailure(result.Error, result.ErrorCode);
     }
 
     /// <summary>Deposit funds from COG account into Live Dealer.</summary>
@@ -65,12 +67,10 @@ public class CasinoController(ICasinoService casinoService) : ControllerBase
         [FromBody] TransferFundsRequest request, CancellationToken ct)
     {
         var customerId = GetCustomerId();
-        if (customerId is null) return Unauthorized();
+        if (customerId is null) return NotACustomer();
 
         var result = await casinoService.DepositAsync(customerId, request, ct);
-        return result.IsSuccess
-            ? Ok(result.Value)
-            : BadRequest(new { error = result.Error, code = result.ErrorCode });
+        return result.IsSuccess ? Ok(result.Value) : TransferFailure(result.Error, result.ErrorCode);
     }
 
     /// <summary>Withdraw funds from Live Dealer back into COG account.</summary>
@@ -79,14 +79,28 @@ public class CasinoController(ICasinoService casinoService) : ControllerBase
         [FromBody] TransferFundsRequest request, CancellationToken ct)
     {
         var customerId = GetCustomerId();
-        if (customerId is null) return Unauthorized();
+        if (customerId is null) return NotACustomer();
 
         var result = await casinoService.WithdrawAsync(customerId, request, ct);
-        return result.IsSuccess
-            ? Ok(result.Value)
-            : BadRequest(new { error = result.Error, code = result.ErrorCode });
+        return result.IsSuccess ? Ok(result.Value) : TransferFailure(result.Error, result.ErrorCode);
     }
 
-    private string? GetCustomerId() =>
-        User.FindFirstValue("domain_id") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+    private string? GetCustomerId() => User.ToCogPrincipal().CustomerId?.ToString();
+
+    private ObjectResult NotACustomer() =>
+        Problem(title: "Only customer logins can use the casino.", statusCode: StatusCodes.Status403Forbidden);
+
+    private IActionResult TransferFailure(string? error, string? code)
+    {
+        var body = new { error, code };
+        return code switch
+        {
+            "NOT_REGISTERED"       => NotFound(body),
+            "INSUFFICIENT_FUNDS" or "LEDGER_REJECTED" => UnprocessableEntity(body),
+            "ACCOUNTS_UNAVAILABLE" => StatusCode(StatusCodes.Status503ServiceUnavailable, body),
+            // Chips were sold and the credit will be completed by reconciliation: do not retry.
+            "SETTLEMENT_PENDING"   => Accepted(body),
+            _                      => BadRequest(body)
+        };
+    }
 }

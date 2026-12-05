@@ -7,25 +7,28 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace BettingService.Controllers;
 
+/// <summary>
+/// Wagers. Visibility and permissions are enforced in <see cref="IWagerService"/>: customers see
+/// and place their own wagers, agents those of customers in their hierarchy, Admin/services all.
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public class WagersController(IWagerService wagerService, ILogger<WagersController> logger) : ControllerBase
+public class WagersController(IWagerService wagerService) : ControllerBase
 {
     [HttpPost]
     [ProducesResponseType(typeof(WagerResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> CreateWager(
         [FromBody] CreateWagerRequest request,
         CancellationToken cancellationToken)
     {
-        logger.LogInformation("Creating wager for customer {CustomerId}, type {WagerType}",
-            request.CustomerId, request.WagerType);
-
         var result = await wagerService.CreateWagerAsync(request, cancellationToken);
         if (!result.IsSuccess)
-            return BadRequest(new ProblemDetails { Title = result.Error, Detail = result.ErrorCode });
+            return Failure(result.Error, result.ErrorCode);
 
         return CreatedAtAction(nameof(GetWager), new { id = result.Value!.Id }, result.Value);
     }
@@ -36,8 +39,7 @@ public class WagersController(IWagerService wagerService, ILogger<WagersControll
     public async Task<IActionResult> GetWager(int id, CancellationToken cancellationToken)
     {
         var result = await wagerService.GetWagerByIdAsync(id, cancellationToken);
-        if (!result.IsSuccess) return NotFound();
-        return Ok(result.Value);
+        return result.IsSuccess ? Ok(result.Value) : NotFound();
     }
 
     [HttpGet]
@@ -46,11 +48,8 @@ public class WagersController(IWagerService wagerService, ILogger<WagersControll
         [FromQuery] int customerId,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25,
-        CancellationToken cancellationToken = default)
-    {
-        var result = await wagerService.GetWagersByCustomerAsync(customerId, page, pageSize, cancellationToken);
-        return Ok(result);
-    }
+        CancellationToken cancellationToken = default) =>
+        ToActionResult(await wagerService.GetWagersByCustomerAsync(customerId, page, pageSize, cancellationToken));
 
     [HttpGet("graded")]
     [ProducesResponseType(typeof(PagedResult<WagerResponse>), StatusCodes.Status200OK)]
@@ -59,11 +58,8 @@ public class WagersController(IWagerService wagerService, ILogger<WagersControll
         [FromQuery] int? gameId  = null,
         [FromQuery] int  page     = 1,
         [FromQuery] int  pageSize = 50,
-        CancellationToken cancellationToken = default)
-    {
-        var result = await wagerService.GetGradedWagersAsync(agentId, gameId, page, pageSize, cancellationToken);
-        return Ok(result);
-    }
+        CancellationToken cancellationToken = default) =>
+        ToActionResult(await wagerService.GetGradedWagersAsync(agentId, gameId, page, pageSize, cancellationToken));
 
     [HttpGet("pending")]
     [ProducesResponseType(typeof(PagedResult<WagerResponse>), StatusCodes.Status200OK)]
@@ -71,11 +67,8 @@ public class WagersController(IWagerService wagerService, ILogger<WagersControll
         [FromQuery] int agentId,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
-        CancellationToken cancellationToken = default)
-    {
-        var result = await wagerService.GetPendingWagersByAgentAsync(agentId, page, pageSize, cancellationToken);
-        return Ok(result);
-    }
+        CancellationToken cancellationToken = default) =>
+        ToActionResult(await wagerService.GetPendingWagersByAgentAsync(agentId, page, pageSize, cancellationToken));
 
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -84,11 +77,34 @@ public class WagersController(IWagerService wagerService, ILogger<WagersControll
     public async Task<IActionResult> CancelWager(int id, CancellationToken cancellationToken)
     {
         var result = await wagerService.CancelWagerAsync(id, cancellationToken);
-        if (!result.IsSuccess)
-            return result.ErrorCode == "NOT_FOUND"
-                ? NotFound()
-                : BadRequest(new ProblemDetails { Title = result.Error });
+        return result.IsSuccess ? NoContent() : Failure(result.Error, result.ErrorCode);
+    }
 
-        return NoContent();
+    /// <summary>Re-sends a graded wager's settlement to accounts-service (idempotent).</summary>
+    [HttpPost("{id:int}/settle")]
+    [Authorize(Roles = "Admin,LinesManager")]
+    public async Task<IActionResult> RetrySettlement(int id, CancellationToken cancellationToken)
+    {
+        var result = await wagerService.RetrySettlementAsync(id, cancellationToken);
+        return result.IsSuccess ? NoContent() : Failure(result.Error, result.ErrorCode);
+    }
+
+    private IActionResult ToActionResult<T>(Result<T> result) =>
+        result.IsSuccess ? Ok(result.Value) : Failure(result.Error, result.ErrorCode);
+
+    private IActionResult Failure(string? error, string? errorCode)
+    {
+        var status = errorCode switch
+        {
+            "NOT_FOUND"            => StatusCodes.Status404NotFound,
+            "FORBIDDEN"            => StatusCodes.Status403Forbidden,
+            "INSUFFICIENT_CREDIT" or "CUSTOMER_INACTIVE" or "LIMIT_EXCEEDED" or "BELOW_MINIMUM"
+                or "GAME_STARTED" or "GAME_OFFLINE" or "MARKET_NOT_OFFERED" or "LEDGER_REJECTED"
+                                   => StatusCodes.Status422UnprocessableEntity,
+            "IDEMPOTENCY_KEY_REUSED" or "INVALID_STATE" => StatusCodes.Status409Conflict,
+            "ACCOUNTS_UNAVAILABLE" => StatusCodes.Status503ServiceUnavailable,
+            _                      => StatusCodes.Status400BadRequest
+        };
+        return Problem(title: error, detail: errorCode, statusCode: status);
     }
 }

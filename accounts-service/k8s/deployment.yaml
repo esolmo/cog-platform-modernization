@@ -15,12 +15,34 @@ spec:
       labels:
         app: accounts-service
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      automountServiceAccountToken: false
       containers:
         - name: accounts-service
           image: ${ECR_REGISTRY}/cog/accounts-service:${IMAGE_TAG}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: logs
+              mountPath: /app/logs
+            - name: tmp
+              mountPath: /tmp
           ports:
             - containerPort: 8080
           env:
+            - name: Services__AuthService__BaseUrl
+              value: "http://auth-service"
+            - name: Services__BettingService__BaseUrl
+              value: "http://betting-service"
             - name: ASPNETCORE_ENVIRONMENT
               value: Production
             - name: ConnectionStrings__DefaultConnection
@@ -56,6 +78,11 @@ spec:
             limits:
               memory: "512Mi"
               cpu: "500m"
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

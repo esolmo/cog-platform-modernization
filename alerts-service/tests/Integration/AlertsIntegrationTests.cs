@@ -134,6 +134,80 @@ public class AlertsIntegrationTests : IAsyncLifetime
         await connection.StopAsync();
     }
 
+    // ── Authorization (review finding #9) ─────────────────────────────────────────
+
+    [Fact]
+    public async Task Agent_CannotReadAnotherAgentsAlerts_OrDismissThem()
+    {
+        var otherAlert = await _factory.SeedAlertAsync(agentId: 2);
+        using var agent = ClientWith(_factory.GenerateAgentJwt(1));
+
+        (await agent.GetAsync("/api/alerts?agentId=1")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await agent.GetAsync("/api/alerts?agentId=2")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await agent.GetAsync("/api/alerts/vip/2")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await agent.DeleteAsync($"/api/alerts/{otherAlert}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Agent_CannotCreateOrBroadcastAlerts()
+    {
+        using var agent = ClientWith(_factory.GenerateAgentJwt(1));
+
+        (await agent.PostAsJsonAsync("/api/alerts", new { WagerNumber = 1, AgentId = 1, CustomerId = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await agent.PostAsync("/api/alerts/unalert/5?agentId=1", null))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Broadcast_ReachesOnlyTheOwningAgent()
+    {
+        await using var agent1 = await ConnectHubAsync(_factory.GenerateAgentJwt(1));
+        await using var agent2 = await ConnectHubAsync(_factory.GenerateAgentJwt(2));
+        var agent1Received = new TaskCompletionSource<int>();
+        var agent2Received = new TaskCompletionSource<int>();
+        agent1.On<AlertSummary>("alert", a => agent1Received.TrySetResult(a.AgentId));
+        agent2.On<AlertSummary>("alert", a => agent2Received.TrySetResult(a.AgentId));
+
+        var response = await _client.PostAsJsonAsync("/api/alerts/broadcast", new
+        {
+            AgentLoginName = "agent2",
+            Alert = new
+            {
+                Id = 1, WagerNumber = 77, AgentId = 2, CustomerLoginName = "c", InetWagerNumber = "I-77",
+                WagerType = "Straight", Amount = 10m, Description = "d", IsVipAlert = false,
+                IsSharpAction = false, IsSquareAction = false, InsertedAt = DateTime.UtcNow,
+                Attributes = Array.Empty<object>(), Details = Array.Empty<object>()
+            }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await agent2Received.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(2);
+        (await Task.WhenAny(agent1Received.Task, Task.Delay(1000))).Should().NotBe(agent1Received.Task,
+            "an alert must not be delivered to other agents");
+    }
+
+    private HttpClient ClientWith(string token)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private async Task<HubConnection> ConnectHubAsync(string token)
+    {
+        var hubUrl = new UriBuilder(_factory.Server.BaseAddress) { Path = "/hubs/alerts" }.Uri.ToString();
+        var connection = new HubConnectionBuilder()
+            .WithUrl(hubUrl, options =>
+            {
+                options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+            })
+            .Build();
+        await connection.StartAsync();
+        return connection;
+    }
+
     // ── /health ───────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -180,6 +254,7 @@ public class AlertsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.UseSetting("Jwt:SecretKey", TestSigningKey);
         builder.ConfigureServices(services =>
         {
             var desc = services.SingleOrDefault(d =>
@@ -200,20 +275,28 @@ public class AlertsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// against (see appsettings.json "Jwt" section), matching the claim shape auth-service's
     /// TokenService issues.
     /// </summary>
-    public string GenerateTestJwt()
+    public const string TestSigningKey = Cog.ServiceDefaults.Security.JwtSigningKeyGuard.DevelopmentSigningKey;
+
+    /// <summary>Admin employee token.</summary>
+    public string GenerateTestJwt() => GenerateJwt("testadmin", "Employee", null, "Admin");
+
+    /// <summary>Agent login whose domain_id is <paramref name="agentId"/>.</summary>
+    public string GenerateAgentJwt(int agentId) => GenerateJwt($"agent{agentId}", "Agent", agentId, "Agent");
+
+    private static string GenerateJwt(string loginName, string userType, int? domainId, string role)
     {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("6UZhMYYN1EqSmi7rtNvpRBS46WsNbVuYZwXzNft7h8c="));
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestSigningKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, "1"),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            new("login_name", "testagent"),
-            new("user_type", "Employee"),
-            new("domain_id", "1"),
-            new(ClaimTypes.Role, "Admin"),
+            new("login_name", loginName),
+            new("user_type", userType),
+            new(ClaimTypes.Role, role),
         };
+        if (domainId is not null) claims.Add(new Claim("domain_id", domainId.Value.ToString()));
 
         var token = new JwtSecurityToken(
             issuer: "cog-auth-service",

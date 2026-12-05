@@ -1,7 +1,9 @@
 terraform {
   required_version = ">= 1.6"
   required_providers {
-    aws = { source = "hashicorp/aws", version = "~> 5.0" }
+    aws        = { source = "hashicorp/aws", version = "~> 5.0" }
+    kubernetes = { source = "hashicorp/kubernetes", version = "~> 2.30" }
+    random     = { source = "hashicorp/random", version = "~> 3.6" }
   }
 
   backend "s3" {
@@ -47,6 +49,23 @@ module "eks" {
   node_max_size       = 8
   node_desired_size   = 3
   node_instance_types = ["t3.large"]
+  public_access_cidrs = var.eks_public_access_cidrs
+}
+
+data "aws_eks_cluster_auth" "main" {
+  name = module.eks.cluster_name
+}
+
+provider "kubernetes" {
+  host                   = module.eks.cluster_endpoint
+  cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority)
+  token                  = data.aws_eks_cluster_auth.main.token
+}
+
+module "k8s_secrets" {
+  source      = "../../modules/k8s-secrets"
+  project     = "cog"
+  environment = "staging"
 }
 
 # ─── RDS ─────────────────────────────────────────────────────────────────────
@@ -150,3 +169,9 @@ output "admin_ui_domain"      { value = module.admin_ui.cloudfront_domain }
 output "accounts_ui_domain"   { value = module.accounts_ui.cloudfront_domain }
 output "lottery_ui_domain"    { value = module.lottery_ui.cloudfront_domain }
 output "reports_ui_domain"    { value = module.reports_ui.cloudfront_domain }
+
+# CIDRs that may reach the EKS API (VPN / office / CI egress). Empty = private endpoint only.
+variable "eks_public_access_cidrs" {
+  type    = list(string)
+  default = []
+}

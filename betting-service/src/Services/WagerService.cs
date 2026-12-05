@@ -1,131 +1,205 @@
+using System.Security.Cryptography;
+using System.Text;
 using AutoMapper;
 using BettingService.Data;
 using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using Cog.Domain.Common;
 using Cog.Domain.Entities;
+using Cog.ServiceDefaults.Http;
+using Cog.ServiceDefaults.Ledger;
+using Cog.ServiceDefaults.Security;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace BettingService.Services;
 
+/// <summary>
+/// Wager placement, grading and cancellation.
+/// <para>
+/// Money: placement puts a hold on the customer's funds in accounts-service (credit check
+/// included), grading settles the hold with the net result, cancellation releases it. The
+/// ledger reference is derived from the wager's ticket number, so every call is idempotent.
+/// </para>
+/// </summary>
 public class WagerService(
     BettingDbContext db,
     IMapper mapper,
-    ICurrentUser currentUser,
+    ICurrentPrincipalAccessor principalAccessor,
+    IBettingAccessService access,
+    IAccountsLedgerClient ledger,
+    TimeProvider clock,
     ILogger<WagerService> logger) : IWagerService
 {
+    private CogPrincipal Caller => principalAccessor.Current;
+
     public async Task<Result<WagerResponse>> CreateWagerAsync(
         CreateWagerRequest request, CancellationToken ct)
     {
-        // Idempotency check
-        if (request.IdempotencyKey is not null)
-        {
-            var existing = await db.Wagers
-                .Include(w => w.Items).ThenInclude(i => i.GamePeriod).ThenInclude(gp => gp.Game)
-                .Include(w => w.Customer)
-                .FirstOrDefaultAsync(w => w.IdempotencyKey == request.IdempotencyKey, ct);
-            if (existing is not null)
-                return Result<WagerResponse>.Success(mapper.Map<WagerResponse>(existing));
-        }
+        if (!WagerPricing.SupportedWagerTypes.Contains(request.WagerType))
+            return Fail("NOT_SUPPORTED", $"{request.WagerType} wagers are not available yet.");
 
         var customer = await db.Customers
             .Include(c => c.Limits)
-            .Include(c => c.Balance)
             .FirstOrDefaultAsync(c => c.Id == request.CustomerId, ct);
-
         if (customer is null)
-            return Result<WagerResponse>.Failure("Customer not found", "NOT_FOUND");
+            return Fail("NOT_FOUND", "Customer not found");
+
+        var scope = await access.GetScopeAsync(Caller, ct);
+        if (!scope.CanSeeCustomer(customer.Id, customer.AgentId))
+        {
+            logger.LogWarning("Wager refused: {Caller} may not wager for customer {CustomerId}", Caller.AuditName, customer.Id);
+            return Fail("FORBIDDEN", "You may not place wagers for this customer.");
+        }
+
+        // Idempotent replay (only ever for the same customer).
+        if (request.IdempotencyKey is not null)
+        {
+            var existing = await FindByIdempotencyKeyAsync(request.IdempotencyKey, ct);
+            if (existing is not null)
+                return existing.CustomerId == request.CustomerId
+                    ? Result<WagerResponse>.Success(mapper.Map<WagerResponse>(existing))
+                    : Fail("IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for another customer.");
+        }
 
         if (customer.Status != CustomerStatus.Active)
-            return Result<WagerResponse>.Failure("Customer account is not active", "CUSTOMER_INACTIVE");
+            return Fail("CUSTOMER_INACTIVE", "Customer account is not active");
 
         var limitCheck = ValidateWagerLimits(customer, request);
         if (!limitCheck.IsSuccess) return limitCheck;
 
-        // Load game periods and validate lines exist
-        var periodIds = request.Items.Select(i => i.GamePeriodId).Distinct().ToList();
+        if (request.Items.Select(i => i.GamePeriodId).Distinct().Count() != request.Items.Count)
+            return Fail("DUPLICATE_LEG", "A wager cannot contain the same game period twice.");
+
+        var periodIds = request.Items.Select(i => i.GamePeriodId).ToList();
         var periods = await db.GamePeriods
             .Include(gp => gp.LineSet)
             .Include(gp => gp.Game)
             .Where(gp => periodIds.Contains(gp.Id))
-            .ToListAsync(ct);
+            .ToDictionaryAsync(gp => gp.Id, ct);
 
         if (periods.Count != periodIds.Count)
-            return Result<WagerResponse>.Failure("One or more games not found", "GAME_NOT_FOUND");
+            return Fail("GAME_NOT_FOUND", "One or more games not found");
 
-        var offlinePeriods = periods.Where(p =>
-            p.LineSet is null ||
-            p.Game.Status != GameStatus.Upcoming).ToList();
-        if (offlinePeriods.Any())
-            return Result<WagerResponse>.Failure(
-                "One or more games are not available for wagering", "GAME_OFFLINE");
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (periods.Values.Any(p => p.LineSet is null || p.Game.Status != GameStatus.Upcoming))
+            return Fail("GAME_OFFLINE", "One or more games are not available for wagering");
+        if (periods.Values.Any(p => p.Game.GameDate <= now))
+            return Fail("GAME_STARTED", "One or more games have already started.");
 
-        var winAmount = CalculateWinAmount(request, periods);
+        var legLines = new List<decimal>(request.Items.Count);
+        foreach (var item in request.Items)
+        {
+            var (line, error) = WagerPricing.GetLine(periods[item.GamePeriodId].LineSet!, item.ItemType, item.Side);
+            if (error is not null)
+                return Fail("MARKET_NOT_OFFERED", error);
+            legLines.Add(line!.Value);
+        }
 
+        var winAmount    = WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legLines);
+        var ticketNumber = CreateTicketNumber(customer.Id, request.IdempotencyKey);
+        var reference    = LedgerReference(ticketNumber);
+
+        // 1) Reserve the money. accounts-service performs the authoritative credit check.
+        var hold = await ledger.HoldAsync(reference, LedgerCustomer.ByLoginName(customer.LoginName),
+            request.RiskAmount, $"Wager {ticketNumber}", ct);
+        if (!hold.IsSuccess)
+        {
+            return hold.Outcome switch
+            {
+                LedgerOutcome.InsufficientCredit => Fail("INSUFFICIENT_CREDIT", hold.Error ?? "Insufficient credit."),
+                LedgerOutcome.Unavailable        => Fail("ACCOUNTS_UNAVAILABLE", "The wager could not be placed right now; please retry."),
+                _                                => Fail("LEDGER_REJECTED", hold.Error ?? "The wager was refused by accounts.")
+            };
+        }
+
+        // 2) Record the wager. If that fails, give the money back.
         var wager = new Wager
         {
-            CustomerId = request.CustomerId,
-            AgentId = currentUser.AgentId,
-            WagerType = request.WagerType,
-            RiskAmount = request.RiskAmount,
-            WinAmount = winAmount,
+            CustomerId     = customer.Id,
+            AgentId        = customer.AgentId,
+            WagerType      = request.WagerType,
+            RiskAmount     = request.RiskAmount,
+            WinAmount      = winAmount,
             IdempotencyKey = request.IdempotencyKey,
-            Items = request.Items.Select(item =>
+            TicketNumber   = ticketNumber,
+            Items = request.Items.Select((item, index) => new WagerItem
             {
-                var period = periods.First(p => p.Id == item.GamePeriodId);
-                var line = GetLineForItem(period.LineSet!, item);
-                return new WagerItem
-                {
-                    GamePeriodId = item.GamePeriodId,
-                    ItemType = item.ItemType,
-                    Side = item.Side,
-                    LineAtTimeOfWager = line
-                };
+                GamePeriodId      = item.GamePeriodId,
+                ItemType          = item.ItemType,
+                Side              = item.Side,
+                LineAtTimeOfWager = legLines[index]
             }).ToList()
         };
 
         db.Wagers.Add(wager);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (request.IdempotencyKey is not null && IsUniqueConstraintViolation(ex))
+        {
+            // A concurrent request with the same key won the race. Its hold used the same
+            // reference, so the money was reserved once; return the winner's wager.
+            db.ChangeTracker.Clear();
+            var winner = await FindByIdempotencyKeyAsync(request.IdempotencyKey, ct);
+            if (winner is null) throw;
+            return Result<WagerResponse>.Success(mapper.Map<WagerResponse>(winner));
+        }
+        catch
+        {
+            var release = await ledger.ReleaseAsync(reference, CancellationToken.None);
+            logger.LogError("Saving wager {Ticket} failed; hold release {Outcome}", ticketNumber, release.Outcome);
+            throw;
+        }
 
-        logger.LogInformation("Wager {WagerId} created for customer {CustomerId}", wager.Id, request.CustomerId);
+        logger.LogInformation(
+            "Wager {WagerId} ({Ticket}) {WagerType} risk {Risk:F2} to win {Win:F2} placed by {Caller} for customer {CustomerId}",
+            wager.Id, ticketNumber, wager.WagerType, wager.RiskAmount, wager.WinAmount, Caller.AuditName, customer.Id);
 
         await db.Entry(wager).Reference(w => w.Customer).LoadAsync(ct);
+        foreach (var item in wager.Items)
+            item.GamePeriod = periods[item.GamePeriodId];
         return Result<WagerResponse>.Success(mapper.Map<WagerResponse>(wager));
     }
 
     public async Task<Result<WagerResponse>> GetWagerByIdAsync(int id, CancellationToken ct)
     {
-        var wager = await db.Wagers
-            .Include(w => w.Customer)
-            .Include(w => w.Items).ThenInclude(i => i.GamePeriod).ThenInclude(gp => gp.Game)
-            .FirstOrDefaultAsync(w => w.Id == id, ct);
+        var wager = await WagersWithDetails().FirstOrDefaultAsync(w => w.Id == id, ct);
+        var scope = await access.GetScopeAsync(Caller, ct);
 
-        if (wager is null) return Result<WagerResponse>.Failure("Not found", "NOT_FOUND");
+        if (wager is null || !scope.CanSeeCustomer(wager.CustomerId, wager.Customer.AgentId))
+            return Result<WagerResponse>.Failure("Not found", "NOT_FOUND");
         return Result<WagerResponse>.Success(mapper.Map<WagerResponse>(wager));
     }
 
-    public async Task<PagedResult<WagerResponse>> GetWagersByCustomerAsync(
+    public async Task<Result<PagedResult<WagerResponse>>> GetWagersByCustomerAsync(
         int customerId, int page, int pageSize, CancellationToken ct)
     {
-        var query = db.Wagers
-            .Include(w => w.Customer)
-            .Include(w => w.Items).ThenInclude(i => i.GamePeriod).ThenInclude(gp => gp.Game)
+        var scope = await access.GetScopeAsync(Caller, ct);
+        var customerAgentId = await db.Customers.Where(c => c.Id == customerId).Select(c => (int?)c.AgentId).FirstOrDefaultAsync(ct);
+        if (customerAgentId is null || !scope.CanSeeCustomer(customerId, customerAgentId.Value))
+            return Result<PagedResult<WagerResponse>>.Failure("Not found", "NOT_FOUND");
+
+        var query = WagersWithDetails()
             .Where(w => w.CustomerId == customerId)
             .OrderByDescending(w => w.CreatedAt);
 
-        return await ToPagedResultAsync(query, page, pageSize, ct);
+        return Result<PagedResult<WagerResponse>>.Success(await ToPagedResultAsync(query, page, pageSize, ct));
     }
 
-    public async Task<PagedResult<WagerResponse>> GetPendingWagersByAgentAsync(
+    public async Task<Result<PagedResult<WagerResponse>>> GetPendingWagersByAgentAsync(
         int agentId, int page, int pageSize, CancellationToken ct)
     {
-        var query = db.Wagers
-            .Include(w => w.Customer)
-            .Include(w => w.Items).ThenInclude(i => i.GamePeriod).ThenInclude(gp => gp.Game)
+        var scope = await access.GetScopeAsync(Caller, ct);
+        if (!scope.CanSeeAgent(agentId))
+            return Result<PagedResult<WagerResponse>>.Failure("You may not view this agent's wagers.", "FORBIDDEN");
+
+        var query = WagersWithDetails()
             .Where(w => w.AgentId == agentId && w.Status == WagerStatus.Pending)
             .OrderByDescending(w => w.CreatedAt);
 
-        return await ToPagedResultAsync(query, page, pageSize, ct);
+        return Result<PagedResult<WagerResponse>>.Success(await ToPagedResultAsync(query, page, pageSize, ct));
     }
 
     public async Task<Result<GradeGameResponse>> GradeGameAsync(
@@ -178,7 +252,7 @@ public class WagerService(
             .Where(w => wagerIds.Contains(w.Id) && w.Status == WagerStatus.Pending)
             .ToListAsync(ct);
 
-        var gradedBy = currentUser.LoginName;
+        var gradedBy = Caller.AuditName;
         var gradedAt = DateTime.UtcNow;
         int won = 0, lost = 0, pushed = 0;
         decimal totalPayout = 0;
@@ -205,9 +279,18 @@ public class WagerService(
 
         await db.SaveChangesAsync(ct);
 
+        // Move the money. Each settlement is idempotent by the wager's ledger reference, so a
+        // failure here can be retried (POST /api/wagers/{id}/settle) without double-paying.
+        var settlementFailures = 0;
+        foreach (var wager in wagers.Where(w => w.GradedAt == gradedAt))
+        {
+            if (!(await SettleLedgerAsync(wager, ct)).IsSuccess)
+                settlementFailures++;
+        }
+
         logger.LogInformation(
-            "Game {GameId} graded by {GradedBy}: {Won} won, {Lost} lost, {Pushed} pushed, payout {Payout:C}",
-            gameId, gradedBy, won, lost, pushed, totalPayout);
+            "Game {GameId} graded by {GradedBy}: {Won} won, {Lost} lost, {Pushed} pushed, payout {Payout:F2}, {Failures} ledger settlement failure(s)",
+            gameId, gradedBy, won, lost, pushed, totalPayout, settlementFailures);
 
         return Result<GradeGameResponse>.Success(new GradeGameResponse
         {
@@ -216,41 +299,120 @@ public class WagerService(
             WagersWon    = won,
             WagersLost   = lost,
             WagersPushed = pushed,
-            TotalPayout  = totalPayout
+            TotalPayout  = totalPayout,
+            LedgerSettlementFailures = settlementFailures
         });
     }
 
-    public async Task<PagedResult<WagerResponse>> GetGradedWagersAsync(
+    public async Task<Result<PagedResult<WagerResponse>>> GetGradedWagersAsync(
         int? agentId, int? gameId, int page, int pageSize, CancellationToken ct)
     {
-        var query = db.Wagers
-            .Include(w => w.Customer)
-            .Include(w => w.Items).ThenInclude(i => i.GamePeriod).ThenInclude(gp => gp.Game)
+        var scope = await access.GetScopeAsync(Caller, ct);
+        if (agentId is { } requested && !scope.CanSeeAgent(requested))
+            return Result<PagedResult<WagerResponse>>.Failure("You may not view this agent's wagers.", "FORBIDDEN");
+
+        var query = WagersWithDetails()
             .Where(w => w.Status == WagerStatus.Won
                      || w.Status == WagerStatus.Lost
                      || w.Status == WagerStatus.Push);
 
         if (agentId.HasValue)
             query = query.Where(w => w.AgentId == agentId.Value);
+        else if (!scope.IsUnrestricted)
+        {
+            var agentIds = scope.AgentIds.ToList();
+            var ownCustomerId = scope.OwnCustomerId;
+            query = query.Where(w => agentIds.Contains(w.AgentId) || w.CustomerId == ownCustomerId);
+        }
 
         if (gameId.HasValue)
             query = query.Where(w => w.Items.Any(i => i.GamePeriod.GameId == gameId.Value));
 
         query = query.OrderByDescending(w => w.GradedAt);
-        return await ToPagedResultAsync(query, page, pageSize, ct);
+        return Result<PagedResult<WagerResponse>>.Success(await ToPagedResultAsync(query, page, pageSize, ct));
     }
 
     public async Task<Result> CancelWagerAsync(int id, CancellationToken ct)
     {
-        var wager = await db.Wagers.FindAsync([id], ct);
-        if (wager is null) return Result.Failure("Not found", "NOT_FOUND");
+        var wager = await db.Wagers.Include(w => w.Customer).FirstOrDefaultAsync(w => w.Id == id, ct);
+        var scope = await access.GetScopeAsync(Caller, ct);
+        if (wager is null || !scope.CanSeeCustomer(wager.CustomerId, wager.Customer.AgentId))
+            return Result.Failure("Not found", "NOT_FOUND");
+        if (!scope.IsUnrestricted && !scope.CanSeeAgent(wager.Customer.AgentId))
+            return Result.Failure("Only the customer's agent or an administrator can cancel a wager.", "FORBIDDEN");
         if (wager.Status != WagerStatus.Pending)
             return Result.Failure("Only pending wagers can be cancelled", "INVALID_STATE");
 
+        if (wager.TicketNumber is not null)
+        {
+            var release = await ledger.ReleaseAsync(LedgerReference(wager.TicketNumber), ct);
+            if (release.Outcome == LedgerOutcome.Unavailable)
+                return Result.Failure("The wager could not be cancelled right now; please retry.", "ACCOUNTS_UNAVAILABLE");
+            if (!release.IsSuccess && release.ErrorCode != "NOT_FOUND")
+                return Result.Failure(release.Error ?? "The hold could not be released.", "LEDGER_REJECTED");
+        }
+
         wager.Status = WagerStatus.Cancelled;
         await db.SaveChangesAsync(ct);
+        logger.LogInformation("Wager {WagerId} cancelled by {Caller}", id, Caller.AuditName);
         return Result.Success();
     }
+
+    /// <summary>Re-sends the ledger settlement of a graded wager (idempotent).</summary>
+    public async Task<Result> RetrySettlementAsync(int id, CancellationToken ct)
+    {
+        var wager = await db.Wagers.FirstOrDefaultAsync(w => w.Id == id, ct);
+        if (wager is null) return Result.Failure("Not found", "NOT_FOUND");
+        if (wager.Status is not (WagerStatus.Won or WagerStatus.Lost or WagerStatus.Push or WagerStatus.NoAction))
+            return Result.Failure("Only graded wagers can be settled.", "INVALID_STATE");
+
+        var result = await SettleLedgerAsync(wager, ct);
+        return result.IsSuccess
+            ? Result.Success()
+            : Result.Failure(result.Error ?? "Settlement failed.", result.Outcome == LedgerOutcome.Unavailable ? "ACCOUNTS_UNAVAILABLE" : "LEDGER_REJECTED");
+    }
+
+    private async Task<LedgerResult> SettleLedgerAsync(Wager wager, CancellationToken ct)
+    {
+        if (wager.TicketNumber is null)
+        {
+            logger.LogWarning("Wager {WagerId} has no ticket number (placed before the ledger existed); not settled in accounts", wager.Id);
+            return LedgerResult.Ok;
+        }
+
+        var reference = LedgerReference(wager.TicketNumber);
+        var result = wager.Status == WagerStatus.NoAction || wager.ActualPayout is null
+            ? await ledger.ReleaseAsync(reference, ct)
+            : await ledger.SettleAsync(reference, wager.ActualPayout.Value - wager.RiskAmount, ct);
+
+        if (!result.IsSuccess)
+            logger.LogError("Ledger settlement of wager {WagerId} ({Reference}) failed: {Outcome} {Error}",
+                wager.Id, reference, result.Outcome, result.Error);
+        return result;
+    }
+
+    private IQueryable<Wager> WagersWithDetails() => db.Wagers
+        .Include(w => w.Customer)
+        .Include(w => w.Items).ThenInclude(i => i.GamePeriod).ThenInclude(gp => gp.Game);
+
+    private Task<Wager?> FindByIdempotencyKeyAsync(string key, CancellationToken ct) =>
+        WagersWithDetails().FirstOrDefaultAsync(w => w.IdempotencyKey == key, ct);
+
+    /// <summary>
+    /// 32-char ticket number. Derived from the idempotency key when present, so a retried
+    /// request maps to the same ledger hold.
+    /// </summary>
+    internal static string CreateTicketNumber(int customerId, string? idempotencyKey) =>
+        idempotencyKey is null
+            ? Guid.NewGuid().ToString("N").ToUpperInvariant()
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{customerId}:{idempotencyKey}")))[..32];
+
+    internal static string LedgerReference(string ticketNumber) => $"betting:wager:{ticketNumber}";
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex) =>
+        ex.InnerException is SqlException { Number: 2601 or 2627 };
+
+    private static Result<WagerResponse> Fail(string code, string message) => Result<WagerResponse>.Failure(message, code);
 
     private static Result<WagerResponse> ValidateWagerLimits(Customer customer, CreateWagerRequest request)
     {
@@ -268,59 +430,26 @@ public class WagerService(
         };
 
         if (max > 0 && request.RiskAmount > max)
-            return Result<WagerResponse>.Failure(
-                $"Wager amount exceeds limit of {max}", "LIMIT_EXCEEDED");
+            return Fail("LIMIT_EXCEEDED", $"Wager amount exceeds limit of {max}");
 
         if (request.RiskAmount < limits.MinWager)
-            return Result<WagerResponse>.Failure(
-                $"Wager amount is below minimum of {limits.MinWager}", "BELOW_MINIMUM");
+            return Fail("BELOW_MINIMUM", $"Wager amount is below minimum of {limits.MinWager}");
 
         return Result<WagerResponse>.Success(null!);
-    }
-
-    private static decimal GetLineForItem(LineSet lineSet, WagerItemRequest item) => item.ItemType switch
-    {
-        WagerItemType.Spread    => lineSet.SpreadJuice ?? -110,
-        WagerItemType.MoneyLine => item.Side == WagerSide.Home
-            ? lineSet.HomeMoneyLine ?? 0
-            : lineSet.AwayMoneyLine ?? 0,
-        WagerItemType.Total     => item.Side == WagerSide.Over
-            ? lineSet.OverJuice  ?? -110
-            : lineSet.UnderJuice ?? -110,
-        _ => -110
-    };
-
-    private static decimal CalculateWinAmount(CreateWagerRequest request, List<GamePeriod> periods)
-    {
-        // Straight wager: American odds payout calculation
-        if (request.WagerType == WagerType.Straight && request.Items.Count == 1)
-        {
-            var item = request.Items[0];
-            var period = periods.First(p => p.Id == item.GamePeriodId);
-            var line = GetLineForItem(period.LineSet!, item);
-            return line < 0
-                ? request.RiskAmount * 100 / Math.Abs(line)
-                : request.RiskAmount * line / 100;
-        }
-
-        // Parlay: compound payout (simplified — full calculation to be migrated from Delphi)
-        if (request.WagerType == WagerType.Parlay)
-            return request.RiskAmount * (decimal)Math.Pow(1.909, request.Items.Count);
-
-        return request.RiskAmount; // default placeholder for other wager types
     }
 
     private static async Task<PagedResult<WagerResponse>> ToPagedResultAsync(
         IQueryable<Wager> query, int page, int pageSize, CancellationToken ct)
     {
+        var paging = PageRequest.Normalize(page, pageSize);
         var total = await query.CountAsync(ct);
-        var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        var items = await query.AsNoTracking().Skip(paging.Skip).Take(paging.PageSize).ToListAsync(ct);
         return new PagedResult<WagerResponse>
         {
             Items = items.Select(w => MapToResponse(w)).ToList(),
             TotalCount = total,
-            Page = page,
-            PageSize = pageSize
+            Page = paging.Page,
+            PageSize = paging.PageSize
         };
     }
 

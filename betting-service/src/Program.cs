@@ -29,7 +29,7 @@ try
 
     Log.Information("[STARTUP] Registering services...");
     builder.Services.AddApplicationServices(builder.Configuration);
-    builder.Services.AddJwtAuthentication(builder.Configuration);
+    builder.Services.AddJwtAuthentication(builder.Configuration, builder.Environment);
     builder.Services.AddSwaggerDocumentation();
     Log.Information("[STARTUP] Services registered.");
 
@@ -106,6 +106,7 @@ try
 catch (Exception ex) when (ex is not HostAbortedException)
 {
     Log.Fatal(ex, "Betting service terminated unexpectedly");
+    Environment.ExitCode = 1;
 }
 finally
 {

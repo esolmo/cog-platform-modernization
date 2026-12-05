@@ -28,6 +28,20 @@ All report endpoints accept `from` and `to` ISO 8601 date parameters and return 
 
 ---
 
+### Who can see what
+
+All endpoints need the `Reports.View` or `Reports.Export` permission. On top of that
+(`ReportAccessService`):
+
+| Caller | wagers | transactions / agents / customers | packages |
+|---|---|---|---|
+| Admin, internal service, employee with `ReportsViewer` | any login | any agent or customer | yes |
+| Agent | own login only | own agent and its sub-agents (`fn_GetSubAgentHierarchyByID`), and their customers | 403 |
+| Anyone else (customers, other employees) | 403 | 403 | 403 |
+
+This assumes an agent token's `domain_id` is the legacy COGDB `idAgent`. Every query has a
+120-second command timeout.
+
 ## Configuration
 
 `src/appsettings.json`:

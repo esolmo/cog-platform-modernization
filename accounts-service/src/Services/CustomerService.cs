@@ -15,7 +15,7 @@ public interface ICustomerService
     Task<Result<CustomerBalanceResponse>>        GetBalanceAsync(int customerId, CancellationToken ct);
     Task<Result<CustomerResponse>>               GetCustomerByLoginAsync(string loginName, CancellationToken ct);
     Task<Result<PagedResult<CustomerResponse>>>  GetCustomersByAgentAsync(int agentId, int page, int pageSize, CancellationToken ct);
-    Task<Result<PagedResult<CustomerResponse>>>  GetCustomersAsync(string? search, int page, int pageSize, CancellationToken ct);
+    Task<Result<PagedResult<CustomerResponse>>>  GetCustomersAsync(string? search, int page, int pageSize, CancellationToken ct, IReadOnlySet<int>? agentScope = null);
     Task<Result<CustomerResponse>>               UpdateCustomerAsync(int customerId, UpdateCustomerRequest request, CancellationToken ct);
     Task<Result<CustomerResponse>>               UpdateCreditLimitsAsync(int customerId, UpdateCreditLimitRequest request, CancellationToken ct);
     Task<Result>                                 SuspendCustomerAsync(int customerId, string updatedBy, CancellationToken ct);
@@ -172,6 +172,8 @@ public class CustomerService(
     public async Task<Result<PagedResult<CustomerResponse>>> GetCustomersByAgentAsync(
         int agentId, int page, int pageSize, CancellationToken ct)
     {
+        (page, pageSize) = Normalize(page, pageSize);
+
         var query = db.Customers
             .Include(c => c.Balance)
             .Include(c => c.Agent)
@@ -196,12 +198,21 @@ public class CustomerService(
     }
 
     public async Task<Result<PagedResult<CustomerResponse>>> GetCustomersAsync(
-        string? search, int page, int pageSize, CancellationToken ct)
+        string? search, int page, int pageSize, CancellationToken ct, IReadOnlySet<int>? agentScope = null)
     {
+        (page, pageSize) = Normalize(page, pageSize);
+
         var query = db.Customers
             .Include(c => c.Balance)
             .Include(c => c.Agent)
             .AsQueryable();
+
+        // Non-admin callers only see customers of agents in their own hierarchy.
+        if (agentScope is not null)
+        {
+            var scopedAgentIds = agentScope.ToList();
+            query = query.Where(c => scopedAgentIds.Contains(c.AgentId));
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(c =>
@@ -685,10 +696,20 @@ public class CustomerService(
                     "INVALID_TYPE");
             }
 
+            if (item.Amount <= 0 || item.Amount > TransactionLimits.MaxAmount)
+            {
+                return Result<int>.Failure(
+                    $"Amount for customer {item.CustomerId} must be greater than 0 and at most {TransactionLimits.MaxAmount:N0}.",
+                    "INVALID_AMOUNT");
+            }
+
+            // Same convention as TransactionService: CurrentBalance is the customer's figure,
+            // so a Credit raises it and a Debit lowers it. (This path used to apply the
+            // opposite signs, silently turning deposits into withdrawals.)
             if (type == "CREDIT")
-                customer.Balance.CurrentBalance -= item.Amount;  // credit reduces amount owed
+                customer.Balance.CurrentBalance += item.Amount;
             else
-                customer.Balance.CurrentBalance += item.Amount;  // debit increases amount owed
+                customer.Balance.CurrentBalance -= item.Amount;
 
             transactions.Add(new CustomerTransaction
             {
@@ -698,8 +719,8 @@ public class CustomerService(
                 Type            = TransactionType.ManualCorrection,
                 Amount          = item.Amount,
                 BalanceBefore   = type == "CREDIT"
-                    ? customer.Balance.CurrentBalance + item.Amount
-                    : customer.Balance.CurrentBalance - item.Amount,
+                    ? customer.Balance.CurrentBalance - item.Amount
+                    : customer.Balance.CurrentBalance + item.Amount,
                 BalanceAfter    = customer.Balance.CurrentBalance,
                 Description     = item.Note,
                 EnteredBy       = request.CreatedBy,
@@ -793,4 +814,10 @@ public class CustomerService(
             CreatedAt        = c.CreatedAt,
             CreatedBy        = c.CreatedBy
         };
+
+    private static (int Page, int PageSize) Normalize(int page, int pageSize)
+    {
+        var paging = Cog.ServiceDefaults.Http.PageRequest.Normalize(page, pageSize);
+        return (paging.Page, paging.PageSize);
+    }
 }

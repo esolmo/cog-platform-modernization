@@ -12,10 +12,16 @@ namespace AuthService.Services;
 public class AuthService(
     AuthDbContext db,
     ITokenService tokenService,
+    ILoginAttemptTracker loginAttempts,
     IOptions<JwtOptions> jwtOptions,
     ILogger<AuthService> logger) : IAuthService
 {
     private readonly JwtOptions _jwt = jwtOptions.Value;
+
+    // Verified against when the login name is unknown, so an unknown user costs the same
+    // BCrypt work as a wrong password and response timing does not reveal valid logins.
+    private static readonly Lazy<string> TimingEqualizerHash =
+        new(() => BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString(), workFactor: 12));
 
     public async Task<Result<AuthTokenResponse>> LoginAsync(
         LoginRequest request, string? ipAddress, CancellationToken ct)
@@ -25,17 +31,25 @@ public class AuthService(
                 .ThenInclude(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
             .FirstOrDefaultAsync(u => u.LoginName == request.LoginName, ct);
 
-        if (user is null || !user.IsActive)
+        if (await loginAttempts.IsLockedOutAsync(request.LoginName, ct))
         {
-            logger.LogWarning("Login failed: user {LoginName} not found or inactive", request.LoginName);
+            logger.LogWarning("Login refused: {LoginName} is temporarily locked after repeated failures", request.LoginName);
+            return Result<AuthTokenResponse>.Failure(
+                "Too many failed attempts. Try again later.", "ACCOUNT_LOCKED");
+        }
+
+        // Always run exactly one BCrypt verification, whether or not the user exists.
+        var passwordMatches = BCrypt.Net.BCrypt.Verify(request.Password, user?.PasswordHash ?? TimingEqualizerHash.Value);
+
+        if (user is null || !user.IsActive || !passwordMatches)
+        {
+            await loginAttempts.RecordFailureAsync(request.LoginName, ct);
+            logger.LogWarning("Login failed for {LoginName}: {Reason}", request.LoginName,
+                user is null ? "unknown login" : !user.IsActive ? "inactive account" : "invalid password");
             return Result<AuthTokenResponse>.Failure("Invalid credentials", "INVALID_CREDENTIALS");
         }
 
-        if (!BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
-        {
-            logger.LogWarning("Login failed: invalid password for {LoginName}", request.LoginName);
-            return Result<AuthTokenResponse>.Failure("Invalid credentials", "INVALID_CREDENTIALS");
-        }
+        await loginAttempts.ResetAsync(request.LoginName, ct);
 
         var roles       = user.UserRoles.Select(ur => ur.Role.Name).ToList();
         var permissions = user.UserRoles
@@ -124,7 +138,9 @@ public class AuthService(
         var newRefreshToken = tokenService.GenerateRefreshToken();
         var newTokenHash    = tokenService.HashToken(newRefreshToken);
 
-        // Rotate: revoke old, issue new
+        // Rotate: revoke old, issue new. IsRevoked is a concurrency token, so if two requests
+        // race with the same refresh token only the first rotation commits; the loser is
+        // treated as token reuse (the same response a replayed token gets).
         storedToken.IsRevoked = true;
         storedToken.RevokedReason = "Replaced by token rotation";
         storedToken.ReplacedByTokenHash = newTokenHash;
@@ -137,7 +153,17 @@ public class AuthService(
             CreatedByIp = ipAddress
         });
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            logger.LogWarning("Concurrent refresh with the same token for user {UserId} — revoking all tokens", user.Id);
+            await RevokeAllUserTokensAsync(user.Id, "Concurrent refresh token reuse", ct);
+            return Result<AuthTokenResponse>.Failure("Refresh token is no longer valid", "TOKEN_EXPIRED");
+        }
 
         return Result<AuthTokenResponse>.Success(new AuthTokenResponse
         {

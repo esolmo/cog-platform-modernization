@@ -1,7 +1,13 @@
 'use strict'
 
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
+
+// Tokens live in sessionStorage, not localStorage (review finding #15): they are scoped to
+// one tab, gone when the browser closes, and never shared with other tabs. Remove any copy an
+// older build left behind in localStorage.
+const AUTH_STORAGE_KEY = 'cog-auth'
+if (typeof localStorage !== 'undefined') localStorage.removeItem(AUTH_STORAGE_KEY)
 
 interface AuthState {
   accessToken: string | null
@@ -35,7 +41,8 @@ export const useAuthStore = create<AuthState>()(
         set({ accessToken, refreshToken }),
     }),
     {
-      name: 'cog-auth',
+      name: AUTH_STORAGE_KEY,
+      storage: createJSONStorage(() => sessionStorage),
       partialize: (state) => ({
         accessToken: state.accessToken,
         refreshToken: state.refreshToken,

@@ -5,7 +5,6 @@ using AccountsService.Models.Requests;
 using AccountsService.Models.Responses;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using System.Collections.Generic;
 
 namespace AccountsService.Services;
 
@@ -20,82 +19,87 @@ public interface ITransactionService
 
 public class TransactionService(AccountsDbContext db, ILogger<TransactionService> logger) : ITransactionService
 {
-    public async Task<Result<TransactionResponse>> CreateTransactionAsync(
+    public Task<Result<TransactionResponse>> CreateTransactionAsync(
         CreateTransactionRequest request, CancellationToken ct)
     {
-        var strategy = db.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () => await CreateTransactionCoreAsync(request, ct));
+        var validationError = Validate(request);
+        if (validationError is not null)
+            return Task.FromResult(Result<TransactionResponse>.Failure(validationError, "INVALID_REQUEST"));
+
+        return BalanceWriteExecutor.ExecuteAsync(db, token => CreateTransactionCoreAsync(request, token), logger, ct);
+    }
+
+    /// <summary>Returns an error message, or null when the request is acceptable.</summary>
+    internal static string? Validate(CreateTransactionRequest request)
+    {
+        if (request.CustomerId <= 0)
+            return "CustomerId must be positive.";
+        if (request.Amount <= 0 || request.Amount > TransactionLimits.MaxAmount)
+            return $"Amount must be greater than 0 and at most {TransactionLimits.MaxAmount:F2}.";
+        if (decimal.Round(request.Amount, 2) != request.Amount)
+            return "Amount cannot have more than 2 decimal places.";
+        if (!Enum.IsDefined(request.Code))
+            return "Unknown transaction code.";
+        if (!Enum.IsDefined(request.Type))
+            return "Unknown transaction type.";
+        return null;
     }
 
     private async Task<Result<TransactionResponse>> CreateTransactionCoreAsync(
         CreateTransactionRequest request, CancellationToken ct)
     {
-        await using var dbTransaction = await db.Database.BeginTransactionAsync(ct);
-        try
+        var customer = await db.Customers
+            .Include(c => c.Balance)
+            .FirstOrDefaultAsync(c => c.Id == request.CustomerId, ct);
+
+        if (customer is null)
+            return Result<TransactionResponse>.Failure(
+                $"Customer {request.CustomerId} not found.", "NOT_FOUND");
+
+        if (!customer.IsActive)
+            return Result<TransactionResponse>.Failure(
+                "Cannot create transaction for inactive customer.", "CUSTOMER_INACTIVE");
+
+        // Hard credit limit check for debits
+        if (request.Code == TransactionCode.Debit && request.Amount > customer.Balance.AvailableCredit)
         {
-            var customer = await db.Customers
-                .Include(c => c.Balance)
-                .FirstOrDefaultAsync(c => c.Id == request.CustomerId, ct);
-
-            if (customer is null)
-                return Result<TransactionResponse>.Failure(
-                    $"Customer {request.CustomerId} not found.", "NOT_FOUND");
-
-            if (!customer.IsActive)
-                return Result<TransactionResponse>.Failure(
-                    "Cannot create transaction for inactive customer.", "CUSTOMER_INACTIVE");
-
-            var balanceBefore = customer.Balance.CurrentBalance;
-            var balanceAfter  = request.Code == TransactionCode.Credit
-                ? balanceBefore + request.Amount
-                : balanceBefore - request.Amount;
-
-            // Hard credit limit check for debits
-            if (request.Code == TransactionCode.Debit)
-            {
-                var availableCredit = customer.Balance.AvailableCredit;
-                if (request.Amount > availableCredit)
-                {
-                    return Result<TransactionResponse>.Failure(
-                        $"Insufficient credit: available {availableCredit:F2}, requested {request.Amount:F2}.",
-                        "INSUFFICIENT_CREDIT");
-                }
-            }
-
-            customer.Balance.CurrentBalance = balanceAfter;
-
-            var transaction = new CustomerTransaction
-            {
-                CustomerId      = request.CustomerId,
-                AgentId         = customer.AgentId,
-                Code            = request.Code,
-                Type            = request.Type,
-                Amount          = request.Amount,
-                BalanceBefore   = balanceBefore,
-                BalanceAfter    = balanceAfter,
-                Description     = request.Description,
-                Reference       = request.Reference,
-                PaymentMethod   = request.PaymentMethod,
-                EnteredBy       = request.EnteredBy,
-                ValueDate       = request.ValueDate,
-                TransactionDate = DateTime.UtcNow
-            };
-
-            db.CustomerTransactions.Add(transaction);
-            await db.SaveChangesAsync(ct);
-            await dbTransaction.CommitAsync(ct);
-
-            logger.LogInformation(
-                "Transaction {Code} {Amount:F2} for customer {CustomerId}. Balance: {Before:F2} → {After:F2}",
-                request.Code, request.Amount, request.CustomerId, balanceBefore, balanceAfter);
-
-            return Result<TransactionResponse>.Success(MapToResponse(transaction));
+            return Result<TransactionResponse>.Failure(
+                $"Insufficient credit: available {customer.Balance.AvailableCredit:F2}, requested {request.Amount:F2}.",
+                "INSUFFICIENT_CREDIT");
         }
-        catch
+
+        var balanceBefore = customer.Balance.CurrentBalance;
+        var balanceAfter  = request.Code == TransactionCode.Credit
+            ? balanceBefore + request.Amount
+            : balanceBefore - request.Amount;
+
+        customer.Balance.CurrentBalance = balanceAfter;
+
+        var transaction = new CustomerTransaction
         {
-            await dbTransaction.RollbackAsync(ct);
-            throw;
-        }
+            CustomerId      = request.CustomerId,
+            AgentId         = customer.AgentId,
+            Code            = request.Code,
+            Type            = request.Type,
+            Amount          = request.Amount,
+            BalanceBefore   = balanceBefore,
+            BalanceAfter    = balanceAfter,
+            Description     = request.Description,
+            Reference       = request.Reference,
+            PaymentMethod   = request.PaymentMethod,
+            EnteredBy       = request.EnteredBy,
+            ValueDate       = request.ValueDate,
+            TransactionDate = DateTime.UtcNow
+        };
+
+        db.CustomerTransactions.Add(transaction);
+        await db.SaveChangesAsync(ct);   // DbUpdateConcurrencyException → executor retries
+
+        logger.LogInformation(
+            "Transaction {Code} {Amount:F2} for customer {CustomerId} by {EnteredBy}. Balance: {Before:F2} -> {After:F2}",
+            request.Code, request.Amount, request.CustomerId, request.EnteredBy, balanceBefore, balanceAfter);
+
+        return Result<TransactionResponse>.Success(MapToResponse(transaction));
     }
 
     public async Task<BatchTransactionResponse> CreateBatchAsync(
@@ -149,14 +153,18 @@ public class TransactionService(AccountsDbContext db, ILogger<TransactionService
     public async Task<Result<PagedResult<TransactionResponse>>> GetTransactionsAsync(
         int customerId, int page, int pageSize, CancellationToken ct)
     {
+        var paging = Cog.ServiceDefaults.Http.PageRequest.Normalize(page, pageSize);
+        page = paging.Page; pageSize = paging.PageSize;
+
         var query = db.CustomerTransactions
+            .AsNoTracking()
             .Where(t => t.CustomerId == customerId)
             .OrderByDescending(t => t.TransactionDate);
 
         var total = await query.CountAsync(ct);
         var items = await query
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
             .ToListAsync(ct);
 
         return Result<PagedResult<TransactionResponse>>.Success(new PagedResult<TransactionResponse>

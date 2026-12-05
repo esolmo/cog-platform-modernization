@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Text.Json;
 
 namespace AccountsService.Services;
 
@@ -18,9 +17,12 @@ public interface IAuthProvisioningService
         CancellationToken ct = default);
 }
 
+/// <summary>
+/// Calls auth-service with this service's own short-lived service token (attached by
+/// <c>ServiceTokenHandler</c> on the "auth-service" HttpClient); no admin password is stored.
+/// </summary>
 public class AuthProvisioningService(
     IHttpClientFactory httpClientFactory,
-    IConfiguration configuration,
     ILogger<AuthProvisioningService> logger) : IAuthProvisioningService
 {
     public async Task ProvisionAgentAsync(
@@ -30,50 +32,16 @@ public class AuthProvisioningService(
         string roleName,
         CancellationToken ct = default)
     {
-        var baseUrl = configuration["Services:AuthService:BaseUrl"];
-        if (string.IsNullOrWhiteSpace(baseUrl))
-        {
-            logger.LogWarning("Services:AuthService:BaseUrl is not configured. Skipping auth provisioning for agent {LoginName}.", loginName);
-            return;
-        }
-
         try
         {
-            var client = httpClientFactory.CreateClient("auth-service");
-
-            var serviceUsername = configuration["Services:AuthService:ServiceAccount:Username"];
-            var servicePassword = configuration["Services:AuthService:ServiceAccount:Password"];
-
-            if (string.IsNullOrWhiteSpace(serviceUsername) || string.IsNullOrWhiteSpace(servicePassword))
-            {
-                logger.LogWarning("Auth service account credentials not configured. Skipping auth provisioning for agent {LoginName}.", loginName);
-                return;
-            }
-
-            var loginResp = await client.PostAsJsonAsync("/api/auth/login",
-                new { loginName = serviceUsername, password = servicePassword }, ct);
-
-            if (!loginResp.IsSuccessStatusCode)
-            {
-                logger.LogWarning("Auth-service login failed ({Status}) for service account. Skipping provisioning for agent {LoginName}.",
-                    loginResp.StatusCode, loginName);
-                return;
-            }
-
-            var loginData   = await loginResp.Content.ReadFromJsonAsync<JsonElement>(ct);
-            var accessToken = loginData.GetProperty("accessToken").GetString();
-
-            client.DefaultRequestHeaders.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
-
+            var client = httpClientFactory.CreateClient(ServiceClientNames.AuthService);
             var createResp = await client.PostAsJsonAsync("/api/users", new
             {
-                loginName      = loginName,
-                password       = password,
+                loginName,
+                password,
                 userType       = "Agent",
-                domainEntityId = domainEntityId,
-                roleNames      = new[] { roleName },
-                createdBy      = "accounts-service"
+                domainEntityId,
+                roleNames      = new[] { roleName }
             }, ct);
 
             if (createResp.IsSuccessStatusCode)
@@ -87,9 +55,9 @@ public class AuthProvisioningService(
                     createResp.StatusCode, loginName, body);
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            logger.LogWarning(ex, "Exception while provisioning auth-service login for agent {LoginName}. Agent created locally only.", loginName);
+            logger.LogWarning(ex, "Could not reach auth-service to provision agent {LoginName}. Agent created locally only.", loginName);
         }
     }
 }

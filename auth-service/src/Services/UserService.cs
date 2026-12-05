@@ -3,14 +3,43 @@ using AuthService.Entities;
 using AuthService.Models.Requests;
 using AuthService.Models.Responses;
 using Cog.Domain.Common;
+using Cog.ServiceDefaults.Http;
+using Cog.ServiceDefaults.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace AuthService.Services;
 
 public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserService
 {
-    public async Task<Result<UserInfoResponse>> CreateUserAsync(CreateUserRequest request, CancellationToken ct)
+    /// <summary>
+    /// Roles a MasterAgent may hand out. Anything else (Admin, LinesManager, MasterAgent, ...)
+    /// can only be granted by an Admin or an internal service.
+    /// </summary>
+    public static readonly IReadOnlySet<string> RolesGrantableByMasterAgent =
+        new HashSet<string>(StringComparer.Ordinal) { RoleNames.Agent, RoleNames.SubAgent, RoleNames.CustomerWeb };
+
+    public async Task<Result<UserInfoResponse>> CreateUserAsync(
+        CreateUserRequest request, CogPrincipal caller, CancellationToken ct)
     {
+        // Resolve every requested role up front; an unknown role is an error, not silently dropped.
+        var requestedRoles = await db.Roles
+            .Where(r => request.RoleIds.Contains(r.Id) || request.RoleNames.Contains(r.Name))
+            .ToListAsync(ct);
+
+        var unknownIds   = request.RoleIds.Except(requestedRoles.Select(r => r.Id)).ToList();
+        var unknownNames = request.RoleNames.Except(requestedRoles.Select(r => r.Name), StringComparer.Ordinal).ToList();
+        if (unknownIds.Count > 0 || unknownNames.Count > 0)
+            return Result<UserInfoResponse>.Failure(
+                $"Unknown role(s): {string.Join(", ", unknownIds.Select(i => i.ToString()).Concat(unknownNames))}",
+                "ROLE_NOT_FOUND");
+
+        var authorization = AuthorizeCreation(request, requestedRoles, caller);
+        if (!authorization.IsSuccess)
+        {
+            logger.LogWarning("User creation by {Caller} denied: {Reason}", caller.AuditName, authorization.Error);
+            return Result<UserInfoResponse>.Failure(authorization.Error!, authorization.ErrorCode!);
+        }
+
         var exists = await db.Users.AnyAsync(u => u.LoginName == request.LoginName, ct);
         if (exists)
             return Result<UserInfoResponse>.Failure("Login name already in use", "DUPLICATE_LOGIN");
@@ -25,39 +54,49 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
             UserType       = request.UserType,
             DomainEntityId = request.DomainEntityId,
             MaxLevel       = request.MaxLevel,
-            CreatedBy      = request.CreatedBy,
+            CreatedBy      = caller.AuditName,
             IsActive       = true
         };
+
+        foreach (var role in requestedRoles)
+            user.UserRoles.Add(new UserRole { RoleId = role.Id, AssignedBy = caller.AuditName });
 
         db.Users.Add(user);
         await db.SaveChangesAsync(ct);
 
-        // Assign initial roles by ID
-        foreach (var roleId in request.RoleIds)
-        {
-            var roleExists = await db.Roles.AnyAsync(r => r.Id == roleId, ct);
-            if (roleExists)
-                db.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = roleId, AssignedBy = request.CreatedBy });
-        }
-
-        // Assign initial roles by name (used by inter-service provisioning)
-        if (request.RoleNames.Count > 0)
-        {
-            var rolesByName = await db.Roles
-                .Where(r => request.RoleNames.Contains(r.Name))
-                .ToListAsync(ct);
-            foreach (var role in rolesByName)
-            {
-                var alreadyQueued = db.UserRoles.Local.Any(ur => ur.UserId == user.Id && ur.RoleId == role.Id);
-                if (!alreadyQueued)
-                    db.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = role.Id, AssignedBy = request.CreatedBy });
-            }
-        }
-
-        await db.SaveChangesAsync(ct);
-
-        logger.LogInformation("Created user {LoginName} (ID {UserId})", user.LoginName, user.Id);
+        logger.LogInformation("Created user {LoginName} (ID {UserId}) with roles [{Roles}] by {Caller}",
+            user.LoginName, user.Id, string.Join(", ", requestedRoles.Select(r => r.Name)), caller.AuditName);
         return await GetUserByIdAsync(user.Id, ct);
+    }
+
+    /// <summary>
+    /// Admins and internal services may create any login. A MasterAgent may only create
+    /// Agent/Customer logins with sub-roles, and may not link them to a domain entity:
+    /// <c>DomainEntityId</c> decides which agent or customer the login acts as in every
+    /// downstream service, so it is set only by accounts-service provisioning, which
+    /// validates the hierarchy.
+    /// </summary>
+    internal static Result AuthorizeCreation(CreateUserRequest request, IReadOnlyCollection<Role> roles, CogPrincipal caller)
+    {
+        if (caller.HasUnrestrictedAccess)
+            return Result.Success();
+
+        if (!caller.IsInRole(RoleNames.MasterAgent))
+            return Result.Failure("Only administrators and master agents can create users.", "FORBIDDEN");
+
+        if (request.UserType == UserType.Employee)
+            return Result.Failure("Master agents cannot create employee logins.", "FORBIDDEN");
+
+        if (request.DomainEntityId.HasValue)
+            return Result.Failure(
+                "Master agents cannot link a login to an agent or customer record; " +
+                "create the agent/customer through accounts-service instead.", "FORBIDDEN");
+
+        var forbidden = roles.Select(r => r.Name).Where(n => !RolesGrantableByMasterAgent.Contains(n)).ToList();
+        if (forbidden.Count > 0)
+            return Result.Failure($"Master agents cannot grant role(s): {string.Join(", ", forbidden)}", "FORBIDDEN");
+
+        return Result.Success();
     }
 
     public async Task<Result<UserInfoResponse>> GetUserByIdAsync(int id, CancellationToken ct)
@@ -74,12 +113,15 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
 
     public async Task<PagedResult<UserInfoResponse>> GetUsersAsync(int page, int pageSize, CancellationToken ct)
     {
+        var paging = PageRequest.Normalize(page, pageSize);
+        (page, pageSize) = (paging.Page, paging.PageSize);
+
         var query = db.Users
             .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
             .OrderBy(u => u.LoginName);
 
         var total = await query.CountAsync(ct);
-        var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        var items = await query.Skip(paging.Skip).Take(paging.PageSize).ToListAsync(ct);
 
         return new PagedResult<UserInfoResponse>
         {
@@ -150,7 +192,20 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
             return Result.Failure("Current password is incorrect", "INVALID_PASSWORD");
 
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword, workFactor: 12);
+
+        // A password change must end every other session: revoke all refresh tokens so a
+        // stolen token cannot outlive the change (access tokens expire within minutes).
+        var activeTokens = await db.RefreshTokens
+            .Where(rt => rt.UserId == userId && !rt.IsRevoked)
+            .ToListAsync(ct);
+        foreach (var token in activeTokens)
+        {
+            token.IsRevoked     = true;
+            token.RevokedReason = "Password changed";
+        }
+
         await db.SaveChangesAsync(ct);
+        logger.LogInformation("Password changed for user {UserId}; {Count} refresh token(s) revoked", userId, activeTokens.Count);
         return Result.Success();
     }
 

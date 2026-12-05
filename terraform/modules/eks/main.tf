@@ -8,11 +8,37 @@ variable "project"            { type = string }
 variable "environment"        { type = string }
 variable "vpc_id"             { type = string }
 variable "private_subnet_ids" { type = list(string) }
-variable "kubernetes_version"  { type = string, default = "1.29" }
-variable "node_instance_types" { type = list(string), default = ["t3.large"] }
-variable "node_min_size"       { type = number, default = 2 }
-variable "node_max_size"       { type = number, default = 10 }
-variable "node_desired_size"   { type = number, default = 3 }
+variable "kubernetes_version" {
+  type    = string
+  default = "1.29"
+}
+variable "node_instance_types" {
+  type    = list(string)
+  default = ["t3.large"]
+}
+variable "node_min_size" {
+  type    = number
+  default = 2
+}
+variable "node_max_size" {
+  type    = number
+  default = 10
+}
+variable "node_desired_size" {
+  type    = number
+  default = 3
+}
+
+# CIDRs allowed to reach the public Kubernetes API endpoint (review finding #19).
+# Empty = private endpoint only (reach it from inside the VPC, e.g. a VPN or bastion).
+variable "public_access_cidrs" {
+  type    = list(string)
+  default = []
+  validation {
+    condition     = !contains(var.public_access_cidrs, "0.0.0.0/0")
+    error_message = "The EKS API must not be open to the whole internet; list specific CIDRs."
+  }
+}
 
 locals {
   name = "${var.project}-${var.environment}"
@@ -21,7 +47,10 @@ locals {
 data "aws_iam_policy_document" "eks_assume_role" {
   statement {
     actions = ["sts:AssumeRole"]
-    principals { type = "Service", identifiers = ["eks.amazonaws.com"] }
+    principals {
+      type        = "Service"
+      identifiers = ["eks.amazonaws.com"]
+    }
   }
 }
 
@@ -59,7 +88,8 @@ resource "aws_eks_cluster" "main" {
     subnet_ids              = var.private_subnet_ids
     security_group_ids      = [aws_security_group.eks_cluster.id]
     endpoint_private_access = true
-    endpoint_public_access  = true
+    endpoint_public_access  = length(var.public_access_cidrs) > 0
+    public_access_cidrs     = length(var.public_access_cidrs) > 0 ? var.public_access_cidrs : null
   }
 
   depends_on = [aws_iam_role_policy_attachment.eks_cluster_policy]
@@ -69,7 +99,10 @@ resource "aws_eks_cluster" "main" {
 data "aws_iam_policy_document" "node_assume_role" {
   statement {
     actions = ["sts:AssumeRole"]
-    principals { type = "Service", identifiers = ["ec2.amazonaws.com"] }
+    principals {
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
+    }
   }
 }
 

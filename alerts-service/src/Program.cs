@@ -1,12 +1,10 @@
 using AlertsService.Data;
 using AlertsService.Hubs;
 using AlertsService.Services;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using Cog.ServiceDefaults.Security;
 using Serilog;
-using System.Text;
 using System.Text.Json.Serialization;
 
 Log.Logger = new LoggerConfiguration()
@@ -33,7 +31,7 @@ try
 
     Log.Information("[STARTUP] Registering services...");
 
-    builder.Services.AddControllers()
+    builder.Services.AddControllers(o => o.Filters.Add<Cog.ServiceDefaults.Http.AuditStampingFilter>())
         .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(c =>
@@ -61,47 +59,8 @@ try
         .ConfigureWarnings(w =>
             w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
 
-    var jwtKey = builder.Configuration["Jwt:SecretKey"]
-        ?? throw new InvalidOperationException("JWT key not configured");
-    var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
-
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-        .AddJwtBearer(options =>
-        {
-            // UseSecurityTokenValidators = true forces legacy JwtSecurityTokenHandler.
-            // Fixes IDX10517 when tokens have no 'kid' header (default from JwtSecurityToken).
-            options.UseSecurityTokenValidators = true;
-
-            options.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKey = signingKey,
-                IssuerSigningKeyResolver = (_, _, _, _) => [signingKey],
-                ValidateIssuer = true,
-                ValidIssuer = builder.Configuration["Jwt:Issuer"],
-                ValidateAudience = true,
-                ValidAudience = builder.Configuration["Jwt:Audience"],
-                ClockSkew = TimeSpan.Zero
-            };
-            // Allow JWT in query string for SignalR WebSocket connections
-            options.Events = new JwtBearerEvents
-            {
-                OnMessageReceived = ctx =>
-                {
-                    var accessToken = ctx.Request.Query["access_token"];
-                    var path = ctx.HttpContext.Request.Path;
-                    if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
-                        ctx.Token = accessToken;
-                    return Task.CompletedTask;
-                },
-                OnAuthenticationFailed = ctx =>
-                {
-                    Log.Warning("[JWT] Authentication failed: {Message}", ctx.Exception.Message);
-                    return Task.CompletedTask;
-                }
-            };
-        });
-
+    // Hub clients pass the JWT as ?access_token= (browsers cannot set headers on WebSockets).
+    builder.Services.AddCogJwtAuthentication(builder.Configuration, builder.Environment, signalRHubPathPrefix: "/hubs");
     builder.Services.AddAuthorization();
 
     // SignalR with Redis backplane
@@ -179,6 +138,7 @@ try
 catch (Exception ex) when (ex is not HostAbortedException)
 {
     Log.Fatal(ex, "Alerts service terminated unexpectedly");
+    Environment.ExitCode = 1;
 }
 finally
 {

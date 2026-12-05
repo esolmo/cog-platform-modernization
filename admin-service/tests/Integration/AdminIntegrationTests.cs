@@ -190,6 +190,8 @@ public class AdminApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        // Base appsettings.json no longer carries a signing key (review finding #1).
+        builder.UseSetting("Jwt:SecretKey", Cog.ServiceDefaults.Security.JwtSigningKeyGuard.DevelopmentSigningKey);
         builder.ConfigureServices(services =>
         {
             var desc = services.SingleOrDefault(d =>

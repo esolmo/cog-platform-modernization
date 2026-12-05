@@ -42,9 +42,9 @@ try
     Log.Information("[STARTUP] Registering application services...");
     builder.Services.AddApplicationServices();
     builder.Services.AddServiceClients(builder.Configuration);
-    builder.Services.AddJwtAuthentication(builder.Configuration);
-    builder.Services.AddAuthorization();
-    builder.Services.AddControllers()
+    builder.Services.AddJwtAuthentication(builder.Configuration, builder.Environment);
+    // Audit fields (CreatedBy, UpdatedBy, VerifiedBy, ...) always come from the token, never the client.
+    builder.Services.AddControllers(o => o.Filters.Add<Cog.ServiceDefaults.Http.AuditStampingFilter>())
         .AddJsonOptions(o =>
             o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddEndpointsApiExplorer();

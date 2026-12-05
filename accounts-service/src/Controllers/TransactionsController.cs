@@ -1,5 +1,6 @@
 using AccountsService.Models.Requests;
 using AccountsService.Services;
+using Cog.ServiceDefaults.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -8,13 +9,18 @@ namespace AccountsService.Controllers;
 [ApiController]
 [Route("api/transactions")]
 [Authorize]
-public class TransactionsController(ITransactionService transactionService) : ControllerBase
+public class TransactionsController(ITransactionService transactionService, IAccountAccessService access) : ControllerBase
 {
+    private CogPrincipal Caller => User.ToCogPrincipal();
+
     [HttpPost]
     [Authorize(Roles = "Admin,MasterAgent,Agent")]
     public async Task<IActionResult> CreateTransaction(
         [FromBody] CreateTransactionRequest request, CancellationToken ct)
     {
+        if (!await access.CanAccessCustomerAsync(Caller, request.CustomerId, ct))
+            return Forbid();
+
         var result = await transactionService.CreateTransactionAsync(request, ct);
         if (!result.IsSuccess)
         {
@@ -40,6 +46,9 @@ public class TransactionsController(ITransactionService transactionService) : Co
         if (request.Transactions.Count > 200)
             return BadRequest(new { error = "Batch cannot exceed 200 transactions." });
 
+        if (!await access.CanAccessCustomersAsync(Caller, request.Transactions.Select(t => t.CustomerId), ct))
+            return Forbid();
+
         var result = await transactionService.CreateBatchAsync(request, ct);
         return Ok(result);
     }
@@ -48,8 +57,8 @@ public class TransactionsController(ITransactionService transactionService) : Co
     public async Task<IActionResult> GetTransaction(int id, CancellationToken ct)
     {
         var result = await transactionService.GetTransactionByIdAsync(id, ct);
-        if (!result.IsSuccess)
-            return NotFound(new { result.Error, result.ErrorCode });
+        if (!result.IsSuccess || !await access.CanAccessCustomerAsync(Caller, result.Value!.CustomerId, ct))
+            return NotFound(new { Error = $"Transaction {id} not found.", ErrorCode = "NOT_FOUND" });
 
         return Ok(result.Value);
     }
@@ -61,6 +70,9 @@ public class TransactionsController(ITransactionService transactionService) : Co
         [FromQuery] int pageSize = 25,
         CancellationToken ct     = default)
     {
+        if (!await access.CanAccessCustomerAsync(Caller, customerId, ct))
+            return Forbid();
+
         var result = await transactionService.GetTransactionsAsync(customerId, page, pageSize, ct);
         return Ok(result.Value);
     }
@@ -68,9 +80,13 @@ public class TransactionsController(ITransactionService transactionService) : Co
     [HttpPost("{id:int}/verify")]
     [Authorize(Roles = "Admin,MasterAgent")]
     public async Task<IActionResult> VerifyTransaction(
-        int id, [FromQuery] string verifiedBy, CancellationToken ct)
+        int id, [FromQuery] string? verifiedBy, CancellationToken ct)
     {
-        var result = await transactionService.VerifyTransactionAsync(id, verifiedBy, ct);
+        var existing = await transactionService.GetTransactionByIdAsync(id, ct);
+        if (existing.IsSuccess && !await access.CanAccessCustomerAsync(Caller, existing.Value!.CustomerId, ct))
+            return Forbid();
+
+        var result = await transactionService.VerifyTransactionAsync(id, verifiedBy!, ct);
         if (!result.IsSuccess)
         {
             return result.ErrorCode switch

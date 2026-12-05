@@ -1,22 +1,33 @@
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
-WORKDIR /app
-EXPOSE 8080
-ENV ASPNETCORE_URLS=http://+:8080
+# syntax=docker/dockerfile:1
+# Build from the repository root so the shared libraries are in the context:
+#   docker build -f casino-service/Dockerfile -t cog/casino-service .
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
-COPY ["src/CasinoService.csproj", "casino-service/src/"]
-COPY ["../../shared/domain/Cog.Domain.csproj", "shared/domain/"]
-RUN dotnet restore "casino-service/src/CasinoService.csproj"
-COPY src/ casino-service/src/
-COPY ../../shared/domain/ shared/domain/
-WORKDIR "/src/casino-service/src"
-RUN dotnet build "CasinoService.csproj" -c Release -o /app/build
 
-FROM build AS publish
-RUN dotnet publish "CasinoService.csproj" -c Release -o /app/publish /p:UseAppHost=false
+# Restore first (project files only) so the layer is cached until a csproj changes.
+COPY shared/service-defaults/src/Cog.ServiceDefaults.csproj shared/service-defaults/src/
+COPY shared/domain/Cog.Domain.csproj shared/domain/
+COPY casino-service/src/CasinoService.csproj casino-service/src/
+RUN dotnet restore casino-service/src/CasinoService.csproj
 
-FROM base AS final
+COPY shared/service-defaults/src/ shared/service-defaults/src/
+COPY shared/domain/ shared/domain/
+COPY casino-service/src/ casino-service/src/
+RUN dotnet publish casino-service/src/CasinoService.csproj -c Release -o /app/publish --no-restore /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
-COPY --from=publish /app/publish .
+COPY --from=build /app/publish .
+
+# The file log sink writes to ./logs; everything else in /app stays read-only for the app user.
+RUN mkdir -p /app/logs && chown "$APP_UID" /app/logs
+
+ENV ASPNETCORE_HTTP_PORTS=8080     ASPNETCORE_ENVIRONMENT=Production     DOTNET_RUNNING_IN_CONTAINER=true
+
+# Non-root: the built-in "app" user of the .NET images (UID 1654).
+USER $APP_UID
+EXPOSE 8080
+
+# No HEALTHCHECK: the runtime image has no curl. Kubernetes probes /health/live and /health/ready.
 ENTRYPOINT ["dotnet", "CasinoService.dll"]

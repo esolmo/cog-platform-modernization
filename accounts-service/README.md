@@ -48,6 +48,30 @@ Customer account and financial transaction management service for the COG platfo
 
 ---
 
+### Ledger API
+
+The only way other services move customer money. Requires a **service token** (role `Service`);
+user tokens get 403. Every request carries a `reference` that makes it idempotent: repeating a
+call with the same reference returns the first result, and reusing a reference for a different
+customer, kind or amount returns 409 `REFERENCE_CONFLICT`.
+
+| Method | Route | Purpose |
+|---|---|---|
+| POST | `/api/ledger/holds` | Reserve funds (a wager's risk). Credit-checked. |
+| POST | `/api/ledger/holds/{reference}/settle` | Settle a hold with the customer's net result (`netAmount`: +win, −loss, 0 push) |
+| POST | `/api/ledger/holds/{reference}/release` | Cancel a hold and return the funds |
+| POST | `/api/ledger/debits` | Immediate, credit-checked withdrawal (lottery tickets, casino deposits) |
+| POST | `/api/ledger/credits` | Immediate deposit (casino withdrawals, refunds) |
+| GET | `/api/ledger/{reference}` | Look up an operation |
+
+Errors: 400 `INVALID_REQUEST`, 404 `NOT_FOUND`, 409 `REFERENCE_CONFLICT` / `INVALID_STATE`,
+422 `INSUFFICIENT_CREDIT` / `CUSTOMER_INACTIVE`. Customers are identified by `customerId` or
+`customerLoginName`.
+
+Balance writes (ledger and `/api/transactions`) run in a transaction with optimistic concurrency
+on `CustomerBalance.Version`, retried up to 10 times, so concurrent requests cannot overspend.
+Callers use `IAccountsLedgerClient` from `shared/service-defaults`.
+
 ## Transaction Types
 
 | Code | Types |
