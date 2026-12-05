@@ -120,12 +120,14 @@ instead of migrating data:
   `FK_LineShades_Agents_AgentId`, adds `Wagers.CustomerLoginName` and an `(AgentId, Status)`
   index. It was written by hand: `migrations add` also picked up older snapshot drift, which is
   a separate follow-up (see betting-service README, Known Issues).
-- The guard is in the migration (THROW 50020 while rows exist) and in
-  `AccountsIdsMigrationGuard` (deletes test rows on Development startup, stops elsewhere).
+- The guard is in the migration (THROW 50020 while rows exist; 50021 on rollback), which protects
+  every environment. `AccountsIdsMigrationGuard` deletes test rows on Development startup.
+- Access to a customer's wagers follows the customer's current agent (as before phase 2);
+  `Wager.AgentId` records the agent at placement and drives the agent lists.
 - Shades: `LinesController` validates the agent against the directory (unknown → 422,
   accounts-service down → 503).
 - Limits follow the directory contract: no limits row means no restriction, and 0 means no limit.
-  Parlay legs and parlay payout are now enforced too.
+  Parlay legs are now enforced, and the parlay to-win is capped at the maximum payout (legacy rule).
 - `scripts/e2e/seed.mjs` exports `E2E_CUSTOMER_ID` (the accounts id) for the betting-ui suite.
 - Not done: the canary comparison. With no real data, the old and new scope decisions could only
   be compared on seed data, which the integration tests already cover.

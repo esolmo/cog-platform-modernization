@@ -52,6 +52,13 @@ namespace BettingService.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Rows written since Up hold accounts-service ids, which the foreign keys below would
+            // reject (or, worse, accept as the wrong betting-service customer). Clear them first.
+            migrationBuilder.Sql("""
+                IF EXISTS (SELECT 1 FROM [Wagers]) OR EXISTS (SELECT 1 FROM [LineShades])
+                    THROW 50021, 'AccountsServiceIds (down): Wagers/LineShades hold accounts-service ids. Clear them before rolling back.', 1;
+                """);
+
             migrationBuilder.DropIndex(name: "IX_Wagers_AgentId_Status", table: "Wagers");
             migrationBuilder.DropColumn(name: "CustomerLoginName", table: "Wagers");
 

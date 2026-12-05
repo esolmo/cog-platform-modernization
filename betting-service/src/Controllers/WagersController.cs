@@ -92,19 +92,5 @@ public class WagersController(IWagerService wagerService) : ControllerBase
     private IActionResult ToActionResult<T>(Result<T> result) =>
         result.IsSuccess ? Ok(result.Value) : Failure(result.Error, result.ErrorCode);
 
-    private IActionResult Failure(string? error, string? errorCode)
-    {
-        var status = errorCode switch
-        {
-            "NOT_FOUND"            => StatusCodes.Status404NotFound,
-            "FORBIDDEN"            => StatusCodes.Status403Forbidden,
-            "INSUFFICIENT_CREDIT" or "CUSTOMER_INACTIVE" or "LIMIT_EXCEEDED" or "BELOW_MINIMUM"
-                or "GAME_STARTED" or "GAME_OFFLINE" or "MARKET_NOT_OFFERED" or "LEDGER_REJECTED"
-                                   => StatusCodes.Status422UnprocessableEntity,
-            "IDEMPOTENCY_KEY_REUSED" or "INVALID_STATE" => StatusCodes.Status409Conflict,
-            "ACCOUNTS_UNAVAILABLE" => StatusCodes.Status503ServiceUnavailable,
-            _                      => StatusCodes.Status400BadRequest
-        };
-        return Problem(title: error, detail: errorCode, statusCode: status);
-    }
+    private IActionResult Failure(string? error, string? errorCode) => this.ErrorResult(error, errorCode);
 }

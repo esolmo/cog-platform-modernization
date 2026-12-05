@@ -1,3 +1,4 @@
+using Cog.ServiceDefaults.Directory;
 using System.Security.Claims;
 using BettingService.Data;
 using BettingService.Models.Requests;
@@ -204,7 +205,7 @@ public class WagerServiceTests : IDisposable
         _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb, domainId: 1);
 
         (await _sut.CreateWagerAsync(Straight(customerId: 1), CancellationToken.None)).IsSuccess.Should().BeTrue();
-        (await _sut.CreateWagerAsync(Straight(customerId: 3), CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
+        (await _sut.CreateWagerAsync(Straight(customerId: 3), CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND", "out of scope looks like unknown");
     }
 
     [Fact]
@@ -213,7 +214,7 @@ public class WagerServiceTests : IDisposable
         _principal.Set("master", CogUserType.Agent, CogRoles.MasterAgent, domainId: 1);
 
         (await _sut.CreateWagerAsync(Straight(customerId: 1), CancellationToken.None)).IsSuccess.Should().BeTrue();
-        (await _sut.CreateWagerAsync(Straight(customerId: 3), CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
+        (await _sut.CreateWagerAsync(Straight(customerId: 3), CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND", "out of scope looks like unknown");
     }
 
     [Fact]
@@ -241,7 +242,7 @@ public class WagerServiceTests : IDisposable
     {
         _principal.Set("lines", CogUserType.Employee, CogRoles.LinesManager);
 
-        (await _sut.CreateWagerAsync(Straight(), CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
+        (await _sut.CreateWagerAsync(Straight(), CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
     }
 
     // ── Cancellation & grading move money ───────────────────────────────────
@@ -385,7 +386,7 @@ public class WagerServiceTests : IDisposable
     {
         _principal.Set("unlinked", CogUserType.Agent, CogRoles.Agent);   // no domain_id
 
-        (await _sut.CreateWagerAsync(Straight(), CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
+        (await _sut.CreateWagerAsync(Straight(), CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
     }
 
     [Fact]
@@ -396,6 +397,48 @@ public class WagerServiceTests : IDisposable
         _principal.Set("agent9", CogUserType.Agent, CogRoles.Agent, domainId: 9);
 
         (await _sut.GetWagersByCustomerAsync(1, 1, 25, CancellationToken.None)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CustomerMovedToAnotherAgent_NewAgentGainsAccess_OldAgentLosesIt()
+    {
+        var created = (await _sut.CreateWagerAsync(Straight(), CancellationToken.None)).Value!;   // placed under agent 2
+        _directory.MoveCustomer(1, newAgentId: 9);
+
+        _principal.Set("agent2", CogUserType.Agent, CogRoles.Agent, domainId: 2);
+        (await _sut.GetWagerByIdAsync(created.Id, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
+        (await _sut.CancelWagerAsync(created.Id, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND",
+            "an agent that lost the customer must not release its holds");
+
+        _principal.Set("agent9", CogUserType.Agent, CogRoles.Agent, domainId: 9);
+        (await _sut.GetWagerByIdAsync(created.Id, CancellationToken.None)).IsSuccess.Should().BeTrue();
+        (await _sut.CancelWagerAsync(created.Id, CancellationToken.None)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CancelWager_ByAgent_DirectoryDown_Returns503()
+    {
+        var created = (await _sut.CreateWagerAsync(Straight(), CancellationToken.None)).Value!;
+        _principal.Set("agent2", CogUserType.Agent, CogRoles.Agent, domainId: 2);
+        _directory.Available = false;
+
+        (await _sut.CancelWagerAsync(created.Id, CancellationToken.None)).ErrorCode.Should().Be("ACCOUNTS_UNAVAILABLE");
+    }
+
+    [Fact]
+    public void EverySupportedWagerType_HasAMaximum()
+    {
+        var limits = new DirectoryWagerLimits(1m, 1m, 0m, 8, 1m, 1m, 0m);
+        foreach (var type in WagerPricing.SupportedWagerTypes)
+        {
+            var request = new CreateWagerRequest
+            {
+                CustomerId = 1, WagerType = type, RiskAmount = 2m,
+                Items = [new WagerItemRequest { GamePeriodId = 1 }, new WagerItemRequest { GamePeriodId = 2 }]
+            };
+            WagerService.ValidateWagerLimits(limits, request).ErrorCode.Should().Be("LIMIT_EXCEEDED",
+                $"{type} is supported, so it needs a maximum (accounts-service has none for reverses yet)");
+        }
     }
 
     [Fact]
@@ -433,13 +476,15 @@ public class WagerServiceTests : IDisposable
     }
 
     [Fact]
-    public void Parlay_PayoutAboveLimit_IsRefused_ZeroMeansNoLimit()
+    public void Parlay_WinAboveMaxPayout_IsCapped_ZeroMeansNoCap()
     {
         var capped = FakeAccountsDirectory.DefaultLimits with { MaxParlayPayout = 1000m };
 
-        WagerService.ValidateParlayPayout(capped, WagerType.Parlay, 1000.01m).ErrorCode.Should().Be("LIMIT_EXCEEDED");
-        WagerService.ValidateParlayPayout(capped, WagerType.Straight, 5000m).IsSuccess.Should().BeTrue();
-        WagerService.ValidateParlayPayout(capped with { MaxParlayPayout = 0 }, WagerType.Parlay, 1e9m).IsSuccess.Should().BeTrue();
+        WagerService.CapParlayWin(capped, WagerType.Parlay, 1500m).Should().Be(1000m, "legacy BetMaker caps the to-win");
+        WagerService.CapParlayWin(capped, WagerType.Parlay, 900m).Should().Be(900m);
+        WagerService.CapParlayWin(capped, WagerType.Straight, 5000m).Should().Be(5000m);
+        WagerService.CapParlayWin(capped with { MaxParlayPayout = 0 }, WagerType.Parlay, 1e9m).Should().Be(1e9m);
+        WagerService.CapParlayWin(null, WagerType.Parlay, 1e9m).Should().Be(1e9m);
     }
 
     private void SeedTestData()

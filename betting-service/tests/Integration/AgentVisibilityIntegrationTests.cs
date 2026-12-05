@@ -202,6 +202,23 @@ public class AgentVisibilityIntegrationTests(BettingApiFactory factory) : IAsync
         (await db.Wagers.CountAsync()).Should().Be(0);
     }
 
+    [Fact]
+    public async Task Migration_RollbackWithNewWagers_RefusesToRun()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO [Wagers] (CustomerId, AgentId, CustomerLoginName, WagerType, Status, RiskAmount, WinAmount, CreatedAt)
+                VALUES (424242, 77, 'accounts-cust', 1, 1, 10, 9.09, SYSUTCDATETIME());
+            """);
+
+        var act = () => db.GetService<IMigrator>().MigrateAsync(InitialCreateId);
+
+        (await act.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(50021);
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AccountsServiceIds.Id);
+    }
+
     private sealed record IdResponse(int Id);
     private sealed record WagerView(int Id, int CustomerId, string CustomerLoginName);
 }

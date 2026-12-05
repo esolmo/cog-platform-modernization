@@ -59,8 +59,9 @@ public class WagerService(
             return AccountsUnavailable<WagerResponse>();
         if (!scope.CanSeeCustomer(customer.Id, customer.AgentId))
         {
+            // Same answer as an unknown customer, so callers cannot probe which customer ids exist.
             logger.LogWarning("Wager refused: {Caller} may not wager for customer {CustomerId}", Caller.AuditName, customer.Id);
-            return Fail("FORBIDDEN", "You may not place wagers for this customer.");
+            return Fail("NOT_FOUND", "Customer not found");
         }
 
         // Idempotent replay (only ever for the same customer).
@@ -107,9 +108,8 @@ public class WagerService(
             legLines.Add(line!.Value);
         }
 
-        var winAmount    = WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legLines);
-        var payoutCheck  = ValidateParlayPayout(customer.WagerLimits, request.WagerType, winAmount);
-        if (!payoutCheck.IsSuccess) return payoutCheck;
+        var winAmount    = CapParlayWin(customer.WagerLimits, request.WagerType,
+                               WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legLines));
 
         var ticketNumber = CreateTicketNumber(customer.Id, request.IdempotencyKey);
         var reference    = LedgerReference(ticketNumber);
@@ -184,9 +184,14 @@ public class WagerService(
         if (scope.IsUnavailable)
             return AccountsUnavailable<WagerResponse>();
 
-        if (wager is null || !scope.CanSeeCustomer(wager.CustomerId, wager.AgentId))
+        if (wager is null)
             return Result<WagerResponse>.Failure("Not found", "NOT_FOUND");
-        return Result<WagerResponse>.Success(mapper.Map<WagerResponse>(wager));
+        return await CheckCustomerAccessAsync(scope, wager.CustomerId, ct) switch
+        {
+            CustomerAccess.Unavailable => AccountsUnavailable<WagerResponse>(),
+            CustomerAccess.Hidden      => Result<WagerResponse>.Failure("Not found", "NOT_FOUND"),
+            _                          => Result<WagerResponse>.Success(mapper.Map<WagerResponse>(wager))
+        };
     }
 
     public async Task<Result<PagedResult<WagerResponse>>> GetWagersByCustomerAsync(
@@ -368,10 +373,17 @@ public class WagerService(
         var scope = await access.GetScopeAsync(Caller, ct);
         if (scope.IsUnavailable)
             return Result.Failure("The wager could not be cancelled right now; please retry.", "ACCOUNTS_UNAVAILABLE");
-        if (wager is null || !scope.CanSeeCustomer(wager.CustomerId, wager.AgentId))
+        if (wager is null)
             return Result.Failure("Not found", "NOT_FOUND");
-        if (!scope.IsUnrestricted && !scope.CanSeeAgent(wager.AgentId))
-            return Result.Failure("Only the customer's agent or an administrator can cancel a wager.", "FORBIDDEN");
+        switch (await CheckCustomerAccessAsync(scope, wager.CustomerId, ct))
+        {
+            case CustomerAccess.Unavailable:
+                return Result.Failure("The wager could not be cancelled right now; please retry.", "ACCOUNTS_UNAVAILABLE");
+            case CustomerAccess.Hidden:
+                return Result.Failure("Not found", "NOT_FOUND");
+            case CustomerAccess.OwnWager:
+                return Result.Failure("Only the customer's agent or an administrator can cancel a wager.", "FORBIDDEN");
+        }
         if (wager.Status != WagerStatus.Pending)
             return Result.Failure("Only pending wagers can be cancelled", "INVALID_STATE");
 
@@ -478,10 +490,37 @@ public class WagerService(
         return Result<WagerResponse>.Success(null!);
     }
 
-    internal static Result<WagerResponse> ValidateParlayPayout(DirectoryWagerLimits? limits, WagerType type, decimal winAmount) =>
+    /// <summary>
+    /// The customer's maximum parlay payout caps the to-win amount; the wager is still accepted.
+    /// This is legacy BetMaker's rule (<c>TUtilities.CalculateParlayToWin</c>). 0 means no cap.
+    /// </summary>
+    internal static decimal CapParlayWin(DirectoryWagerLimits? limits, WagerType type, decimal winAmount) =>
         type == WagerType.Parlay && limits is { MaxParlayPayout: > 0 } && winAmount > limits.MaxParlayPayout
-            ? Fail("LIMIT_EXCEEDED", $"Parlay payout exceeds limit of {limits.MaxParlayPayout}")
-            : Result<WagerResponse>.Success(null!);
+            ? limits.MaxParlayPayout
+            : winAmount;
+
+    private enum CustomerAccess { Allowed, OwnWager, Hidden, Unavailable }
+
+    /// <summary>
+    /// Whether the caller may see a customer's wagers. Agents are judged by the customer's
+    /// <b>current</b> agent in accounts-service, not by <c>Wager.AgentId</c> (the agent at placement),
+    /// so an agent that loses a customer loses access to that customer's wagers, and the new agent
+    /// gains it. <see cref="CustomerAccess.OwnWager"/>: a customer looking at its own wagers.
+    /// </summary>
+    private async Task<CustomerAccess> CheckCustomerAccessAsync(BettingScope scope, int customerId, CancellationToken ct)
+    {
+        if (scope.IsUnrestricted) return CustomerAccess.Allowed;
+        if (scope.OwnCustomerId == customerId) return CustomerAccess.OwnWager;
+        if (scope.AgentIds.Count == 0) return CustomerAccess.Hidden;
+
+        var lookup = await directory.GetCustomerAsync(customerId, ct);
+        return lookup.Outcome switch
+        {
+            DirectoryOutcome.Unavailable => CustomerAccess.Unavailable,
+            DirectoryOutcome.Found when scope.CanSeeAgent(lookup.Value!.AgentId) => CustomerAccess.Allowed,
+            _ => CustomerAccess.Hidden
+        };
+    }
 
     private static async Task<PagedResult<WagerResponse>> ToPagedResultAsync(
         IQueryable<Wager> query, int page, int pageSize, CancellationToken ct)

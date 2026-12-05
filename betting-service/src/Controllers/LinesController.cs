@@ -73,14 +73,7 @@ public class LinesController(ILineService lineService) : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await lineService.ApplyShadeAsync(gamePeriodId, request, cancellationToken);
-        if (result.IsSuccess) return NoContent();
-        return result.ErrorCode switch
-        {
-            "NOT_FOUND"            => NotFound(),
-            "AGENT_NOT_FOUND"      => Problem(title: result.Error, detail: result.ErrorCode, statusCode: StatusCodes.Status422UnprocessableEntity),
-            "ACCOUNTS_UNAVAILABLE" => Problem(title: result.Error, detail: result.ErrorCode, statusCode: StatusCodes.Status503ServiceUnavailable),
-            _                      => BadRequest(new ProblemDetails { Title = result.Error })
-        };
+        return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpDelete("{gamePeriodId:int}/shade/{agentId:int}")]

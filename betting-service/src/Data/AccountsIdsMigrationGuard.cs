@@ -9,10 +9,12 @@ namespace BettingService.Data;
 /// the same numbers are read as accounts-service ids and would point at other people.
 /// <list type="bullet">
 /// <item>Development / Testing: those rows are test data; they are deleted, with a warning.</item>
-/// <item>Anywhere else: startup stops. There is no real data today (decision 3); if there ever is,
-/// it needs mapping by login name, not deleting.</item>
+/// <item>Any other environment: it throws rather than delete. Program.cs only migrates at startup
+/// in Development, so this is a safety net for callers that pass another environment.</item>
 /// </list>
-/// The migration itself also refuses to run while such rows exist, for script-based deploys.
+/// The real protection outside Development is the migration itself: it refuses to run
+/// (SQL error 50020) while such rows exist, whatever deploys it. There is no real data today
+/// (decision 3); if there ever is, it needs mapping by login name, not deleting.
 /// </summary>
 public static class AccountsIdsMigrationGuard
 {
