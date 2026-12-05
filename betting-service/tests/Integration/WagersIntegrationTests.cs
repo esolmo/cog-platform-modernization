@@ -384,7 +384,13 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// against (see appsettings.json "Jwt" section), matching the claim shape auth-service's
     /// TokenService issues. Production auth flows are covered by auth-service integration tests.
     /// </summary>
-    public string GenerateTestJwt()
+    public string GenerateTestJwt() =>
+        GenerateJwt("baseagent", "Employee", "Admin", "LinesManager");
+
+    /// <summary>An agent token. betting-service matches agents by login name.</summary>
+    public string GenerateAgentJwt(string loginName) => GenerateJwt(loginName, "Agent", "Agent");
+
+    private static string GenerateJwt(string loginName, string userType, params string[] roles)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestSigningKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -393,12 +399,11 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             new(JwtRegisteredClaimNames.Sub, "1"),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            new("login_name", "baseagent"),
-            new("user_type", "Employee"),
+            new("login_name", loginName),
+            new("user_type", userType),
             new("domain_id", "1"),
-            new(ClaimTypes.Role, "Admin"),
-            new(ClaimTypes.Role, "LinesManager"),
         };
+        claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
 
         var token = new JwtSecurityToken(
             issuer: "cog-auth-service",

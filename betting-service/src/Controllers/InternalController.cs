@@ -12,43 +12,73 @@ namespace BettingService.Controllers;
 [Authorize(Roles = "Admin,Service")]  // accounts-service provisions with its service token
 public class InternalController(BettingDbContext db, ILogger<InternalController> logger) : ControllerBase
 {
+    /// <summary>
+    /// Creates an agent, or brings an existing one's parent in line with accounts-service
+    /// (which owns the tree). The parent is matched by <b>login name</b>: the two services
+    /// have different ids (review finding #20, phase 0).
+    /// </summary>
     [HttpPost("agents")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> ProvisionAgent(
         [FromBody] ProvisionAgentRequest request, CancellationToken ct)
     {
-        if (await db.Agents.AnyAsync(a => a.LoginName == request.LoginName, ct))
-        {
-            logger.LogInformation("Agent {LoginName} already exists in betting-service — skipping.", request.LoginName);
-            return Ok(new { message = "already exists" });
-        }
+        if (string.IsNullOrWhiteSpace(request.LoginName))
+            return BadRequest(new { error = "loginName is required." });
 
         Agent? parent = null;
-        if (request.ParentAgentId.HasValue)
+        if (!string.IsNullOrWhiteSpace(request.ParentLoginName))
         {
-            // ParentAgentId from accounts-service doesn't match betting-service IDs.
-            // The parent must already be provisioned; look it up by its accounts-service-provided login
-            // indirectly via the Agent record that was provisioned earlier.
-            // We store a no-op if the parent isn't found yet — provisioning order matters.
-            parent = await db.Agents.FindAsync([request.ParentAgentId.Value], ct);
+            parent = await db.Agents.FirstOrDefaultAsync(a => a.LoginName == request.ParentLoginName, ct);
+            if (parent is null)
+            {
+                // Creating it without a parent would hide it from its master agent; refuse so the
+                // caller reports the failure and the agent can be provisioned once the parent exists.
+                logger.LogWarning("Cannot provision agent {LoginName}: parent '{ParentLogin}' not provisioned in betting-service.",
+                    request.LoginName, request.ParentLoginName);
+                return UnprocessableEntity(new
+                {
+                    errorCode = "PARENT_NOT_PROVISIONED",
+                    error = $"Parent agent '{request.ParentLoginName}' not provisioned yet."
+                });
+            }
+        }
+
+        var existing = await db.Agents.FirstOrDefaultAsync(a => a.LoginName == request.LoginName, ct);
+        if (existing is not null)
+        {
+            if (parent?.Id == existing.Id)
+                return UnprocessableEntity(new { errorCode = "INVALID_PARENT", error = "An agent cannot be its own parent." });
+
+            if (existing.ParentAgentId != parent?.Id)
+            {
+                logger.LogWarning("Agent {LoginName} parent corrected in betting-service: {OldParentId} -> {NewParentId} ({ParentLogin}).",
+                    existing.LoginName, existing.ParentAgentId, parent?.Id, request.ParentLoginName);
+                existing.ParentAgentId = parent?.Id;
+                existing.UpdatedAt     = DateTime.UtcNow;
+                await db.SaveChangesAsync(ct);
+                return Ok(new { existing.Id, message = "parent updated" });
+            }
+
+            return Ok(new { existing.Id, message = "already exists" });
         }
 
         var agent = new Agent
         {
-            LoginName    = request.LoginName,
-            PasswordHash = "*",
-            Name         = request.Name ?? request.LoginName,
+            LoginName     = request.LoginName,
+            PasswordHash  = "*",
+            Name          = request.Name ?? request.LoginName,
             ParentAgentId = parent?.Id,
-            AgentType    = request.AgentType,
-            IsActive     = true,
-            CreatedAt    = DateTime.UtcNow,
+            AgentType     = request.AgentType,
+            IsActive      = true,
+            CreatedAt     = DateTime.UtcNow,
         };
 
         db.Agents.Add(agent);
         await db.SaveChangesAsync(ct);
 
-        logger.LogInformation("Provisioned agent {LoginName} (Id={Id}) in betting-service.", agent.LoginName, agent.Id);
+        logger.LogInformation("Provisioned agent {LoginName} (Id={Id}, parent {ParentLogin}) in betting-service.",
+            agent.LoginName, agent.Id, request.ParentLoginName);
         return Ok(new { agent.Id });
     }
 
