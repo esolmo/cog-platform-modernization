@@ -38,6 +38,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ITokenService, TokenService>();
         services.AddScoped<IAuthService,  AuthService.Services.AuthService>();
         services.AddScoped<IUserService,  UserService>();
+        services.AddScoped<IRoleService,  RoleService>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<AuthDbContext>("database")
@@ -55,6 +56,7 @@ public static class ServiceCollectionExtensions
         // committed-development signing key outside Development/Testing.
         services.AddCogJwtAuthentication(configuration, environment);
         services.AddAuthorization();
+        services.AddUserAdministrationPolicies(configuration);
         return services;
     }
 

@@ -14,6 +14,8 @@ public class ApplicationUserConfiguration : IEntityTypeConfiguration<Application
         builder.Property(u => u.LoginName).HasMaxLength(100).IsRequired();
         builder.Property(u => u.PasswordHash).HasMaxLength(256).IsRequired();
         builder.Property(u => u.Email).HasMaxLength(200);
+        builder.Property(u => u.FirstName).HasMaxLength(100);
+        builder.Property(u => u.LastName).HasMaxLength(100);
         builder.Property(u => u.MaxLevel).HasMaxLength(50);
         builder.Property(u => u.CreatedBy).HasMaxLength(100);
 
