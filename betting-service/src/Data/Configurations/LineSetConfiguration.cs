@@ -20,8 +20,9 @@ public class LineSetConfiguration : IEntityTypeConfiguration<LineSet>
         builder.Property(l => l.UnderJuice).HasColumnType("decimal(6,2)");
         builder.Property(l => l.ModifiedBy).HasMaxLength(100);
 
-        // Columns default to 1. EF 10 makes the default (true) the sentinel, so an explicit false is
-        // still sent on insert (covered by BettingMigrationsIntegrationTests).
+        // The columns default to 1, but that only applies to raw SQL inserts. In C# the flags start
+        // false on purpose: LineService sets each one when that market is priced. EF 10 makes the
+        // default (true) the sentinel, so a false is still sent on insert (BettingMigrationsIntegrationTests).
         builder.Property(l => l.OfferingSpread).HasDefaultValue(true);
         builder.Property(l => l.OfferingMoneyLine).HasDefaultValue(true);
         builder.Property(l => l.OfferingTotal).HasDefaultValue(true);

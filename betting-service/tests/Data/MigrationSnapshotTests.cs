@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Xunit;
 
 namespace BettingService.Tests.Data;
@@ -32,6 +33,22 @@ public class MigrationSnapshotTests
         var operations = db.GetService<IMigrationsModelDiffer>().GetDifferences(
             snapshotModel.GetRelationalModel(), db.GetService<IDesignTimeModel>().Model.GetRelationalModel());
 
-        operations.Select(o => o.GetType().Name).Should().BeEmpty();
+        operations.Select(Describe).Should().BeEmpty();
     }
+
+    /// <summary>"AlterColumnOperation Wagers.GradedBy": says where the drift is, not only what kind.</summary>
+    private static string Describe(MigrationOperation op) => op switch
+    {
+        ColumnOperation c         => $"{op.GetType().Name} {c.Table}.{c.Name}",
+        DropColumnOperation c     => $"{op.GetType().Name} {c.Table}.{c.Name}",
+        RenameColumnOperation c   => $"{op.GetType().Name} {c.Table}.{c.Name}",
+        CreateIndexOperation i    => $"{op.GetType().Name} {i.Table}.{i.Name}",
+        DropIndexOperation i      => $"{op.GetType().Name} {i.Table}.{i.Name}",
+        AddForeignKeyOperation f  => $"{op.GetType().Name} {f.Table}.{f.Name}",
+        DropForeignKeyOperation f => $"{op.GetType().Name} {f.Table}.{f.Name}",
+        TableOperation t          => $"{op.GetType().Name} {t.Name}",
+        DropTableOperation t      => $"{op.GetType().Name} {t.Name}",
+        ITableMigrationOperation t => $"{op.GetType().Name} {t.Table}",
+        _                         => op.GetType().Name
+    };
 }

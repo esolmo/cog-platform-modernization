@@ -19,6 +19,8 @@ public class SportTypeConfiguration : IEntityTypeConfiguration<SportType>
         builder.HasIndex(s => s.Code).IsUnique();
 
         // Created by InitialCreate; database/seed/06_betting_sport_types.sql inserts the same rows by code.
+        // Change sports through the API (GameService), not here: editing these rows makes the next
+        // migration overwrite them, including names or IsActive that admins have changed since.
         builder.HasData(
             new SportType { Id = 1,  Name = "Football (NFL)",     Code = "NFL",   IsActive = true, DisplayOrder = 1 },
             new SportType { Id = 2,  Name = "Football (NCAAF)",   Code = "NCAAF", IsActive = true, DisplayOrder = 2 },

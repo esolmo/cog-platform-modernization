@@ -113,10 +113,9 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
         tables.Should().Contain(["Wagers", "WagerItems", "LineShades", "Games"]);
     }
 
-    [Fact]
-    public async Task DropAccountsCopies_WithOldTransactions_RefusesToRun()
+    /// <summary>A database on InitialCreate holding one old money movement in <c>Transactions</c>.</summary>
+    private static async Task SeedOldTransactionAsync(BettingDbContext db)
     {
-        await using var db = NewGuardDatabase();
         await db.Database.EnsureDeletedAsync();
         await db.GetService<IMigrator>().MigrateAsync(InitialCreateId);
         await db.Database.ExecuteSqlRawAsync("""
@@ -126,6 +125,13 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
             INSERT INTO [Transactions] (CustomerId, TransactionType, Amount, BalanceBefore, BalanceAfter, CreatedBy, CreatedAt)
                 SELECT Id, 1, 50, 0, 50, 'old', SYSUTCDATETIME() FROM [Customers] WHERE LoginName = 'old-cust';
             """);
+    }
+
+    [Fact]
+    public async Task DropAccountsCopies_WithOldTransactions_RefusesToRun()
+    {
+        await using var db = NewGuardDatabase();
+        await SeedOldTransactionAsync(db);
 
         var act = () => db.Database.MigrateAsync();
 
@@ -159,11 +165,16 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
         lines.OfferingTotal.Should().BeFalse();
     }
 
+    // ── Development startup: a migration refusing to run stops it ─────────────────
+
     [Fact]
-    public async Task Migrations_LeaveNoPendingModelChanges()
+    public async Task StartupMigrator_MigrationGuardRefusal_AbortsStartup()
     {
         await using var db = NewGuardDatabase();
+        await SeedOldTransactionAsync(db);
 
-        db.Database.HasPendingModelChanges().Should().BeFalse("the model and the migrations' snapshot must agree");
+        var act = () => StartupMigrator.MigrateAsync(db, Environment("Development"), NullLogger.Instance);
+
+        (await act.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(50022);
     }
 }

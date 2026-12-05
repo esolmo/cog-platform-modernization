@@ -29,14 +29,3 @@ public class GameConfiguration : IEntityTypeConfiguration<Game>
             .OnDelete(DeleteBehavior.Cascade);
     }
 }
-
-public class GamePeriodConfiguration : IEntityTypeConfiguration<GamePeriod>
-{
-    public void Configure(EntityTypeBuilder<GamePeriod> builder)
-    {
-        builder.ToTable("GamePeriods");
-        builder.HasKey(p => p.Id);
-
-        builder.Property(p => p.PeriodDescription).HasMaxLength(100);
-    }
-}
