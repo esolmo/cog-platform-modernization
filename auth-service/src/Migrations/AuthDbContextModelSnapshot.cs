@@ -44,11 +44,19 @@ namespace AuthService.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("FirstName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
                     b.Property<DateTime?>("LastLoginAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("LastName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("LoginName")
                         .IsRequired()
@@ -316,6 +324,9 @@ namespace AuthService.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsSystemRole")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -336,6 +347,7 @@ namespace AuthService.Migrations
                             CreatedBy = "seed",
                             Description = "Top-level agent with full access",
                             IsActive = true,
+                            IsSystemRole = true,
                             Name = "MasterAgent"
                         },
                         new
@@ -345,6 +357,7 @@ namespace AuthService.Migrations
                             CreatedBy = "seed",
                             Description = "Standard agent — manages customers and wagers",
                             IsActive = true,
+                            IsSystemRole = true,
                             Name = "Agent"
                         },
                         new
@@ -354,6 +367,7 @@ namespace AuthService.Migrations
                             CreatedBy = "seed",
                             Description = "Sub-agent under a parent agent",
                             IsActive = true,
+                            IsSystemRole = true,
                             Name = "SubAgent"
                         },
                         new
@@ -363,6 +377,7 @@ namespace AuthService.Migrations
                             CreatedBy = "seed",
                             Description = "Can read and modify betting lines and shades",
                             IsActive = true,
+                            IsSystemRole = true,
                             Name = "LinesManager"
                         },
                         new
@@ -372,6 +387,7 @@ namespace AuthService.Migrations
                             CreatedBy = "seed",
                             Description = "System administrator — full access to all functions",
                             IsActive = true,
+                            IsSystemRole = true,
                             Name = "Admin"
                         },
                         new
@@ -381,6 +397,7 @@ namespace AuthService.Migrations
                             CreatedBy = "seed",
                             Description = "Customer accessing the web betting frontend",
                             IsActive = true,
+                            IsSystemRole = true,
                             Name = "CustomerWeb"
                         },
                         new
@@ -390,6 +407,7 @@ namespace AuthService.Migrations
                             CreatedBy = "seed",
                             Description = "Read-only access to reports",
                             IsActive = true,
+                            IsSystemRole = true,
                             Name = "ReportsViewer"
                         },
                         new
@@ -399,6 +417,7 @@ namespace AuthService.Migrations
                             CreatedBy = "seed",
                             Description = "Lottery game management",
                             IsActive = true,
+                            IsSystemRole = true,
                             Name = "LotteryManager"
                         });
                 });

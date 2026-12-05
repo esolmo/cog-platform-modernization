@@ -27,14 +27,14 @@ public class RoleConfiguration : IEntityTypeConfiguration<Role>
 
         // Seed roles (migrated from TbFssRoles)
         builder.HasData(
-            new Role { Id = 1, Name = RoleNames.MasterAgent,    Description = "Top-level agent with full access",                    CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
-            new Role { Id = 2, Name = RoleNames.Agent,          Description = "Standard agent — manages customers and wagers",       CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
-            new Role { Id = 3, Name = RoleNames.SubAgent,       Description = "Sub-agent under a parent agent",                      CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
-            new Role { Id = 4, Name = RoleNames.LinesManager,   Description = "Can read and modify betting lines and shades",        CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
-            new Role { Id = 5, Name = RoleNames.Admin,          Description = "System administrator — full access to all functions", CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
-            new Role { Id = 6, Name = RoleNames.CustomerWeb,    Description = "Customer accessing the web betting frontend",         CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
-            new Role { Id = 7, Name = RoleNames.ReportsViewer,  Description = "Read-only access to reports",                        CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
-            new Role { Id = 8, Name = RoleNames.LotteryManager, Description = "Lottery game management",                            CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) }
+            new Role { Id = 1, Name = RoleNames.MasterAgent,    Description = "Top-level agent with full access",                    IsSystemRole = true, CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Role { Id = 2, Name = RoleNames.Agent,          Description = "Standard agent — manages customers and wagers",       IsSystemRole = true, CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Role { Id = 3, Name = RoleNames.SubAgent,       Description = "Sub-agent under a parent agent",                      IsSystemRole = true, CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Role { Id = 4, Name = RoleNames.LinesManager,   Description = "Can read and modify betting lines and shades",        IsSystemRole = true, CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Role { Id = 5, Name = RoleNames.Admin,          Description = "System administrator — full access to all functions", IsSystemRole = true, CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Role { Id = 6, Name = RoleNames.CustomerWeb,    Description = "Customer accessing the web betting frontend",         IsSystemRole = true, CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Role { Id = 7, Name = RoleNames.ReportsViewer,  Description = "Read-only access to reports",                        IsSystemRole = true, CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Role { Id = 8, Name = RoleNames.LotteryManager, Description = "Lottery game management",                            IsSystemRole = true, CreatedBy = "seed", CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) }
         );
     }
 }

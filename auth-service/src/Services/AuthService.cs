@@ -51,12 +51,8 @@ public class AuthService(
 
         await loginAttempts.ResetAsync(request.LoginName, ct);
 
-        var roles       = user.UserRoles.Select(ur => ur.Role.Name).ToList();
-        var permissions = user.UserRoles
-            .SelectMany(ur => ur.Role.RolePermissions)
-            .Select(rp => rp.Permission.Name)
-            .Distinct()
-            .ToList();
+        var roles       = EffectiveAccess.RoleNames(user);
+        var permissions = EffectiveAccess.PermissionNames(user);
 
         var accessToken  = tokenService.GenerateAccessToken(user, roles, permissions);
         var refreshToken = tokenService.GenerateRefreshToken();
@@ -127,12 +123,8 @@ public class AuthService(
         }
 
         var user        = storedToken.User;
-        var roles       = user.UserRoles.Select(ur => ur.Role.Name).ToList();
-        var permissions = user.UserRoles
-            .SelectMany(ur => ur.Role.RolePermissions)
-            .Select(rp => rp.Permission.Name)
-            .Distinct()
-            .ToList();
+        var roles       = EffectiveAccess.RoleNames(user);
+        var permissions = EffectiveAccess.PermissionNames(user);
 
         var newAccessToken  = tokenService.GenerateAccessToken(user, roles, permissions);
         var newRefreshToken = tokenService.GenerateRefreshToken();
@@ -232,11 +224,11 @@ public class AuthService(
         DomainEntityId = user.DomainEntityId,
         IsActive       = user.IsActive,
         MaxLevel       = user.MaxLevel,
-        Roles          = user.UserRoles.Select(ur => ur.Role.Name).ToList(),
-        Permissions    = user.UserRoles
-            .SelectMany(ur => ur.Role.RolePermissions)
-            .Select(rp => rp.Permission.Name)
-            .Distinct()
-            .ToList()
+        FirstName      = user.FirstName,
+        LastName       = user.LastName,
+        CreatedAt      = user.CreatedAt,
+        LastLoginAt    = user.LastLoginAt,
+        Roles          = EffectiveAccess.RoleNames(user),
+        Permissions    = EffectiveAccess.PermissionNames(user)
     };
 }

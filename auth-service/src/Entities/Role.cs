@@ -10,6 +10,12 @@ public class Role
     public required string Name { get; set; }
     public string? Description { get; set; }
     public bool IsActive { get; set; } = true;
+
+    /// <summary>
+    /// Roles the code refers to by name (<see cref="RoleNames"/>). They cannot be deleted or
+    /// deactivated; their description and permissions can still be edited.
+    /// </summary>
+    public bool IsSystemRole { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string? CreatedBy { get; set; }
 

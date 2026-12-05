@@ -15,14 +15,15 @@ namespace AuthService.Controllers;
 public class UsersController(IUserService userService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Roles = "Admin,MasterAgent,Service")]
     [ProducesResponseType(typeof(PagedResult<UserInfoResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUsers(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25,
+        [FromQuery] string? search = null,
         CancellationToken ct = default)
     {
-        var result = await userService.GetUsersAsync(page, pageSize, ct);
+        var result = await userService.GetUsersAsync(page, pageSize, search, ct);
         return Ok(result);
     }
 
@@ -52,7 +53,7 @@ public class UsersController(IUserService userService) : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> CreateUser([FromBody] CreateUserRequest request, CancellationToken ct)
     {
-        var result = await userService.CreateUserAsync(request, User.ToCogPrincipal(), ct);
+        var result = await userService.CreateUserAsync(request, User.ToCogPrincipal(), ct, AuditName());
 
         if (!result.IsSuccess)
             return result.ErrorCode == "FORBIDDEN"
@@ -68,7 +69,7 @@ public class UsersController(IUserService userService) : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AssignRole(int id, int roleId, CancellationToken ct)
     {
-        var assignedBy = User.ToCogPrincipal().AuditName;
+        var assignedBy = AuditName();
         var result     = await userService.AssignRoleAsync(id, roleId, assignedBy, ct);
 
         if (!result.IsSuccess)
@@ -82,21 +83,46 @@ public class UsersController(IUserService userService) : ControllerBase
     [HttpDelete("{id:int}/roles/{roleId:int}")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RemoveRole(int id, int roleId, CancellationToken ct)
     {
-        await userService.RemoveRoleAsync(id, roleId, ct);
-        return NoContent();
+        var result = await userService.RemoveRoleAsync(id, roleId, ct);
+        return result.IsSuccess ? NoContent() : Failure(result.Error, result.ErrorCode);
+    }
+
+    /// <summary>Profile, active flag and (optionally) the full role list.</summary>
+    [HttpPut("{id:int}")]
+    [Authorize(Roles = "Admin,Service")]
+    [ProducesResponseType(typeof(UserInfoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateUser(int id, [FromBody] UpdateUserRequest request, CancellationToken ct)
+    {
+        var result = await userService.UpdateUserAsync(id, request, AuditName(), ct);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error, result.ErrorCode);
+    }
+
+    /// <summary>Administrator sets a new password; every session of the user ends.</summary>
+    [HttpPost("{id:int}/reset-password")]
+    [Authorize(Roles = "Admin,Service")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ResetPassword(int id, [FromBody] ResetPasswordRequest request, CancellationToken ct)
+    {
+        var result = await userService.ResetPasswordAsync(id, request, AuditName(), ct);
+        return result.IsSuccess ? NoContent() : Failure(result.Error, result.ErrorCode);
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,Service")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeactivateUser(int id, CancellationToken ct)
     {
         var result = await userService.DeactivateUserAsync(id, ct);
-        if (!result.IsSuccess) return NotFound();
-        return NoContent();
+        return result.IsSuccess ? NoContent() : Failure(result.Error, result.ErrorCode);
     }
 
     [HttpPut("{id:int}/password")]
@@ -119,4 +145,14 @@ public class UsersController(IUserService userService) : ControllerBase
 
         return NoContent();
     }
+
+    private string AuditName() =>
+        ActingUser.ResolveAuditName(User.ToCogPrincipal(), Request.Headers[ActingUser.HeaderName].FirstOrDefault());
+
+    private IActionResult Failure(string? error, string? errorCode) => errorCode switch
+    {
+        "NOT_FOUND"  => NotFound(),
+        "LAST_ADMIN" => Conflict(new ProblemDetails { Title = error, Detail = errorCode, Status = 409 }),
+        _            => BadRequest(new ProblemDetails { Title = error, Detail = errorCode })
+    };
 }
