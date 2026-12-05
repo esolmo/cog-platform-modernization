@@ -42,7 +42,6 @@ public interface IAgentService
 
 public class AgentService(
     AccountsDbContext db,
-    IBettingProvisioningService bettingProvisioning,
     IAuthProvisioningService authProvisioning,
     ILogger<AgentService> logger) : IAgentService
 {
@@ -182,26 +181,11 @@ public class AgentService(
         logger.LogInformation("Created agent {LoginName} (Id={Id}) under parent {ParentId}",
             agent.LoginName, agent.Id, agent.ParentAgentId);
 
-        // The agent record above is already committed — provisioning into the other
-        // services is best-effort from this point on. Each IXxxProvisioningService
-        // implementation is expected to swallow its own exceptions (see
-        // BettingProvisioningService/AuthProvisioningService), but callers here don't
-        // rely on that alone: an unexpected exception must not turn an already-successful
-        // agent creation into a 500 response.
-        try
-        {
-            await bettingProvisioning.ProvisionAgentAsync(
-                agent.LoginName,
-                agent.Name,
-                parent?.LoginName,
-                (int)agent.AgentType,
-                ct);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Betting-service provisioning threw for agent {LoginName}. Agent created locally only.", agent.LoginName);
-        }
-
+        // The agent record above is already committed: the auth login is best-effort from here.
+        // AuthProvisioningService swallows its own exceptions, but an unexpected one must still
+        // not turn an already-successful agent creation into a 500 response.
+        // (betting-service keeps no copy of agents since finding #20, phase 3: it reads
+        // accounts-service's directory.)
         var temporaryPassword = GenerateTemporaryPassword();
         try
         {
@@ -316,18 +300,8 @@ public class AgentService(
         agent.ParentAgentId = request.NewParentAgentId;
         await db.SaveChangesAsync(ct);
 
-        // betting-service keeps its own copy of the agent tree and uses it to decide which wagers
-        // an agent may see, so a move must reach it too (re-provisioning updates the parent).
-        try
-        {
-            await bettingProvisioning.ProvisionAgentAsync(
-                agent.LoginName, agent.Name, newParent.LoginName, (int)agent.AgentType, ct);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Betting-service provisioning threw while moving agent {LoginName}.", agent.LoginName);
-        }
-
+        // betting-service reads the tree from the directory (cached up to a minute), so the move
+        // reaches it without provisioning (finding #20, phase 3).
         logger.LogInformation("Moved agent {Id} under new parent {ParentId} by {UpdatedBy}",
             agentId, request.NewParentAgentId, request.UpdatedBy);
 

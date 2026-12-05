@@ -219,6 +219,41 @@ public class AgentVisibilityIntegrationTests(BettingApiFactory factory) : IAsync
         (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AccountsServiceIds.Id);
     }
 
+    // ── Phase 3: betting's copies of customers and agents are gone ──────────────────
+
+    [Fact]
+    public async Task Migrations_DropTheAccountsCopies()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+
+        var tables = await db.Database.SqlQueryRaw<string>(
+            "SELECT TABLE_NAME AS [Value] FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE'").ToListAsync();
+        tables.Should().NotContain(["Agents", "AgentPermissions", "Customers", "CustomerBalances", "CustomerLimits", "Transactions"]);
+        tables.Should().Contain(["Wagers", "WagerItems", "LineShades", "Games"]);
+    }
+
+    [Fact]
+    public async Task DropAccountsCopies_WithOldTransactions_RefusesToRun()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.GetService<IMigrator>().MigrateAsync(InitialCreateId);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO [Agents] (LoginName, PasswordHash, Name, AgentType, CreatedAt) VALUES ('old-agent', 'x', 'Old', 2, SYSUTCDATETIME());
+            INSERT INTO [Customers] (LoginName, PasswordHash, FirstName, LastName, AgentId, Status, IsVip, CreatedAt)
+                VALUES ('old-cust', 'x', 'Old', 'Customer', SCOPE_IDENTITY(), 1, 0, SYSUTCDATETIME());
+            INSERT INTO [Transactions] (CustomerId, TransactionType, Amount, BalanceBefore, BalanceAfter, CreatedBy, CreatedAt)
+                SELECT Id, 1, 50, 0, 50, 'old', SYSUTCDATETIME() FROM [Customers] WHERE LoginName = 'old-cust';
+            """);
+
+        var act = () => db.Database.MigrateAsync();
+
+        (await act.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(50022);
+        (await db.Database.GetAppliedMigrationsAsync()).Should().NotContain(DropAccountsCopies.Id);
+    }
+
     private sealed record IdResponse(int Id);
     private sealed record WagerView(int Id, int CustomerId, string CustomerLoginName);
 }

@@ -4,5 +4,4 @@ namespace AccountsService.Services;
 public static class ServiceClientNames
 {
     public const string AuthService    = "auth-service";
-    public const string BettingService = "betting-service";
 }

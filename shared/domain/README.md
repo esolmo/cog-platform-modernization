@@ -1,37 +1,19 @@
 # Cog.Domain
 
-Shared C# entity library for the COG platform. Contains domain entity classes and common value types shared across all .NET microservices. Published as an internal NuGet package (or referenced directly via `ProjectReference` in local development).
+Small shared library of common types for the COG .NET services: `Result` / `Result<T>`,
+`PagedResult<T>` and `ICurrentUser` (namespace `Cog.Domain.Common`). Used by auth-service,
+betting-service and casino-service.
 
----
+It used to hold entity classes too (`Customer`, `Agent`, `Wager`, ...). Those were removed in
+review finding #20, phase 3 (`docs/plans/finding-20-single-source-of-truth.md`):
 
-## Package
+- Customers and agents belong to **accounts-service**; other services read them through its
+  directory API (`shared/service-defaults/src/Directory`), never from a copy.
+- The betting entities (games, lines, wagers, audit) belong to **betting-service** alone and
+  live in `betting-service/src/Entities`.
 
-**Assembly:** `Cog.Domain`  
-**Namespace root:** `Cog.Domain.Entities`  
-**Target framework:** .NET 8
-
----
-
-## Entities
-
-| Entity | Description |
-|---|---|
-| `Agent` | Betting agent; self-referencing hierarchy via `ParentAgentId` |
-| `AgentPermission` | Per-agent feature flag overrides |
-| `Customer` | Bettor account; belongs to an `Agent` |
-| `CustomerBalance` | Current balance, credit limit, free-play balance (1-to-1 with Customer) |
-| `CustomerLimits` | Wager limits (straight, parlay, teaser, if-bet) (1-to-1 with Customer) |
-| `Wager` | A placed bet (straight, parlay, teaser, if-bet, reverse) |
-| `WagerItem` | Individual leg within a wager (game, period, line, side, odds) |
-| `Transaction` | Financial debit or credit against a customer account |
-| `Game` | A scheduled sporting event |
-| `GamePeriod` | A scoreable period within a game (full game, first half, etc.) |
-| `LineSet` | Current spread/total/moneyline values for a game period |
-| `LineShade` | Per-customer line adjustment override |
-| `SportType` | Reference data: NFL, NBA, MLB, etc. |
-| `AuditLog` | Immutable record of any entity mutation |
-| `CasinoProfile` | Casino account for a customer |
-| `CasinoTransaction` | Casino credit/debit transaction |
+Keep it that way: an entity belongs to the one service that owns its table. Put a type here only
+if it carries no data of its own (results, paging, abstractions).
 
 ---
 
@@ -57,18 +39,7 @@ All service Dockerfiles must be built from the `modernization/` root directory, 
 
 ---
 
-## Adding Entities
-
-1. Add the entity class to `Entities/`.
-2. Add a `DbSet<T>` property to every `DbContext` that needs the entity.
-3. Run `dotnet ef migrations add <Name>` from the relevant service's `src/` directory.
-4. Update seed data scripts in `database/seed/` if reference data is needed.
-
----
-
 ## Design Conventions
 
-- **No data annotations** — entity configuration uses EF Core Fluent API in each service's `DbContext.OnModelCreating`. This keeps domain entities free of infrastructure concerns.
-- **No EF Core dependency** — `Cog.Domain.csproj` does not reference `Microsoft.EntityFrameworkCore`. Entities are plain C# classes.
-- **Nullable reference types** — all entities use NRT (`<Nullable>enable</Nullable>`). Required navigation properties are non-nullable; optional ones are `?`.
-- **Value objects** — common value types (e.g., money amounts) should eventually be extracted to value objects here to enforce invariants across services.
+- **No EF Core dependency.** Plain C# types only.
+- **Nullable reference types** are enabled.

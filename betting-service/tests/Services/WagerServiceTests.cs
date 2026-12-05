@@ -3,7 +3,7 @@ using System.Security.Claims;
 using BettingService.Data;
 using BettingService.Models.Requests;
 using BettingService.Services;
-using Cog.Domain.Entities;
+using BettingService.Entities;
 using Cog.ServiceDefaults.Ledger;
 using Cog.ServiceDefaults.Security;
 using FluentAssertions;

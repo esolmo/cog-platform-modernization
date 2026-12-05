@@ -125,5 +125,4 @@ They are dry-run by default (`Apply=0`) and idempotent.
 
 | Script | Fixes |
 | --- | --- |
-| `2026-12_betting-agent-parents.sql` | betting-service agents with the wrong parent, caused by provisioning parents by accounts-service id (finding #20, phase 0). Rebuilds the tree from accounts-service by login name. |
 | `2026-12_auth-user-reconciliation.sql` | admin-service and auth-service user stores that drifted apart (finding #20, phase 4). Reports every difference; auth-service wins. `Apply=1` creates admin-only users in auth-service as **inactive with an unusable password** (an administrator activates them and resets the password) and fills empty e-mail/name fields. Run it, have the project owner review the report, then apply, before admin-service becomes a facade. |

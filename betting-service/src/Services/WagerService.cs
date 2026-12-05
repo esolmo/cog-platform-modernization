@@ -5,7 +5,7 @@ using BettingService.Data;
 using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using Cog.Domain.Common;
-using Cog.Domain.Entities;
+using BettingService.Entities;
 using Cog.ServiceDefaults.Directory;
 using Cog.ServiceDefaults.Http;
 using Cog.ServiceDefaults.Ledger;

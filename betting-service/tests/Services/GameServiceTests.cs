@@ -1,7 +1,7 @@
 using BettingService.Data;
 using BettingService.Models.Requests;
 using BettingService.Services;
-using Cog.Domain.Entities;
+using BettingService.Entities;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;

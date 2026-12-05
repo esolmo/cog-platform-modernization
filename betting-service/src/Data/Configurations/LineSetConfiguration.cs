@@ -1,4 +1,4 @@
-using Cog.Domain.Entities;
+using BettingService.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 

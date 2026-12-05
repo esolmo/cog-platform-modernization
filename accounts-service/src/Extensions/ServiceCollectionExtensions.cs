@@ -14,7 +14,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILedgerService, LedgerService>();
         services.AddScoped<IDirectoryService, DirectoryService>();
         services.AddScoped<IAccountAccessService, AccountAccessService>();
-        services.AddSingleton<IBettingProvisioningService, BettingProvisioningService>();
         services.AddSingleton<IAuthProvisioningService, AuthProvisioningService>();
         return services;
     }
@@ -26,17 +25,10 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddServiceClients(this IServiceCollection services, IConfiguration configuration)
     {
         var authBaseUrl     = configuration["Services:AuthService:BaseUrl"]    ?? "http://localhost:5010";
-        var bettingBaseUrl  = configuration["Services:BettingService:BaseUrl"] ?? "http://localhost:5050";
 
         services.AddHttpClient(ServiceClientNames.AuthService, client =>
         {
             client.BaseAddress = new Uri(authBaseUrl);
-            client.Timeout = TimeSpan.FromSeconds(15);
-        }).AddHttpMessageHandler<ServiceTokenHandler>();
-
-        services.AddHttpClient(ServiceClientNames.BettingService, client =>
-        {
-            client.BaseAddress = new Uri(bettingBaseUrl);
             client.Timeout = TimeSpan.FromSeconds(15);
         }).AddHttpMessageHandler<ServiceTokenHandler>();
 

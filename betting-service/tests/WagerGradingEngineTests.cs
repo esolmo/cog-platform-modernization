@@ -1,5 +1,5 @@
 using BettingService.Services;
-using Cog.Domain.Entities;
+using BettingService.Entities;
 using FluentAssertions;
 
 namespace BettingService.Tests;

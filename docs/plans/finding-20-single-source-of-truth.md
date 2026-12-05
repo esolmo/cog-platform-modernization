@@ -1,7 +1,7 @@
 # Plan: one source of truth for customers, agents and users (review finding #20)
 
 Status: **agreed**, December 2026 (decisions recorded below). One PR per phase: phase 0 is PR #9,
-phase 1 PR #10, phase 4a PR #11 (all merged), phase 2 PR #12. Phase 4 is split into 4a
+phase 1 PR #10, phase 4a PR #11, phase 2 PR #12 (all merged), phase 3 branch `feat/betting-drop-copies`. Phase 4 is split into 4a
 (auth-service API and reconciliation) and 4b (admin-service facade and table drop).
 
 ## Problem
@@ -147,6 +147,22 @@ instead of migrating data:
 
 **Checkpoint:** the full test run (all services plus E2E) is green, and a 1-release soak in dev
 shows no errors.
+
+**Done (phase 3):**
+
+- Removed betting's `InternalController` and provisioning requests, accounts-service's
+  `BettingProvisioningService`, its calls on agent create/move and customer create, its HttpClient
+  and the `Services:BettingService` setting (appsettings, k8s). The E2E seed no longer calls
+  `/api/internal/*`. Deleted `database/repair/2026-12_betting-agent-parents.sql` (its tables are gone).
+- Migration `20261205150000_DropAccountsCopies` (hand-written, for the same snapshot-drift reason
+  as phase 2) drops `Agents`, `AgentPermissions`, `Customers`, `CustomerBalances`,
+  `CustomerLimits` and the old betting `Transactions` table. `AgentPermissions` and
+  `Transactions` only hung off the copies. The migration refuses (THROW 50022) if `Transactions`
+  has rows, since those were money movements; `Down` recreates the tables empty.
+- The betting entities moved to `betting-service/src/Entities` (`BettingService.Entities`); the
+  copies and the unused `CasinoProfile` / `CasinoTransaction` were deleted from `shared/domain`,
+  which now holds only `Cog.Domain.Common` and no longer references EF Core.
+- Open: the 1-release dev soak.
 
 ## Phase 4: auth-service is the only user store
 
