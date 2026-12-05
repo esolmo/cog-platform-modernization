@@ -72,6 +72,26 @@ Balance writes (ledger and `/api/transactions`) run in a transaction with optimi
 on `CustomerBalance.Version`, retried up to 10 times, so concurrent requests cannot overspend.
 Callers use `IAccountsLedgerClient` from `shared/service-defaults`.
 
+### Directory API
+
+Read-only lookups for other services, so they don't keep their own copies of customers and
+agents (finding #20). Service tokens only; user tokens get 403.
+
+| Method | Route | Returns |
+|---|---|---|
+| GET | `/api/directory/customers/{id}` | `DirectoryCustomer`: id, loginName, agentId, status, `canWager`, wager limits |
+| GET | `/api/directory/customers/by-login/{loginName}` | same |
+| GET | `/api/directory/agents/{id}/subtree` | `DirectoryAgentSubtree`: the agent and every agent below it |
+
+404 when the customer or agent doesn't exist. `canWager` is true only when the customer is
+active and its status is `Active`.
+
+Callers use `IAccountsDirectoryClient` from `shared/service-defaults`
+(`services.AddAccountsDirectoryClient(configuration)`). It caches successful lookups
+(customers 30 s, subtrees 60 s; configurable under `Services:AccountsService:Directory`), never
+caches "not found" or failures, and reports an outage as `Unavailable` rather than guessing.
+Callers should answer 503 in that case.
+
 ## Transaction Types
 
 | Code | Types |
