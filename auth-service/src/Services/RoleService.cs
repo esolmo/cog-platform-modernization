@@ -3,6 +3,7 @@ using AuthService.Entities;
 using AuthService.Models.Requests;
 using AuthService.Models.Responses;
 using Cog.Domain.Common;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace AuthService.Services;
@@ -60,7 +61,15 @@ public class RoleService(AuthDbContext db, ILogger<RoleService> logger) : IRoleS
             role.RolePermissions.Add(new RolePermission { PermissionId = permission.Id });
 
         db.Roles.Add(role);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            // Lost a race with a concurrent create of the same name: the unique index decided.
+            return Result<RoleResponse>.Failure($"Role '{request.Name}' already exists", "DUPLICATE_ROLE");
+        }
 
         logger.LogInformation("Role {RoleName} (ID {RoleId}) created by {CreatedBy} with permissions [{Permissions}]",
             role.Name, role.Id, createdBy, string.Join(", ", permissions.Value!.Select(p => p.Name)));
@@ -73,10 +82,14 @@ public class RoleService(AuthDbContext db, ILogger<RoleService> logger) : IRoleS
         var role = await db.Roles.Include(r => r.RolePermissions).FirstOrDefaultAsync(r => r.Id == roleId, ct);
         if (role is null) return Result<RoleResponse>.Failure("Role not found", "NOT_FOUND");
 
-        if (role.IsSystemRole && !request.IsActive)
+        // The validator requires both; called directly, a missing value keeps the current one.
+        var isActive = request.IsActive ?? role.IsActive;
+        var permissionIds = request.PermissionIds ?? role.RolePermissions.Select(rp => rp.PermissionId).ToList();
+
+        if (role.IsSystemRole && !isActive)
             return Result<RoleResponse>.Failure("System roles cannot be deactivated", "SYSTEM_ROLE");
 
-        var permissions = await ResolvePermissionsAsync(request.PermissionIds, ct);
+        var permissions = await ResolvePermissionsAsync(permissionIds, ct);
         if (!permissions.IsSuccess)
             return Result<RoleResponse>.Failure(permissions.Error!, permissions.ErrorCode!);
 
@@ -88,7 +101,7 @@ public class RoleService(AuthDbContext db, ILogger<RoleService> logger) : IRoleS
             role.RolePermissions.Add(new RolePermission { RoleId = roleId, PermissionId = addedId });
 
         role.Description = request.Description;
-        role.IsActive    = request.IsActive;
+        role.IsActive    = isActive;
         await db.SaveChangesAsync(ct);
 
         logger.LogInformation("Role {RoleName} (ID {RoleId}) updated by {UpdatedBy}: active={IsActive}, permissions [{Permissions}]",
@@ -124,7 +137,10 @@ public class RoleService(AuthDbContext db, ILogger<RoleService> logger) : IRoleS
             .Select(p => new PermissionResponse(p.Id, p.Name, p.Category, p.Description))
             .ToListAsync(ct);
 
-    private IQueryable<Role> RolesWithPermissions() =>
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex) =>
+        ex.InnerException is SqlException { Number: 2601 or 2627 };
+
+        private IQueryable<Role> RolesWithPermissions() =>
         db.Roles.AsNoTracking().Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission);
 
     private async Task<Dictionary<int, int>> UserCountsAsync(CancellationToken ct) =>

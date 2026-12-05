@@ -26,24 +26,37 @@ are built from it. admin-service will front these endpoints for admin-ui.
 
 | Method | Route | Roles | Description |
 |---|---|---|---|
-| `GET` | `/api/users?page=&pageSize=&search=` | Admin, MasterAgent, Service | List users; `search` matches login, e-mail and names |
-| `GET` | `/api/users/{id}` | self, Admin, MasterAgent, Service | Get one user |
-| `POST` | `/api/users` | Admin, MasterAgent, Service | Create a user (master agents: limited roles, no domain link) |
-| `PUT` | `/api/users/{id}` | Admin, Service | Replace profile, active flag and, when `roleIds` is given, the roles |
-| `POST` | `/api/users/{id}/reset-password` | Admin, Service | Set a new password without the current one; ends all sessions |
+| `GET` | `/api/users?page=&pageSize=&search=` | Admin, MasterAgent¹, trusted service | List users; `search` matches login, e-mail and names |
+| `GET` | `/api/users/{id}` | self, Admin, MasterAgent¹, trusted service | Get one user |
+| `POST` | `/api/users` | Admin, MasterAgent¹, trusted service | Create a user (master agents: limited roles, no domain link) |
+| `PUT` | `/api/users/{id}` | Admin, trusted service | Replace profile, active flag and, when `roleIds` is given, the roles |
+| `POST` | `/api/users/{id}/reset-password` | Admin, trusted service | Set a new password without the current one; ends all sessions |
 | `PUT` | `/api/users/{id}/password` | self, Admin | Change own password (needs the current one) |
 | `POST` / `DELETE` | `/api/users/{id}/roles/{roleId}` | Admin | Add or remove one role |
-| `DELETE` | `/api/users/{id}` | Admin, Service | Deactivate (soft delete) and revoke refresh tokens |
-| `GET` | `/api/roles`, `/api/roles/{id}` | Admin, Service | Roles with permissions and user counts |
-| `POST` | `/api/roles` | Admin, Service | Create a role with permissions |
-| `PUT` | `/api/roles/{id}` | Admin, Service | Replace description, active flag and permissions |
-| `DELETE` | `/api/roles/{id}` | Admin, Service | Delete an unused, non-system role |
-| `GET` | `/api/permissions` | Admin, Service | All permissions, by category |
+| `DELETE` | `/api/users/{id}` | Admin, trusted service | Deactivate (soft delete) and revoke refresh tokens |
+| `GET` | `/api/roles`, `/api/roles/{id}` | Admin, trusted service | Roles with permissions and user counts |
+| `POST` | `/api/roles` | Admin, trusted service | Create a role with permissions |
+| `PUT` | `/api/roles/{id}` | Admin, trusted service | Replace description, active flag and permissions |
+| `DELETE` | `/api/roles/{id}` | Admin, trusted service | Delete an unused, non-system role |
+| `GET` | `/api/permissions` | Admin, trusted service | All permissions, by category |
+
+¹ A master agent sees and reads only the logins it created, and may create only Agent,
+SubAgent and CustomerWeb logins without a domain link.
+
+**Trusted services.** Every service can mint a service token (they share the signing key), so a
+service token is accepted here only from the services listed in
+`Security:UserAdministration:TrustedServices` (default `AdminService`, `AccountsService`: the
+application names that service tokens carry). Any other service gets 403.
 
 Rules:
 
 - **Last administrator.** Removing the Admin role from, or deactivating, the last active
-  administrator is refused with `409 LAST_ADMIN`.
+  administrator is refused with `409 LAST_ADMIN`. Those changes run under one SQL Server
+  application lock (`auth:admin-membership`), so two administrators demoting each other at the
+  same time cannot both succeed.
+- **Full replacement.** `PUT` bodies are complete: `isActive` is required on users and roles, and
+  `permissionIds` on roles (send `[]` to remove all). A missing field is a 400, never "inactive"
+  or "no permissions".
 - **System roles** (the seeded roles that code refers to by name) cannot be deleted or
   deactivated (`409 SYSTEM_ROLE`). Their description and permissions can change.
 - **Roles in use** cannot be deleted (`409 ROLE_IN_USE`); deactivate them instead.

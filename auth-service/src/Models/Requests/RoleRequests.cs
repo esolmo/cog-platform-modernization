@@ -23,12 +23,16 @@ public class CreateRoleRequestValidator : AbstractValidator<CreateRoleRequest>
     }
 }
 
-/// <summary>The name cannot change: tokens and policies refer to roles by name.</summary>
+/// <summary>
+/// Replaces a role. The name cannot change: tokens and policies refer to roles by name.
+/// <see cref="IsActive"/> and <see cref="PermissionIds"/> are required: a missing permission list
+/// must not be read as "no permissions" and strip the role (an empty list does that on purpose).
+/// </summary>
 public class UpdateRoleRequest
 {
-    public string?   Description   { get; set; }
-    public bool      IsActive      { get; set; } = true;
-    public List<int> PermissionIds { get; set; } = [];
+    public string?    Description   { get; set; }
+    public bool?      IsActive      { get; set; }
+    public List<int>? PermissionIds { get; set; }
 }
 
 public class UpdateRoleRequestValidator : AbstractValidator<UpdateRoleRequest>
@@ -36,6 +40,8 @@ public class UpdateRoleRequestValidator : AbstractValidator<UpdateRoleRequest>
     public UpdateRoleRequestValidator()
     {
         RuleFor(x => x.Description).MaximumLength(500);
+        RuleFor(x => x.IsActive).NotNull().WithMessage("isActive is required.");
+        RuleFor(x => x.PermissionIds).NotNull().WithMessage("permissionIds is required (send [] to remove all).");
         RuleForEach(x => x.PermissionIds).GreaterThan(0);
     }
 }

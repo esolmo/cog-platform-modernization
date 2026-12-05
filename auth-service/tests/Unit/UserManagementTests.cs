@@ -206,7 +206,7 @@ public class UserManagementTests : IDisposable
         await _db.SaveChangesAsync();
 
         // The in-memory provider compares case-sensitively; SQL Server (integration test) does not.
-        var result = await _sut.GetUsersAsync(1, 25, "earchab", CancellationToken.None);
+        var result = await _sut.GetUsersAsync(1, 25, "earchab", createdBy: null, CancellationToken.None);
 
         result.Items.Select(u => u.LoginName).Should().Equal("bob");
     }
@@ -220,5 +220,54 @@ public class UserManagementTests : IDisposable
 
         result.Value!.Roles.Should().Equal(RoleNames.ReportsViewer);
         result.Value.Permissions.Should().NotContain(PermissionNames.LinesWrite);
+    }
+
+    // ── Review fixes: required fields, master-agent scope, list permissions ───
+
+    [Fact]
+    public void Update_user_request_without_IsActive_is_invalid() =>
+        new UpdateUserRequestValidator().Validate(new UpdateUserRequest { FirstName = "Bob" })
+            .IsValid.Should().BeFalse("a forgotten isActive must not re-activate a deactivated account");
+
+    [Fact]
+    public void Update_role_request_without_permission_ids_is_invalid_but_empty_list_is_allowed()
+    {
+        var validator = new UpdateRoleRequestValidator();
+        validator.Validate(new UpdateRoleRequest { IsActive = true }).IsValid.Should().BeFalse();
+        validator.Validate(new UpdateRoleRequest { IsActive = true, PermissionIds = [] }).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Update_called_without_IsActive_keeps_the_current_state()
+    {
+        var user = SeedUser("bob", isActive: false, AgentRoleId);
+
+        var result = await _sut.UpdateUserAsync(user.Id, new UpdateUserRequest { FirstName = "Bob" }, "alice", CancellationToken.None);
+
+        result.Value!.IsActive.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task List_filtered_by_creator_shows_only_that_creators_users()
+    {
+        var mine = SeedUser("mine");
+        mine.CreatedBy = "master1";
+        SeedUser("theirs").CreatedBy = "master2";
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetUsersAsync(1, 25, search: null, createdBy: "master1", CancellationToken.None);
+
+        result.Items.Select(u => u.LoginName).Should().Equal("mine");
+        (await _sut.WasCreatedByAsync(mine.Id, "master2", CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task List_includes_each_users_permissions()
+    {
+        SeedUser("reporter", true, ReportsRoleId);
+
+        var result = await _sut.GetUsersAsync(1, 25, "reporter", createdBy: null, CancellationToken.None);
+
+        result.Items.Single().Permissions.Should().Equal(PermissionNames.ReportsView);
     }
 }

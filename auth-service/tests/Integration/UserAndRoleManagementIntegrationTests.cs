@@ -123,21 +123,21 @@ public class UserAndRoleManagementIntegrationTests(AuthApiFactory factory) : IAs
     [Fact]
     public async Task Service_token_with_acting_user_is_audited_as_that_person()
     {
-        var service = ClientWithToken(ServiceToken("admin-service"));
+        var service = ClientWithToken(ServiceToken("AdminService"));
         service.DefaultRequestHeaders.Add(ActingUser.HeaderName, "alice");
 
         var response = await service.PostAsJsonAsync("/api/roles", new { name = "Exporter", permissionIds = new[] { 14, 15 } });
 
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         (await InDbAsync(db => db.Roles.Where(r => r.Name == "Exporter").Select(r => r.CreatedBy).SingleAsync()))
-            .Should().Be("alice via admin-service");
+            .Should().Be("alice via AdminService");
     }
 
     [Fact]
     public async Task Search_and_permissions_list_work_for_service_callers()
     {
         await factory.SeedUserAsync("searchable-user", Password, UserType.Employee);
-        var service = ClientWithToken(ServiceToken("admin-service"));
+        var service = ClientWithToken(ServiceToken("AdminService"));
 
         var users = await service.GetFromJsonAsync<Page>("/api/users?search=searchable");
         var permissions = await service.GetFromJsonAsync<List<PermissionDto>>("/api/permissions");
@@ -162,6 +162,71 @@ public class UserAndRoleManagementIntegrationTests(AuthApiFactory factory) : IAs
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Untrusted_service_cannot_manage_users_or_roles()
+    {
+        // Every service can mint a service token; only AdminService/AccountsService may administer.
+        var casino = ClientWithToken(ServiceToken("CasinoService"));
+
+        (await casino.PutAsJsonAsync("/api/users/1", new { isActive = true, roleIds = new[] { 5 } }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await casino.GetAsync("/api/roles")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await casino.PostAsJsonAsync("/api/users", new { loginName = "x123", password = "P@ssw0rd1", roleNames = new[] { "Admin" } }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Role_update_without_permission_list_is_rejected_and_keeps_permissions()
+    {
+        var admin = await AdminClientAsync();
+        var linesManagerId = await InDbAsync(db => db.Roles.Where(r => r.Name == RoleNames.LinesManager).Select(r => r.Id).SingleAsync());
+        var before = await InDbAsync(db => db.RolePermissions.CountAsync(rp => rp.RoleId == linesManagerId));
+
+        var response = await admin.PutAsJsonAsync($"/api/roles/{linesManagerId}", new { description = "only the text", isActive = true });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await InDbAsync(db => db.RolePermissions.CountAsync(rp => rp.RoleId == linesManagerId))).Should().Be(before).And.BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task Master_agent_sees_only_logins_it_created()
+    {
+        await factory.SeedUserAsync("master1", Password, UserType.Agent, roleName: RoleNames.MasterAgent);
+        await factory.SeedUserAsync("stranger", Password, UserType.Agent);
+        var master = ClientWithToken(await LoginAsync("master1"));
+        var created = await master.PostAsJsonAsync("/api/users",
+            new { loginName = "own-agent", password = Password, userType = "Agent", roleNames = new[] { RoleNames.Agent } });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var strangerId = await InDbAsync(db => db.Users.Where(u => u.LoginName == "stranger").Select(u => u.Id).SingleAsync());
+
+        var list = await master.GetFromJsonAsync<Page>("/api/users");
+
+        list!.Items.Select(u => u.LoginName).Should().Equal("own-agent");
+        (await master.GetAsync($"/api/users/{strangerId}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Two_admins_demoting_each_other_at_once_leave_one_admin()
+    {
+        await factory.SeedUserAsync("root", Password, UserType.Employee, roleName: RoleNames.Admin);
+        await factory.SeedUserAsync("root2", Password, UserType.Employee, roleName: RoleNames.Admin);
+        // Only these two count: deactivate the seeded "admin".
+        await InDbAsync(db => db.Users.Where(u => u.LoginName != "root" && u.LoginName != "root2")
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false)));
+        var ids = await InDbAsync(db => db.Users.Where(u => u.LoginName == "root" || u.LoginName == "root2")
+            .ToDictionaryAsync(u => u.LoginName, u => u.Id));
+        var root = ClientWithToken(await LoginAsync("root"));
+        var root2 = ClientWithToken(await LoginAsync("root2"));
+
+        var responses = await Task.WhenAll(
+            root.PutAsJsonAsync($"/api/users/{ids["root2"]}", new { isActive = true, roleIds = Array.Empty<int>() }),
+            root2.PutAsJsonAsync($"/api/users/{ids["root"]}", new { isActive = true, roleIds = Array.Empty<int>() }));
+
+        responses.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        (await InDbAsync(db => db.UserRoles.CountAsync(ur => ur.Role.Name == RoleNames.Admin && ur.User.IsActive)))
+            .Should().Be(1);
     }
 
     private sealed record Tokens(string AccessToken, string RefreshToken);

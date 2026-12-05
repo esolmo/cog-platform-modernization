@@ -116,13 +116,16 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
         return Result<UserInfoResponse>.Success(MapToResponse(user));
     }
 
+    /// <param name="createdBy">When set, only users created by this login (a master agent's view).</param>
     public async Task<PagedResult<UserInfoResponse>> GetUsersAsync(
-        int page, int pageSize, string? search, CancellationToken ct)
+        int page, int pageSize, string? search, string? createdBy, CancellationToken ct)
     {
         var paging = PageRequest.Normalize(page, pageSize);
         (page, pageSize) = (paging.Page, paging.PageSize);
 
         IQueryable<ApplicationUser> users = db.Users;
+        if (createdBy is not null)
+            users = users.Where(u => u.CreatedBy == createdBy);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
@@ -135,6 +138,8 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
 
         var query = users
             .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
+                .ThenInclude(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+            .AsSplitQuery()
             .OrderBy(u => u.LoginName);
 
         var total = await query.CountAsync(ct);
@@ -148,6 +153,9 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
             PageSize   = pageSize
         };
     }
+
+    public Task<bool> WasCreatedByAsync(int userId, string createdBy, CancellationToken ct) =>
+        db.Users.AnyAsync(u => u.Id == userId && u.CreatedBy == createdBy, ct);
 
     public async Task<Result> AssignRoleAsync(int userId, int roleId, string assignedBy, CancellationToken ct)
     {
@@ -167,7 +175,17 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
         return Result.Success();
     }
 
-    public async Task<Result> RemoveRoleAsync(int userId, int roleId, CancellationToken ct)
+    public Task<Result> RemoveRoleAsync(int userId, int roleId, CancellationToken ct) =>
+        WithAdminMembershipLockAsync(() => RemoveRoleCoreAsync(userId, roleId, ct), ct);
+
+    public Task<Result> DeactivateUserAsync(int userId, CancellationToken ct) =>
+        WithAdminMembershipLockAsync(() => DeactivateUserCoreAsync(userId, ct), ct);
+
+    public Task<Result<UserInfoResponse>> UpdateUserAsync(
+        int userId, UpdateUserRequest request, string updatedBy, CancellationToken ct) =>
+        WithAdminMembershipLockAsync(() => UpdateUserCoreAsync(userId, request, updatedBy, ct), ct);
+
+    private async Task<Result> RemoveRoleCoreAsync(int userId, int roleId, CancellationToken ct)
     {
         var userRole = await db.UserRoles
             .Include(ur => ur.Role)
@@ -183,7 +201,7 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
         return Result.Success();
     }
 
-    public async Task<Result> DeactivateUserAsync(int userId, CancellationToken ct)
+    private async Task<Result> DeactivateUserCoreAsync(int userId, CancellationToken ct)
     {
         var user = await db.Users.FindAsync([userId], ct);
         if (user is null) return Result.Failure("User not found", "NOT_FOUND");
@@ -217,7 +235,7 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
         return Result.Success();
     }
 
-    public async Task<Result<UserInfoResponse>> UpdateUserAsync(
+    private async Task<Result<UserInfoResponse>> UpdateUserCoreAsync(
         int userId, UpdateUserRequest request, string updatedBy, CancellationToken ct)
     {
         var user = await db.Users
@@ -237,7 +255,9 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
         }
 
         var rolesAfter = newRoles ?? user.UserRoles.Select(ur => ur.Role).ToList();
-        var staysAdmin = request.IsActive && rolesAfter.Any(r => r.Name == RoleNames.Admin && r.IsActive);
+        // The validator requires IsActive; called directly, a missing value keeps the current one.
+        var isActive = request.IsActive ?? user.IsActive;
+        var staysAdmin = isActive && rolesAfter.Any(r => r.Name == RoleNames.Admin && r.IsActive);
         if (!staysAdmin && await IsLastActiveAdminAsync(userId, ct))
             return Result<UserInfoResponse>.Failure(LastAdminFailure().Error!, "LAST_ADMIN");
 
@@ -257,8 +277,8 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
                 user.UserRoles.Add(new UserRole { UserId = userId, RoleId = added.Id, AssignedBy = updatedBy });
         }
 
-        var deactivating = user.IsActive && !request.IsActive;
-        user.IsActive = request.IsActive;
+        var deactivating = user.IsActive && !isActive;
+        user.IsActive = isActive;
         if (deactivating)
             await RevokeRefreshTokensAsync(userId, "Account deactivated", ct);
 
@@ -300,6 +320,39 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
         return await activeAdmins.AnyAsync(ur => ur.UserId == userId, ct)
             && !await activeAdmins.AnyAsync(ur => ur.UserId != userId, ct);
     }
+
+    /// <summary>
+    /// Runs a change that could remove an administrator under one exclusive application lock,
+    /// inside a transaction. Without it, two administrators demoting each other at the same time
+    /// would both pass the last-admin check and leave no active administrator. The lock is
+    /// released when the transaction ends. (The in-memory test provider has no transactions or
+    /// locks; there the action runs as is.)
+    /// </summary>
+    private async Task<T> WithAdminMembershipLockAsync<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        if (!db.Database.IsRelational())
+            return await action();
+
+        // Retry-on-failure is enabled, so a user transaction must run inside the execution strategy.
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();   // a retry starts from fresh data
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlRawAsync(AcquireAdminMembershipLockSql, ct);
+            var result = await action();
+            await transaction.CommitAsync(ct);
+            return result;
+        });
+    }
+
+    internal const string AdminMembershipLockResource = "auth:admin-membership";
+
+    private const string AcquireAdminMembershipLockSql = $"""
+        DECLARE @status int;
+        EXEC @status = sp_getapplock @Resource = N'{AdminMembershipLockResource}', @LockMode = 'Exclusive',
+                                     @LockOwner = 'Transaction', @LockTimeout = 10000;
+        IF @status < 0 THROW 50001, 'Timed out waiting for the admin-membership lock.', 1;
+        """;
 
     private static Result LastAdminFailure() =>
         Result.Failure("This is the last active administrator; add another administrator first.", "LAST_ADMIN");

@@ -1,3 +1,4 @@
+using AuthService.Configuration;
 using AuthService.Models.Requests;
 using AuthService.Models.Responses;
 using AuthService.Services;
@@ -13,7 +14,7 @@ namespace AuthService.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/roles")]
-[Authorize(Roles = "Admin,Service")]
+[Authorize(Policy = UserAdministrationPolicies.Administer)]
 public class RolesController(IRoleService roleService) : ControllerBase
 {
     [HttpGet]
@@ -77,7 +78,7 @@ public class RolesController(IRoleService roleService) : ControllerBase
 
 [ApiController]
 [Route("api/permissions")]
-[Authorize(Roles = "Admin,Service")]
+[Authorize(Policy = UserAdministrationPolicies.Administer)]
 public class PermissionsController(IRoleService roleService) : ControllerBase
 {
     [HttpGet]

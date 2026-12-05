@@ -73,7 +73,8 @@ WHERE u.LoginName COLLATE DATABASE_DEFAULT IN (SELECT LoginName FROM #AdminUsers
 DECLARE @Mode nvarchar(40) = CASE WHEN @Apply = 1 THEN N'APPLYING' ELSE N'DRY RUN, nothing changed' END;
 
 PRINT '== 1. Users only in admin-service: created in auth-service, inactive, password must be reset (' + @Mode + ')';
-SELECT LoginName, Email, FirstName, LastName, IsActive AS ActiveInAdmin, MaxAccessLevel
+SELECT LoginName, Email, FirstName, LastName, IsActive AS ActiveInAdmin,
+       MaxAccessLevel AS AdminAccessLevelNotCopied
 FROM #AdminUsers WHERE AuthUserId IS NULL ORDER BY LoginName;
 
 PRINT '== 2. Roles of those users with no auth-service role of the same name: NOT assigned, decide by hand';
@@ -95,8 +96,9 @@ FROM (
         ('Email',     a.Email,                                     u.Email COLLATE DATABASE_DEFAULT),
         ('FirstName', a.FirstName,                                 u.FirstName COLLATE DATABASE_DEFAULT),
         ('LastName',  a.LastName,                                  u.LastName COLLATE DATABASE_DEFAULT),
-        ('IsActive',  CAST(a.IsActive AS nvarchar(5)),             CAST(u.IsActive AS nvarchar(5))),
-        ('MaxLevel',  a.MaxAccessLevel,                            u.MaxLevel COLLATE DATABASE_DEFAULT)
+        ('IsActive',  CAST(a.IsActive AS nvarchar(5)),             CAST(u.IsActive AS nvarchar(5)))
+        -- MaxAccessLevel is not compared: admin's "Standard/Full" and auth's MaxLevel (an agent
+        -- hierarchy cap) are different things. Section 1 shows the admin value for reference.
     ) v(Field, AdminValue, AuthValue)
     WHERE ISNULL(v.AdminValue, N'') <> ISNULL(v.AuthValue, N'')
       AND v.AdminValue IS NOT NULL AND v.AdminValue <> N''   -- nothing to report when admin has no value
@@ -135,7 +137,8 @@ BEGIN
     INSERT INTO [$(AuthDb)].dbo.Users
         (LoginName, PasswordHash, UserType, IsActive, Email, FirstName, LastName, MaxLevel, CreatedAt, CreatedBy)
     SELECT a.LoginName, @LockedPasswordHash, @EmployeeUserType, 0, a.Email, a.FirstName, a.LastName,
-           a.MaxAccessLevel, SYSUTCDATETIME(), @Actor
+           NULL,   -- MaxLevel is an agent hierarchy cap; admin's MaxAccessLevel means something else
+           SYSUTCDATETIME(), @Actor
     FROM #AdminUsers a
     WHERE a.AuthUserId IS NULL;
     DECLARE @Created int = @@ROWCOUNT;

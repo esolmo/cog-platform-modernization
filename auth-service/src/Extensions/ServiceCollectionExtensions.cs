@@ -56,6 +56,7 @@ public static class ServiceCollectionExtensions
         // committed-development signing key outside Development/Testing.
         services.AddCogJwtAuthentication(configuration, environment);
         services.AddAuthorization();
+        services.AddUserAdministrationPolicies(configuration);
         return services;
     }
 
