@@ -12,6 +12,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAgentService, AgentService>();
         services.AddScoped<ITransactionService, TransactionService>();
         services.AddScoped<ILedgerService, LedgerService>();
+        services.AddScoped<IDirectoryService, DirectoryService>();
         services.AddScoped<IAccountAccessService, AccountAccessService>();
         services.AddSingleton<IBettingProvisioningService, BettingProvisioningService>();
         services.AddSingleton<IAuthProvisioningService, AuthProvisioningService>();

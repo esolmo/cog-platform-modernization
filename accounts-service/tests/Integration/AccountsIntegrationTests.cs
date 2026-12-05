@@ -178,6 +178,57 @@ public class AccountsIntegrationTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    // ── Directory (review finding #20, phase 1) ──────────────────────────────────
+
+    [Fact]
+    public async Task Directory_RequiresServiceToken()
+    {
+        var customerId = await _factory.SeedCustomerAsync();
+
+        (await _client.GetAsync($"/api/directory/customers/{customerId}"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden, "an Admin user token is not a service token");
+    }
+
+    [Fact]
+    public async Task Directory_ReturnsCustomerByIdAndLogin_404ForUnknown()
+    {
+        var customerId = await _factory.SeedCustomerAsync(loginName: "dircust");
+        using var service = ClientWith(_factory.GenerateServiceJwt());
+
+        var byId = await service.GetFromJsonAsync<Cog.ServiceDefaults.Directory.DirectoryCustomer>(
+            $"/api/directory/customers/{customerId}");
+        byId!.LoginName.Should().Be("dircust");
+        byId.CanWager.Should().BeTrue();
+        byId.WagerLimits!.MaxStraight.Should().Be(500m);
+
+        var byLogin = await service.GetFromJsonAsync<Cog.ServiceDefaults.Directory.DirectoryCustomer>(
+            "/api/directory/customers/by-login/dircust");
+        byLogin!.Id.Should().Be(customerId);
+
+        var missing = await service.GetAsync("/api/directory/customers/987654");
+        missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // The client tells the directory's 404 from a stray one by this marker.
+        (await missing.Content.ReadAsStringAsync()).Should().Contain(Cog.ServiceDefaults.Directory.DirectoryProblemTypes.NotFound);
+        (await service.GetAsync("/api/directory/customers/by-login/nobody")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Directory_AgentSubtree_ReturnsDescendants()
+    {
+        var master = await _factory.SeedAgentAsync();
+        var child = await _factory.SeedAgentAsync(parentAgentId: master);
+        var grandchild = await _factory.SeedAgentAsync(parentAgentId: child);
+        var unrelated = await _factory.SeedAgentAsync();
+        using var service = ClientWith(_factory.GenerateServiceJwt());
+
+        var subtree = await service.GetFromJsonAsync<Cog.ServiceDefaults.Directory.DirectoryAgentSubtree>(
+            $"/api/directory/agents/{master}/subtree");
+
+        subtree!.AgentIds.Should().BeEquivalentTo([master, child, grandchild]);
+        subtree.AgentIds.Should().NotContain(unrelated);
+        (await service.GetAsync("/api/directory/agents/987654/subtree")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
     // ── Ledger (review finding #4) ───────────────────────────────────────────────
 
     [Fact]
@@ -360,7 +411,7 @@ public class AccountsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await db.Database.MigrateAsync();
     }
 
-    public async Task<int> SeedAgentAsync()
+    public async Task<int> SeedAgentAsync(int? parentAgentId = null)
     {
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AccountsDbContext>();
@@ -370,6 +421,7 @@ public class AccountsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             AgentType = AgentType.Agent,
             CreditLimitMax = 100000m,
             WagerLimitMax = 10000m,
+            ParentAgentId = parentAgentId,
             CreatedBy = "seed"
         };
         db.Agents.Add(agent);
