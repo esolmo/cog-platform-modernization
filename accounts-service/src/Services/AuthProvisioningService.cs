@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using Cog.ServiceDefaults.Diagnostics;
 
 namespace AccountsService.Services;
 
@@ -51,13 +52,13 @@ public class AuthProvisioningService(
             else
             {
                 var body = await createResp.Content.ReadAsStringAsync(ct);
-                logger.LogWarning("Auth-service login creation failed ({Status}) for agent {LoginName}: {Body}",
-                    createResp.StatusCode, loginName, body);
+                ProvisioningTelemetry.ReportFailure(logger, "auth-service", "agent", loginName,
+                    ((int)createResp.StatusCode).ToString(), body);
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException && !ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "Could not reach auth-service to provision agent {LoginName}. Agent created locally only.", loginName);
+            ProvisioningTelemetry.ReportFailure(logger, "auth-service", "agent", loginName, "unreachable", exception: ex);
         }
     }
 }

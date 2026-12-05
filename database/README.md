@@ -117,3 +117,12 @@ Dev/CI-only data. **Never run against a shared or production database.**
 - `seed/e2e/01_reports_legacy_compat.sql` creates a minimal stand-in for the legacy `COGDB` that reports-service queries (same procedure/table names and result columns), plus the rows `reports-ui/e2e` asserts on. It refuses to run if `dbo.Agent` exists, which means a real legacy COGDB.
 
 Cross-service fixtures (agent1, seedcust1, the NFL game/line) are created through the service APIs by `scripts/e2e/seed.mjs`. That script also applies `04_lottery_games.sql`, `06_betting_sport_types.sql` and the file above. See the root README, "Seed development / E2E data".
+
+## Repair scripts (`database/repair/`)
+
+One-off data fixes. Each script starts with a comment that says what it fixes and how to run it.
+They are dry-run by default (`Apply=0`) and idempotent.
+
+| Script | Fixes |
+| --- | --- |
+| `2026-12_betting-agent-parents.sql` | betting-service agents with the wrong parent, caused by provisioning parents by accounts-service id (finding #20, phase 0). Rebuilds the tree from accounts-service by login name. |

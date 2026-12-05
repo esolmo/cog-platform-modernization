@@ -148,9 +148,10 @@ public class AgentService(
             return Result<AgentResponse>.Failure($"Login name '{request.LoginName}' is already taken.", "DUPLICATE_LOGIN");
 
         // Validate parent and enforce credit limit hierarchy
+        Agent? parent = null;
         if (request.ParentAgentId.HasValue)
         {
-            var parent = await db.Agents.FindAsync([request.ParentAgentId.Value], ct);
+            parent = await db.Agents.FindAsync([request.ParentAgentId.Value], ct);
             if (parent is null)
                 return Result<AgentResponse>.Failure($"Parent agent {request.ParentAgentId} not found.", "PARENT_NOT_FOUND");
 
@@ -192,7 +193,7 @@ public class AgentService(
             await bettingProvisioning.ProvisionAgentAsync(
                 agent.LoginName,
                 agent.Name,
-                agent.ParentAgentId,
+                parent?.LoginName,
                 (int)agent.AgentType,
                 ct);
         }
@@ -314,6 +315,18 @@ public class AgentService(
 
         agent.ParentAgentId = request.NewParentAgentId;
         await db.SaveChangesAsync(ct);
+
+        // betting-service keeps its own copy of the agent tree and uses it to decide which wagers
+        // an agent may see, so a move must reach it too (re-provisioning updates the parent).
+        try
+        {
+            await bettingProvisioning.ProvisionAgentAsync(
+                agent.LoginName, agent.Name, newParent.LoginName, (int)agent.AgentType, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Betting-service provisioning threw while moving agent {LoginName}.", agent.LoginName);
+        }
 
         logger.LogInformation("Moved agent {Id} under new parent {ParentId} by {UpdatedBy}",
             agentId, request.NewParentAgentId, request.UpdatedBy);
