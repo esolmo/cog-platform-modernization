@@ -1,6 +1,6 @@
 # Plan: one source of truth for customers, agents and users (review finding #20)
 
-Status: **draft**, December 2026. Branch for the work: one PR per phase, below.
+Status: **agreed**, December 2026 (decisions recorded below). Phase 0 is PR #9. Branch for the work: one PR per phase, below.
 
 ## Problem
 
@@ -90,12 +90,15 @@ Tests:
 
 ## Phase 2: betting-service uses accounts ids
 
-1. **Schema (additive):** add `AccountsCustomerId` and `AccountsAgentId` to `Wager`; nullable at
-   first.
-2. **Backfill:** a one-off console command (`BettingService --backfill-accounts-ids`). It maps
-   every betting customer and agent to its accounts id by login name, then fills the new
-   columns. It is idempotent and prints unmatched logins. **Stop and reconcile by hand if any
-   login is unmatched** before going on.
+There is no real betting data yet (decision 3), so this phase changes the schema in place
+instead of migrating data:
+
+1. **Schema:** `Wager.CustomerId` / `AgentId` now hold accounts-service ids. A new EF
+   migration drops the foreign keys to betting's `Customers` / `Agents` tables. Dev and E2E
+   databases are dropped and reseeded (`scripts/e2e/seed.mjs`); no backfill.
+2. **Guard:** before the migration runs, it checks that `Wagers` is empty or the environment is
+   Development/Testing, and stops otherwise. If real data appears before this phase ships, the
+   backfill step (map ids by login name) comes back.
 3. **Switch reads:**
    - `BettingAccessService` uses `CogPrincipal.CustomerId` / `AgentId` (the token's `domain_id`)
      and the directory subtree, instead of matching login names and walking betting's tree.
@@ -104,7 +107,6 @@ Tests:
      hold).
    - The `customerId` query parameter and the `WagerResponse` ids are accounts ids. betting-ui
      already gets `domain_id` at login, so it needs no change. Confirm this with the E2E suite.
-4. **Make the columns required.** Then stop writing the old `CustomerId` / `AgentId` columns.
 
 **Checkpoint:**
 
@@ -115,9 +117,9 @@ Tests:
 ## Phase 3: remove betting's copies
 
 1. Remove `InternalController`, `BettingProvisioningService` and its accounts-side callers.
-2. Migration: drop `Wager.CustomerId` / `AgentId` and the `Customer`, `Agent`,
-   `CustomerLimits` and `CustomerBalance` tables from the betting DB. Before dropping, keep a
-   backup table (`*_retired_YYYYMMDD`) for one release.
+2. Migration: drop the `Customers`, `Agents`, `CustomerLimits` and `CustomerBalances` tables
+   from the betting DB (`Wager.CustomerId` / `AgentId` stay; they hold accounts ids since
+   phase 2). No backup tables are needed while there is no real data (decision 3).
 3. Remove those entities from betting's `DbContext` and from `shared/domain`. Only
    betting-service uses `Cog.Domain.Entities`; auth and casino use only `Cog.Domain.Common`.
    The remaining entities (`Game`, `Wager`, ...) belong to betting alone, so consider moving them
@@ -164,20 +166,20 @@ shows no errors.
 | --- | --- | --- | --- |
 | 0: fix parent provisioning, repair, alerting | S (1–2 days) | Low | none |
 | 1: directory API and client | M (2–3 days) | Low | none |
-| 2: betting on accounts ids | L (4–6 days incl. backfill) | **Medium**: data migration and wager placement | 1 |
+| 2: betting on accounts ids | M (3–4 days, no backfill) | Medium: wager placement path | 1 |
 | 3: remove betting copies | S (1–2 days) | Low after phase 2 soak | 2 |
 | 4: auth-service as user store | L (4–6 days) | **Medium**: user/role reconciliation | none (can run in parallel with 1–3) |
 
 Phase 0 should ship on its own and soon, because it fixes an authorization bug.
 
-## Decisions needed
+## Decisions (agreed 2026-12-05)
 
-1. **Placement when accounts-service is down.** Recommended: fail with 503. Placement already
-   needs accounts-service for the ledger hold, so a cached directory read adds no new failure mode.
-2. **Users that differ between admin and auth.** Who reviews the reconciliation report in
-   phase 4, and is "auth-service wins by default" acceptable?
-3. **Old betting data.** Are there betting environments with real wagers? If not (only dev and
-   E2E data so far), phases 2 and 3 can skip the backfill: drop and reseed.
+1. **Placement when accounts-service is down: fail with 503.** Placement already needs
+   accounts-service for the ledger hold, so a cached directory read adds no new failure mode.
+2. **Users that differ between admin and auth: auth-service wins by default.** The phase 4
+   reconciliation report is reviewed by the project owner before `Apply`.
+3. **No real betting data yet.** Phases 2 and 3 drop and reseed instead of migrating; the
+   migration refuses to run against a non-empty `Wagers` table outside Development/Testing.
 
 ## Also related, not in scope
 
