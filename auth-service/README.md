@@ -19,16 +19,52 @@ JWT authentication and user management service for the COG platform. Issues shor
 | `POST` | `/api/auth/logout` | None | Revoke refresh token |
 | `GET` | `/api/auth/me` | Bearer | Get current user info from token |
 
-### User Management
+### Users, roles and permissions
 
-| Method | Route | Auth | Description |
+auth-service is the only store of users, roles and permissions (finding #20, phase 4): tokens
+are built from it. admin-service will front these endpoints for admin-ui.
+
+| Method | Route | Roles | Description |
 |---|---|---|---|
-| `GET` | `/api/users` | Bearer | List all users (paginated) |
-| `POST` | `/api/users` | Bearer | Create a new user |
-| `GET` | `/api/users/{id}` | Bearer | Get user by ID |
-| `PATCH` | `/api/users/{id}` | Bearer | Update user (partial) |
-| `DELETE` | `/api/users/{id}` | Bearer | Deactivate user (soft delete) |
-| `POST` | `/api/users/{id}/roles` | Bearer | Assign roles to user |
+| `GET` | `/api/users?page=&pageSize=&search=` | Admin, MasterAgent¹, trusted service | List users; `search` matches login, e-mail and names |
+| `GET` | `/api/users/{id}` | self, Admin, MasterAgent¹, trusted service | Get one user |
+| `POST` | `/api/users` | Admin, MasterAgent¹, trusted service | Create a user (master agents: limited roles, no domain link) |
+| `PUT` | `/api/users/{id}` | Admin, trusted service | Replace profile, active flag and, when `roleIds` is given, the roles |
+| `POST` | `/api/users/{id}/reset-password` | Admin, trusted service | Set a new password without the current one; ends all sessions |
+| `PUT` | `/api/users/{id}/password` | self, Admin | Change own password (needs the current one) |
+| `POST` / `DELETE` | `/api/users/{id}/roles/{roleId}` | Admin | Add or remove one role |
+| `DELETE` | `/api/users/{id}` | Admin, trusted service | Deactivate (soft delete) and revoke refresh tokens |
+| `GET` | `/api/roles`, `/api/roles/{id}` | Admin, trusted service | Roles with permissions and user counts |
+| `POST` | `/api/roles` | Admin, trusted service | Create a role with permissions |
+| `PUT` | `/api/roles/{id}` | Admin, trusted service | Replace description, active flag and permissions |
+| `DELETE` | `/api/roles/{id}` | Admin, trusted service | Delete an unused, non-system role |
+| `GET` | `/api/permissions` | Admin, trusted service | All permissions, by category |
+
+¹ A master agent sees and reads only the logins it created, and may create only Agent,
+SubAgent and CustomerWeb logins without a domain link.
+
+**Trusted services.** Every service can mint a service token (they share the signing key), so a
+service token is accepted here only from the services listed in
+`Security:UserAdministration:TrustedServices` (default `AdminService`, `AccountsService`: the
+application names that service tokens carry). Any other service gets 403.
+
+Rules:
+
+- **Last administrator.** Removing the Admin role from, or deactivating, the last active
+  administrator is refused with `409 LAST_ADMIN`. Those changes run under one SQL Server
+  application lock (`auth:admin-membership`), so two administrators demoting each other at the
+  same time cannot both succeed.
+- **Full replacement.** `PUT` bodies are complete: `isActive` is required on users and roles, and
+  `permissionIds` on roles (send `[]` to remove all). A missing field is a 400, never "inactive"
+  or "no permissions".
+- **System roles** (the seeded roles that code refers to by name) cannot be deleted or
+  deactivated (`409 SYSTEM_ROLE`). Their description and permissions can change.
+- **Roles in use** cannot be deleted (`409 ROLE_IN_USE`); deactivate them instead.
+- **Inactive roles** grant nothing: they are left out of tokens and of `roles`/`permissions` in
+  responses. Role and permission changes reach a user at the next login or token refresh.
+- **Acting user.** A service calling on behalf of a person sends the person's login in
+  `X-Cog-Acting-User`; audit columns then read `alice via admin-service`. The header is
+  honoured only with a service token.
 
 ### Health
 

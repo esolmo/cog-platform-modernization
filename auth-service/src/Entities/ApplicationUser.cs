@@ -13,6 +13,8 @@ public class ApplicationUser
     public UserType UserType { get; set; }
     public bool IsActive { get; set; } = true;
     public string? Email { get; set; }
+    public string? FirstName { get; set; }
+    public string? LastName { get; set; }
 
     /// <summary>
     /// For agents: the hierarchy level cap (migrated from TbFssLogins.MaxLevel).

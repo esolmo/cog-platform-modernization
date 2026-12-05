@@ -1,6 +1,8 @@
 # Plan: one source of truth for customers, agents and users (review finding #20)
 
-Status: **agreed**, December 2026 (decisions recorded below). Phase 0 is PR #9, phase 1 PR #10, phase 4a PR #11, phase 2 branch `feat/betting-accounts-ids` (based on #10). Branch for the work: one PR per phase, below.
+Status: **agreed**, December 2026 (decisions recorded below). One PR per phase: phase 0 is PR #9,
+phase 1 PR #10, phase 4a PR #11 (all merged), phase 2 PR #12. Phase 4 is split into 4a
+(auth-service API and reconciliation) and 4b (admin-service facade and table drop).
 
 ## Problem
 
@@ -148,28 +150,49 @@ shows no errors.
 
 ## Phase 4: auth-service is the only user store
 
-1. **Fill the gaps in auth-service's API.** It has create, delete, password, and role
-   assign/remove. It needs:
-   - `PUT /api/users/{id}` (email, max access level, active flag)
-   - `GET/POST/PUT/DELETE /api/roles`
-   - `GET /api/permissions`
-   - `PUT /api/roles/{id}/permissions`
+What the code showed when phase 4 started:
 
-   All require Admin (or `Service` for the facade), with tests.
-2. **Reconcile the stores first** (script, dry-run by default):
-   - Users only in admin-service: provisioning failed. Create them in auth-service with a forced
-     password reset. Hashes are not copied: auth-service has no import endpoint, and adding one
-     is not worth the risk.
+- admin-service's policies already check auth-service's permission names (`Users.Manage`,
+  `Roles.Manage`, `System.Config`). admin-service's own `Permissions` table uses another
+  vocabulary (`users.view`, ...) and never reaches a token: it is display data only.
+- admin-service has roles auth-service lacks (`SuperAdmin`, `TicketWriter`, `AgentManager`,
+  `Cashier`, `LinesMaker`, `ReadOnly`, `Supervisor`). Once admin-ui shows auth-service's roles,
+  these disappear from it. Before 4b, the owner decides per role: create it in auth-service
+  (with auth permissions), map it to an existing role, or drop it. The reconciliation report
+  (sections 2, 4 and 6) lists who holds them.
+
+1. **Fill the gaps in auth-service's API** (4a, done):
+   - `PUT /api/users/{id}`: e-mail, first/last name, max level, active flag, and the full role
+     list when `roleIds` is given.
+   - `POST /api/users/{id}/reset-password` (admin reset, ends all sessions), `?search=` on the list.
+   - `GET/POST/PUT/DELETE /api/roles`. `PUT` carries the permission list, so no separate
+     `/permissions` sub-resource is needed. `GET /api/permissions`.
+   - Users gain `FirstName`/`LastName`; roles gain `IsSystemRole` (the seeded roles).
+   - Safety rules: the last active administrator cannot be demoted or deactivated; system
+     roles cannot be deleted or deactivated; roles still held by users cannot be deleted;
+     inactive roles grant nothing in tokens.
+   - `X-Cog-Acting-User` (shared `ActingUser` helper): with a service token, audit columns
+     record "alice via admin-service".
+
+   All require Admin (or `Service` for the facade), with unit and integration tests.
+2. **Reconcile the stores first** (4a, done: `database/repair/2026-12_auth-user-reconciliation.sql`,
+   dry-run by default, tested on SQL Server 2022):
+   - Users only in admin-service: provisioning failed. Create them in auth-service **inactive,
+     with an unusable password**; an administrator activates them and resets the password.
+     Hashes are not copied.
+   - Users in both: auth-service's values win; only empty auth e-mail/name fields are filled.
    - Users only in auth-service: list them for review. They may be agents or customers, which
      are expected to be there.
    - Role and permission differences: produce a report. A person decides; auth-service is the
      default winner, because it is what tokens are built from today.
-3. **admin-service becomes a facade.**
+3. **admin-service becomes a facade** (4b).
    - `UserService` and `RoleService` call auth-service with the service token and pass the acting
      admin's login for auditing.
    - admin-service keeps writing its own `AuditLog`.
    - Drop `AuthProvisioningService`.
-4. **Drop admin-service's tables:** `Users`, `Roles`, `Permissions`, `UserRoles`,
+   - admin-ui role ids become auth-service role ids; the facade maps `username` ↔ `loginName`
+     and `maxAccessLevel` ↔ `maxLevel`.
+4. **Drop admin-service's tables** (4b): `Users`, `Roles`, `Permissions`, `UserRoles`,
    `RolePermissions`, with backup tables for one release.
 
 **Checkpoint:**
