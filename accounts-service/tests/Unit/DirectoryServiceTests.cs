@@ -59,11 +59,11 @@ public class DirectoryServiceTests
     }
 
     [Fact]
-    public async Task GetCustomer_WithoutLimits_ReturnsZeroLimits()
+    public async Task GetCustomer_WithoutLimits_ReturnsNullLimits_MeaningNoRestriction()
     {
         var customer = await _sut.GetCustomerAsync(11, default);
 
-        customer!.WagerLimits.MaxStraight.Should().Be(0m);
+        customer!.WagerLimits.Should().BeNull("a customer without a limits row is unrestricted, not blocked");
     }
 
     [Fact]
@@ -98,5 +98,35 @@ public class DirectoryServiceTests
     public async Task GetAgentSubtree_Unknown_ReturnsNull()
     {
         (await _sut.GetAgentSubtreeAsync(999, default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetAgentSubtree_CycleInBadData_Terminates()
+    {
+        // 20 → 21 → 22 → 20: corrupt data must not loop forever or repeat ids.
+        _db.Agents.AddRange(
+            new Agent { Id = 20, LoginName = "c20", AgentType = AgentType.Agent, CreatedBy = "seed", ParentAgentId = 22 },
+            new Agent { Id = 21, LoginName = "c21", AgentType = AgentType.Agent, CreatedBy = "seed", ParentAgentId = 20 },
+            new Agent { Id = 22, LoginName = "c22", AgentType = AgentType.Agent, CreatedBy = "seed", ParentAgentId = 21 });
+        await _db.SaveChangesAsync();
+
+        (await _sut.GetAgentSubtreeAsync(20, default))!.AgentIds.Should().Equal(20, 21, 22);
+    }
+
+    [Fact]
+    public async Task GetAgentSubtree_ChainDeeperThanCap_StopsAtCap()
+    {
+        const int firstId = 100;
+        for (var i = 0; i <= DirectoryService.MaxDepth + 5; i++)
+            _db.Agents.Add(new Agent
+            {
+                Id = firstId + i, LoginName = $"deep{i}", AgentType = AgentType.SubAgent, CreatedBy = "seed",
+                ParentAgentId = i == 0 ? null : firstId + i - 1
+            });
+        await _db.SaveChangesAsync();
+
+        var subtree = await _sut.GetAgentSubtreeAsync(firstId, default);
+
+        subtree!.AgentIds.Should().HaveCount(DirectoryService.MaxDepth + 1);
     }
 }

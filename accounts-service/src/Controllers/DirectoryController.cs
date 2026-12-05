@@ -20,17 +20,25 @@ public class DirectoryController(IDirectoryService directory) : ControllerBase
     [ProducesResponseType<DirectoryCustomer>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetCustomer(int customerId, CancellationToken ct) =>
-        await directory.GetCustomerAsync(customerId, ct) is { } customer ? Ok(customer) : NotFound();
+        await directory.GetCustomerAsync(customerId, ct) is { } customer ? Ok(customer) : DirectoryNotFound();
 
     [HttpGet("customers/by-login/{loginName}")]
     [ProducesResponseType<DirectoryCustomer>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetCustomerByLogin(string loginName, CancellationToken ct) =>
-        await directory.GetCustomerByLoginAsync(loginName, ct) is { } customer ? Ok(customer) : NotFound();
+        await directory.GetCustomerByLoginAsync(loginName, ct) is { } customer ? Ok(customer) : DirectoryNotFound();
 
     [HttpGet("agents/{agentId:int}/subtree")]
     [ProducesResponseType<DirectoryAgentSubtree>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetAgentSubtree(int agentId, CancellationToken ct) =>
-        await directory.GetAgentSubtreeAsync(agentId, ct) is { } subtree ? Ok(subtree) : NotFound();
+        await directory.GetAgentSubtreeAsync(agentId, ct) is { } subtree ? Ok(subtree) : DirectoryNotFound();
+
+    /// <summary>A 404 the client can tell apart from a routing or proxy 404.</summary>
+    private NotFoundObjectResult DirectoryNotFound() => NotFound(new ProblemDetails
+    {
+        Type   = DirectoryProblemTypes.NotFound,
+        Title  = "Not found in the accounts directory",
+        Status = StatusCodes.Status404NotFound
+    });
 }

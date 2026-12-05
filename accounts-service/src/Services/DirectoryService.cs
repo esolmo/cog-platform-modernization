@@ -26,24 +26,35 @@ public sealed class DirectoryService(AccountsDbContext db) : IDirectoryService
     public Task<DirectoryCustomer?> GetCustomerByLoginAsync(string loginName, CancellationToken ct) =>
         Project(db.Customers.Where(c => c.LoginName == loginName)).FirstOrDefaultAsync(ct);
 
+    /// <summary>
+    /// Deepest hierarchy walked. Real trees are a handful of levels (master, agent, sub-agents);
+    /// the cap only bounds the work if bad data ever forms a very long chain.
+    /// </summary>
+    internal const int MaxDepth = 64;
+
+    /// <summary>
+    /// Walks the tree one level per query, so it reads only the subtree's rows (not the whole
+    /// Agents table) and runs at most <see cref="MaxDepth"/> queries.
+    /// </summary>
     public async Task<DirectoryAgentSubtree?> GetAgentSubtreeAsync(int agentId, CancellationToken ct)
     {
-        var edges = await db.Agents.AsNoTracking()
-            .Select(a => new { a.Id, a.ParentAgentId })
-            .ToListAsync(ct);
-        if (!edges.Any(e => e.Id == agentId))
+        if (!await db.Agents.AsNoTracking().AnyAsync(a => a.Id == agentId, ct))
             return null;
 
-        var children = edges.Where(e => e.ParentAgentId.HasValue).ToLookup(e => e.ParentAgentId!.Value, e => e.Id);
-        var subtree = new List<int>();
-        var seen = new HashSet<int>();
-        var queue = new Queue<int>([agentId]);
-        while (queue.Count > 0)
+        var subtree = new List<int> { agentId };
+        var seen = new HashSet<int> { agentId };
+        var frontier = new List<int> { agentId };
+
+        for (var depth = 0; frontier.Count > 0 && depth < MaxDepth; depth++)
         {
-            var id = queue.Dequeue();
-            if (!seen.Add(id)) continue;   // guards against a cycle in bad data
-            subtree.Add(id);
-            foreach (var child in children[id]) queue.Enqueue(child);
+            var parents = frontier;
+            var children = await db.Agents.AsNoTracking()
+                .Where(a => a.ParentAgentId.HasValue && parents.Contains(a.ParentAgentId.Value))
+                .Select(a => a.Id)
+                .ToListAsync(ct);
+
+            frontier = children.Where(seen.Add).ToList();   // seen guards against a cycle in bad data
+            subtree.AddRange(frontier);
         }
         return new DirectoryAgentSubtree(agentId, subtree);
     }
@@ -56,7 +67,7 @@ public sealed class DirectoryService(AccountsDbContext db) : IDirectoryService
             c.Status.ToString(),
             c.IsActive && c.Status == CustomerStatus.Active,
             c.Limits == null
-                ? new DirectoryWagerLimits(0, 0, 0, 0, 0, 0, 0)
+                ? null   // no limits configured: no restriction
                 : new DirectoryWagerLimits(
                     c.Limits.MaxStraightWager,
                     c.Limits.MaxParlayWager,

@@ -199,13 +199,16 @@ public class AccountsIntegrationTests : IAsyncLifetime
             $"/api/directory/customers/{customerId}");
         byId!.LoginName.Should().Be("dircust");
         byId.CanWager.Should().BeTrue();
-        byId.WagerLimits.MaxStraight.Should().Be(500m);
+        byId.WagerLimits!.MaxStraight.Should().Be(500m);
 
         var byLogin = await service.GetFromJsonAsync<Cog.ServiceDefaults.Directory.DirectoryCustomer>(
             "/api/directory/customers/by-login/dircust");
         byLogin!.Id.Should().Be(customerId);
 
-        (await service.GetAsync("/api/directory/customers/987654")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var missing = await service.GetAsync("/api/directory/customers/987654");
+        missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // The client tells the directory's 404 from a stray one by this marker.
+        (await missing.Content.ReadAsStringAsync()).Should().Contain(Cog.ServiceDefaults.Directory.DirectoryProblemTypes.NotFound);
         (await service.GetAsync("/api/directory/customers/by-login/nobody")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
