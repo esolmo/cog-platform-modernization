@@ -187,6 +187,7 @@ Manifests in `k8s/`: deployment (2 replicas), ClusterIP service, HPA (2–10 rep
 | Issue | Cause | Fix |
 |---|---|---|
 | `IDX10517 The signature key was not found` | .NET 10 JWT bearer defaults to `JsonWebTokenHandler`, which rejects tokens without a `kid` header | Fixed — `UseSecurityTokenValidators = true` in `AddJwtBearer` forces legacy `JwtSecurityTokenHandler` |
+| `PendingModelChangesWarning` is ignored | The model snapshot has drift that predates finding #20 (table names for `Transactions` / `AgentPermissions`, `SportTypes` seed data, some unique indexes); `dotnet ef migrations add` would include it | Follow-up: reconcile the snapshot in its own migration, then stop ignoring the warning |
 | `Cannot generate SSPI context` | `Trusted_Connection=True` fails on localhost SQL Server | Use SQL auth in `appsettings.Development.json`: `User ID=sa;Password=...` |
 
 ---
@@ -194,7 +195,12 @@ Manifests in `k8s/`: deployment (2 replicas), ClusterIP service, HPA (2–10 rep
 ## Architecture Notes
 
 - **Idempotency** — `POST /api/wagers` accepts an optional `IdempotencyKey` header. The same key within 24 hours returns the original response without a duplicate wager. Implemented via a filtered unique index on `Wagers.IdempotencyKey`.
-- **Shared domain entities** — uses `Cog.Domain` (`shared/domain/`) for `Wager`, `Game`, `Agent`, `Customer` etc. so entity definitions are consistent across services.
+- **Customers and agents come from accounts-service** (review finding #20, phase 2). `Wager.CustomerId` / `AgentId` and `LineShade.AgentId` are accounts-service ids; the wager also keeps `CustomerLoginName` as a snapshot. Placement reads the customer, its status and its wager limits from accounts-service's directory (`/api/directory`, client in `shared/service-defaults/src/Directory`, base URL `Services:AccountsService:BaseUrl`). Access to a customer's wagers (open, cancel, list by customer) follows the customer's **current** agent: an agent reaches every customer whose agent is in its accounts-service subtree, so when a customer moves, the new agent gains access and the old one loses it. The agent lists (pending/graded by agent) filter on `Wager.AgentId`, the agent that took the wager, which is what agent figures are based on. Placing a wager for a customer outside the caller's scope answers 404, the same as an unknown customer.
+- **When accounts-service is down** (503 `ACCOUNTS_UNAVAILABLE`): placing a wager, everything an agent does, and listing a customer's wagers by `customerId` (which checks the customer exists). Still working: a customer reading its own wagers, and admins opening a wager by id or using the agent lists. Lookups are cached briefly by the directory client (customers 30 s, subtrees 60 s; `Services:AccountsService:Directory`).
+- **Wager limits:** none configured means no restriction; a maximum of 0 means no limit for that bet type. A parlay's to-win is capped at the customer's maximum parlay payout (legacy BetMaker rule), not refused. Reverses have no maximum in accounts-service yet; add one before enabling them.
+- **Accounts-ids migration guard** — `20261205120000_AccountsServiceIds` refuses to run (SQL error 50020) while `Wagers` or `LineShades` hold rows with the old betting-service ids. On Development startup (the only place the service migrates itself), `Data/AccountsIdsMigrationGuard.cs` deletes those test rows first, with a warning. Rolling the migration back refuses too (50021) while rows exist. Dev and E2E databases are simply reseeded (`scripts/e2e/seed.mjs`).
+- **Betting's `Customers` / `Agents` tables** are still filled by `/api/internal/*` provisioning but nothing reads them for wagers or visibility any more; they are removed in phase 3.
+- **Shared domain entities** — uses `Cog.Domain` (`shared/domain/`) for `Wager`, `Game`, `Agent`, `Customer` etc.
 - **Payout calculations** — standard -110 juice (risk $110, win $100), parlay multipliers, and teaser point adjustments are computed in `Services/PayoutCalculatorService.cs`, ported from the Delphi `BetMaker` business logic.
 - **Real-time odds** — the `betting-ui` receives live odds updates via the `alerts-service` SignalR hub; `betting-service` publishes line change events to Redis.
 - **Audit log** — every wager creation and cancellation is written to `AuditLogs` with before/after JSON snapshots.

@@ -226,7 +226,12 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Thread-safe stand-in for accounts-service's ledger.</summary>
     internal ConcurrentLedger Ledger { get; } = new();
 
-    private int _agentIdSeed = 100;
+    /// <summary>Stand-in for accounts-service's directory (customers, limits, agent tree).</summary>
+    internal FakeAccountsDirectory Directory { get; } = new();
+
+    /// <summary>accounts-service id of the agent that seeded customers belong to.</summary>
+    public const int BaseAgentId = 1;
+
     private int _gameSeed = 1;
 
     public async Task InitializeAsync() =>
@@ -235,14 +240,11 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public new async Task DisposeAsync() =>
         await Task.WhenAll(_sql.DisposeAsync().AsTask(), _redis.DisposeAsync().AsTask());
 
-    private string GetTestConnectionString()
-    {
-        var builder = new SqlConnectionStringBuilder(_sql.GetConnectionString())
-        {
-            InitialCatalog = "BettingServiceTest"
-        };
-        return builder.ConnectionString;
-    }
+    private string GetTestConnectionString() => GetConnectionString("BettingServiceTest");
+
+    /// <summary>A connection string for another database on the same SQL container.</summary>
+    internal string GetConnectionString(string database) =>
+        new SqlConnectionStringBuilder(_sql.GetConnectionString()) { InitialCatalog = database }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -254,6 +256,8 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             // accounts-service is not running here: use the in-memory ledger.
             services.RemoveAll<Cog.ServiceDefaults.Ledger.IAccountsLedgerClient>();
             services.AddSingleton<Cog.ServiceDefaults.Ledger.IAccountsLedgerClient>(Ledger);
+            services.RemoveAll<Cog.ServiceDefaults.Directory.IAccountsDirectoryClient>();
+            services.AddSingleton<Cog.ServiceDefaults.Directory.IAccountsDirectoryClient>(Directory);
 
             var desc = services.SingleOrDefault(d =>
                 d.ServiceType == typeof(DbContextOptions<BettingDbContext>));
@@ -282,22 +286,8 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<BettingDbContext>();
         await db.Database.EnsureDeletedAsync();
         await db.Database.MigrateAsync();
-
-        // Base agent required for all customer FKs — explicit Id requires IDENTITY_INSERT.
-        var strategy = db.Database.CreateExecutionStrategy();
-        await strategy.ExecuteAsync(async () =>
-        {
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            await db.Database.ExecuteSqlRawAsync("SET IDENTITY_INSERT [Agents] ON");
-            db.Agents.Add(new Agent
-            {
-                Id = 1, LoginName = "baseagent", PasswordHash = "x",
-                Name = "Base Agent", AgentType = AgentType.Master
-            });
-            await db.SaveChangesAsync();
-            await db.Database.ExecuteSqlRawAsync("SET IDENTITY_INSERT [Agents] OFF");
-            await transaction.CommitAsync();
-        });
+        Directory.Clear();
+        Directory.AddAgent(BaseAgentId);
     }
 
     public async Task<(int GameId, int PeriodId)> SeedGameAsync()
@@ -345,38 +335,11 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         return (gameId, period.Id);
     }
 
-    public async Task SeedCustomerAsync(int customerId)
+    /// <summary>Customers live in accounts-service now: seeding means adding them to the directory.</summary>
+    public Task SeedCustomerAsync(int customerId, int agentId = BaseAgentId)
     {
-        using var scope = Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<BettingDbContext>();
-        if (await db.Customers.AnyAsync(c => c.Id == customerId)) return;
-
-        db.Customers.Add(new Customer
-        {
-            Id = customerId, LoginName = $"cust{customerId}", PasswordHash = "x",
-            FirstName = "Test", LastName = "Customer", AgentId = 1,
-            Status = CustomerStatus.Active
-        });
-        db.CustomerBalances.Add(new CustomerBalance
-        {
-            CustomerId = customerId, Balance = 0, CreditLimit = 5000
-        });
-        db.CustomerLimits.Add(new CustomerLimits
-        {
-            CustomerId = customerId, MaxWagerStraight = 500, MaxWagerParlay = 500,
-            MaxWagerTeaser = 500, MaxWagerIfBet = 500, MaxWagerReverse = 500,
-            MinWager = 5, MaxWinPerTicket = 50000
-        });
-
-        var strategy = db.Database.CreateExecutionStrategy();
-        await strategy.ExecuteAsync(async () =>
-        {
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            await db.Database.ExecuteSqlRawAsync("SET IDENTITY_INSERT [Customers] ON");
-            await db.SaveChangesAsync();
-            await db.Database.ExecuteSqlRawAsync("SET IDENTITY_INSERT [Customers] OFF");
-            await transaction.CommitAsync();
-        });
+        Directory.AddCustomer(customerId, $"cust{customerId}", agentId);
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -387,10 +350,13 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public string GenerateTestJwt() =>
         GenerateJwt("baseagent", "Employee", "Admin", "LinesManager");
 
-    /// <summary>An agent token. betting-service matches agents by login name.</summary>
-    public string GenerateAgentJwt(string loginName) => GenerateJwt(loginName, "Agent", "Agent");
+    /// <summary>An agent token; <paramref name="agentId"/> is its accounts-service id (domain_id).</summary>
+    public string GenerateAgentJwt(string loginName, int agentId) => GenerateJwt(loginName, "Agent", agentId, "Agent");
 
-    private static string GenerateJwt(string loginName, string userType, params string[] roles)
+    private static string GenerateJwt(string loginName, string userType, params string[] roles) =>
+        GenerateJwt(loginName, userType, 1, roles);
+
+    private static string GenerateJwt(string loginName, string userType, int domainId, params string[] roles)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestSigningKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -401,7 +367,7 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new("login_name", loginName),
             new("user_type", userType),
-            new("domain_id", "1"),
+            new("domain_id", domainId.ToString()),
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
 

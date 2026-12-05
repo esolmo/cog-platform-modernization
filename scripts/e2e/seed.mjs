@@ -24,6 +24,9 @@
 //
 // Usage:  node scripts/e2e/seed.mjs
 //
+// Output: in GitHub Actions, writes E2E_CUSTOMER_ID (seedcust1's accounts-service id)
+// to $GITHUB_ENV for the betting-ui suite; elsewhere it prints the value.
+//
 // Environment overrides:
 //   AUTH_URL / ACCOUNTS_URL / BETTING_URL / LOTTERY_URL   service base URLs
 //   SQLCMD   command that runs T-SQL read from stdin. Default:
@@ -33,7 +36,7 @@
 // =============================================================================
 
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import http from 'node:http'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -358,8 +361,18 @@ async function main() {
   log('admin login ok')
 
   const agent = await seedAgent(adminToken)
-  await seedCustomer(adminToken, agent)
+  const customer = await seedCustomer(adminToken, agent)
   await seedGame(adminToken)
+
+  // betting-service keys wagers by accounts-service customer id (finding #20, phase 2):
+  // the betting-ui suite must use this id, not a guessed one.
+  if (process.env.GITHUB_ENV) {
+    appendFileSync(process.env.GITHUB_ENV, `E2E_CUSTOMER_ID=${customer.id}
+`)
+    log(`exported E2E_CUSTOMER_ID=${customer.id}`)
+  } else {
+    log(`set E2E_CUSTOMER_ID=${customer.id} before running the betting-ui E2E suite`)
+  }
 
   log('done')
 }

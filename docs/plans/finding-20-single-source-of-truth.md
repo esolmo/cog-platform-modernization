@@ -1,8 +1,8 @@
 # Plan: one source of truth for customers, agents and users (review finding #20)
 
-Status: **agreed**, December 2026 (decisions recorded below). One PR per phase: phase 0 is PR #9
-(merged), phase 1 is PR #10, phase 4 is split into 4a (auth-service API and reconciliation) and
-4b (admin-service facade and table drop).
+Status: **agreed**, December 2026 (decisions recorded below). One PR per phase: phase 0 is PR #9,
+phase 1 PR #10, phase 4a PR #11 (all merged), phase 2 PR #12. Phase 4 is split into 4a
+(auth-service API and reconciliation) and 4b (admin-service facade and table drop).
 
 ## Problem
 
@@ -115,6 +115,24 @@ instead of migrating data:
 - betting unit and integration tests pass with a directory fake.
 - E2E (14 betting tests) passes.
 - A canary period in dev compares old and new scope decisions in a log line, and they agree.
+
+**Done (phase 2):**
+
+- Migration `20261205120000_AccountsServiceIds` drops `FK_Wagers_Customers_CustomerId` and
+  `FK_LineShades_Agents_AgentId`, adds `Wagers.CustomerLoginName` and an `(AgentId, Status)`
+  index. It was written by hand: `migrations add` also picked up older snapshot drift, which is
+  a separate follow-up (see betting-service README, Known Issues).
+- The guard is in the migration (THROW 50020 while rows exist; 50021 on rollback), which protects
+  every environment. `AccountsIdsMigrationGuard` deletes test rows on Development startup.
+- Access to a customer's wagers follows the customer's current agent (as before phase 2);
+  `Wager.AgentId` records the agent at placement and drives the agent lists.
+- Shades: `LinesController` validates the agent against the directory (unknown → 422,
+  accounts-service down → 503).
+- Limits follow the directory contract: no limits row means no restriction, and 0 means no limit.
+  Parlay legs are now enforced, and the parlay to-win is capped at the maximum payout (legacy rule).
+- `scripts/e2e/seed.mjs` exports `E2E_CUSTOMER_ID` (the accounts id) for the betting-ui suite.
+- Not done: the canary comparison. With no real data, the old and new scope decisions could only
+  be compared on seed data, which the integration tests already cover.
 
 ## Phase 3: remove betting's copies
 

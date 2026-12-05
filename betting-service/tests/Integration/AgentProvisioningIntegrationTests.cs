@@ -10,8 +10,9 @@ using Xunit;
 namespace BettingService.Tests.Integration;
 
 /// <summary>
-/// Review finding #20, phase 0: accounts-service and betting-service have different agent ids,
-/// so the parent must be matched by login name. A wrong parent changes which wagers an agent sees.
+/// Review finding #20, phase 0: provisioning resolves an agent's parent by login name.
+/// Since phase 2 betting-service no longer reads this copy for visibility (accounts-service's
+/// tree decides; see AgentVisibilityIntegrationTests); the copy and these endpoints go in phase 3.
 /// </summary>
 [Collection("Betting Integration")]
 public class AgentProvisioningIntegrationTests(BettingApiFactory factory) : IAsyncLifetime
@@ -90,31 +91,4 @@ public class AgentProvisioningIntegrationTests(BettingApiFactory factory) : IAsy
         (await ParentIdOf("a1")).Should().BeNull();
     }
 
-    [Fact]
-    public async Task MasterAgent_SeesSubAgentCustomers_UnrelatedAgentDoesNot()
-    {
-        await ProvisionAgent("m1", null, agentType: 1);
-        await ProvisionAgent("a1", "m1");
-        await ProvisionAgent("s1", "a1", agentType: 3);
-        await ProvisionAgent("other", null, agentType: 1);
-        var customer = await _admin.PostAsJsonAsync("/api/internal/customers", new
-        {
-            loginName = "subcust", agentLoginName = "s1", maxStraightWager = 500m, maxParlayWager = 100m,
-            maxTeaserWager = 100m, maxIfBetWager = 100m, creditLimit = 1000m
-        });
-        customer.StatusCode.Should().Be(HttpStatusCode.OK);
-        var customerId = (await customer.Content.ReadFromJsonAsync<IdResponse>())!.Id;
-
-        using var master = factory.CreateClient();
-        master.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateAgentJwt("m1"));
-        using var unrelated = factory.CreateClient();
-        unrelated.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.GenerateAgentJwt("other"));
-
-        (await master.GetAsync($"/api/wagers?customerId={customerId}"))
-            .StatusCode.Should().Be(HttpStatusCode.OK, "the customer is two levels under the master agent");
-        (await unrelated.GetAsync($"/api/wagers?customerId={customerId}"))
-            .StatusCode.Should().NotBe(HttpStatusCode.OK, "the customer is outside the unrelated agent's tree");
-    }
-
-    private sealed record IdResponse(int Id);
 }

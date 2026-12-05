@@ -73,9 +73,7 @@ public class LinesController(ILineService lineService) : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await lineService.ApplyShadeAsync(gamePeriodId, request, cancellationToken);
-        if (!result.IsSuccess)
-            return BadRequest(new ProblemDetails { Title = result.Error });
-        return NoContent();
+        return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpDelete("{gamePeriodId:int}/shade/{agentId:int}")]

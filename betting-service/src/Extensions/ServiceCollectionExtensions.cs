@@ -1,6 +1,7 @@
 using BettingService.Data;
 using BettingService.Services;
 using Cog.ServiceDefaults.Http;
+using Cog.ServiceDefaults.Directory;
 using Cog.ServiceDefaults.Ledger;
 using Cog.ServiceDefaults.Security;
 using FluentValidation;
@@ -39,6 +40,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IBettingAccessService, BettingAccessService>();
         services.AddAccountsLedgerClient(configuration);
+        // Customers, wager limits and the agent tree come from accounts-service (finding #20).
+        services.AddAccountsDirectoryClient(configuration);
 
         services.AddScoped<IWagerService, WagerService>();
         services.AddScoped<IGameService, GameService>();

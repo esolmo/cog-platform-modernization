@@ -19,7 +19,6 @@ public class Customer
     public Agent Agent { get; set; } = null!;
     public CustomerBalance? Balance { get; set; }
     public CustomerLimits? Limits { get; set; }
-    public ICollection<Wager> Wagers { get; set; } = new List<Wager>();
     public ICollection<Transaction> Transactions { get; set; } = new List<Transaction>();
 }
 

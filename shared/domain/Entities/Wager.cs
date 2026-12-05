@@ -1,10 +1,17 @@
 namespace Cog.Domain.Entities;
 
+/// <summary>
+/// A placed wager. <see cref="CustomerId"/> and <see cref="AgentId"/> are <b>accounts-service</b>
+/// ids (the token's <c>domain_id</c>), not keys into betting-service tables: accounts-service owns
+/// customers and agents (review finding #20, phase 2). <see cref="AgentId"/> is the customer's
+/// agent when the wager was placed; <see cref="CustomerLoginName"/> is a snapshot for display.
+/// </summary>
 public class Wager
 {
     public int Id { get; set; }
     public int CustomerId { get; set; }
     public int AgentId { get; set; }
+    public string CustomerLoginName { get; set; } = string.Empty;
     public WagerType WagerType { get; set; }
     public WagerStatus Status { get; set; } = WagerStatus.Pending;
     public decimal RiskAmount { get; set; }
@@ -17,8 +24,6 @@ public class Wager
     public string? GradedBy { get; set; }
     public string? IdempotencyKey { get; set; }
 
-    public Customer Customer { get; set; } = null!;
-    public Agent Agent { get; set; } = null!;
     public ICollection<WagerItem> Items { get; set; } = new List<WagerItem>();
 }
 

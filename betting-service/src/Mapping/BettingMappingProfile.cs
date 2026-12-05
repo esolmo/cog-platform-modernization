@@ -9,7 +9,7 @@ public class BettingMappingProfile : Profile
     public BettingMappingProfile()
     {
         CreateMap<Wager, WagerResponse>()
-            .ForMember(d => d.CustomerLoginName, o => o.MapFrom(s => s.Customer != null ? s.Customer.LoginName : string.Empty));
+            .ForMember(d => d.CustomerLoginName, o => o.MapFrom(s => s.CustomerLoginName));
 
         CreateMap<WagerItem, WagerItemResponse>()
             .ForMember(d => d.HomeTeam, o => o.MapFrom(s => s.GamePeriod != null && s.GamePeriod.Game != null ? s.GamePeriod.Game.HomeTeam : string.Empty))

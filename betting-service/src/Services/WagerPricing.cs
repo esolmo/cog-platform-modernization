@@ -16,6 +16,11 @@ namespace BettingService.Services;
 /// </summary>
 public static class WagerPricing
 {
+    /// <remarks>
+    /// Before adding a type, give it a maximum in <c>WagerService.ValidateWagerLimits</c>.
+    /// Reverses have none: accounts-service's limits have no reverse field yet (finding #20).
+    /// A unit test fails for a supported type that has no maximum.
+    /// </remarks>
     public static readonly IReadOnlySet<WagerType> SupportedWagerTypes =
         new HashSet<WagerType> { WagerType.Straight, WagerType.Parlay };
 
