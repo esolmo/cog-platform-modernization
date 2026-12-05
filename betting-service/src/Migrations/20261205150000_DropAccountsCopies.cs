@@ -10,8 +10,9 @@ namespace BettingService.Migrations
     /// customers and agents. Drops Agents, AgentPermissions, Customers, CustomerBalances,
     /// CustomerLimits and the old Transactions table. Wagers and shades keep their
     /// accounts-service ids (phase 2). There is no real data (decision 3); the copies hold
-    /// nothing accounts-service does not, so no backup is taken. Transactions is the exception
-    /// checked below, since it once held money movements.
+    /// nothing accounts-service does not, so no backup is taken. The modernized betting-service
+    /// never wrote Transactions (money is in accounts-service's ledger), but a database loaded by
+    /// other tooling might have, so the migration checks it is empty before dropping it.
     /// <para>
     /// Hand-written like <see cref="AccountsServiceIds"/>: <c>migrations add</c> would also pick up
     /// the model snapshot's older drift. <c>Down</c> recreates the tables empty, as InitialCreate
@@ -25,8 +26,8 @@ namespace BettingService.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            // Transactions held money movements before the ledger moved to accounts-service. It is
-            // empty everywhere today (decision 3); refuse rather than drop financial rows.
+            // Never written by the modernized service; refuse rather than drop money rows that some
+            // other tool may have loaded.
             migrationBuilder.Sql("""
                 IF EXISTS (SELECT 1 FROM [Transactions])
                     THROW 50022, 'DropAccountsCopies: betting Transactions has rows. Move them to the accounts-service ledger before dropping. See docs/plans/finding-20-single-source-of-truth.md, phase 3.', 1;
