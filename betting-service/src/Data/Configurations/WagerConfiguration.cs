@@ -18,6 +18,7 @@ public class WagerConfiguration : IEntityTypeConfiguration<Wager>
         builder.Property(w => w.Notes).HasMaxLength(500);
         builder.Property(w => w.IdempotencyKey).HasMaxLength(100);
         builder.Property(w => w.CustomerLoginName).HasMaxLength(100).IsRequired();
+        builder.Property(w => w.GradedBy).HasMaxLength(100);
 
         builder.HasIndex(w => w.IdempotencyKey).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL");
         // CustomerId/AgentId are accounts-service ids: indexed, but no foreign keys (finding #20).

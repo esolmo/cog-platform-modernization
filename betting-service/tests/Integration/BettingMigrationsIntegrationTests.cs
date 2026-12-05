@@ -1,9 +1,9 @@
 using BettingService.Data;
+using BettingService.Entities;
 using BettingService.Migrations;
 using FluentAssertions;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Hosting.Internal;
@@ -26,10 +26,7 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
 
     private BettingDbContext NewGuardDatabase() =>
         new(new DbContextOptionsBuilder<BettingDbContext>()
-            .UseSqlServer(factory.GetConnectionString("BettingGuardTest"))
-            // Same as the service: the snapshot has known drift (see README, follow-ups).
-            .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
-            .Options);
+            .UseSqlServer(factory.GetConnectionString("BettingGuardTest")).Options);
 
     /// <summary>A database on the pre-phase-2 schema holding one wager with betting-service ids.</summary>
     private static async Task SeedOldSchemaAsync(BettingDbContext db)
@@ -134,5 +131,39 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
 
         (await act.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(50022);
         (await db.Database.GetAppliedMigrationsAsync()).Should().NotContain(DropAccountsCopies.Id);
+    }
+
+    // ── Column defaults vs. explicit values ───────────────────────────────────────
+
+    [Fact]
+    public async Task ExplicitFalse_IsStored_DespiteColumnDefaultOfTrue()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+
+        var sport = new SportType { Name = "Darts", Code = "DART", IsActive = false, DisplayOrder = 99 };
+        var game = new Game { SportType = sport, HomeTeam = "H", AwayTeam = "A", GameDate = DateTime.UtcNow };
+        var period = new GamePeriod { Game = game, PeriodDescription = "Full Game" };
+        db.LineSets.Add(new LineSet
+        {
+            GamePeriod = period, OfferingSpread = false, OfferingMoneyLine = true, OfferingTotal = false
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        (await db.SportTypes.SingleAsync(s => s.Code == "DART")).IsActive.Should().BeFalse();
+        var lines = await db.LineSets.SingleAsync();
+        lines.OfferingSpread.Should().BeFalse();
+        lines.OfferingMoneyLine.Should().BeTrue();
+        lines.OfferingTotal.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Migrations_LeaveNoPendingModelChanges()
+    {
+        await using var db = NewGuardDatabase();
+
+        db.Database.HasPendingModelChanges().Should().BeFalse("the model and the migrations' snapshot must agree");
     }
 }

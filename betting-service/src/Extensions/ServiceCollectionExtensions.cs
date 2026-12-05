@@ -26,9 +26,7 @@ public static class ServiceCollectionExtensions
         services.AddDbContext<BettingDbContext>(opts =>
             opts.UseSqlServer(
                 configuration.GetConnectionString("DefaultConnection"),
-                sql => sql.EnableRetryOnFailure(3))
-            .ConfigureWarnings(w =>
-                w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
+                sql => sql.EnableRetryOnFailure(3)));
 
         services.AddStackExchangeRedisCache(opts =>
             opts.Configuration = configuration.GetConnectionString("Redis"));
