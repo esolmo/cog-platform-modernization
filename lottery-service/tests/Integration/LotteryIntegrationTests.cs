@@ -148,6 +148,25 @@ public class LotteryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PurchaseTicket_ForAnotherDayThanTheDrawings_Returns422_AndStoresNothing()
+    {
+        var drawingId = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+
+        var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
+        {
+            DrawingDetailId = drawingId,
+            DateToPlay = LotteryApiFactory.PlayDate.AddDays(1),
+            PickType = 1,
+            Picks = new[] { new { Number1 = 5, Number2 = 5, Number3 = 5, Amount = 1m } }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await response.Content.ReadFromJsonAsync<PurchaseError>())!.Code.Should().Be("PLAY_DATE_MISMATCH");
+        var mine = await _client.GetFromJsonAsync<List<TicketSummary>>("/api/lottery/tickets/my");
+        mine.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task PurchaseTicket_ByAgentLogin_Returns403()
     {
         // An agent's domain_id is an agent id, never a customer id (review finding #10).
@@ -209,6 +228,7 @@ public class LotteryIntegrationTests : IAsyncLifetime
     private record DrawingSummary(int Id, string Name, bool IsOpen, DateTime DrawingTime);
     private record PickEntry(int Number1, int Number2, int Number3, int Number4, decimal Amount);
     private record TicketResponse(int Id, decimal Total, List<PickEntry> Picks);
+    private record PurchaseError(string Error, string Code);
     private record TicketSummary(int Id, decimal Total);
 }
 

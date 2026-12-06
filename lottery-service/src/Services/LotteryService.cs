@@ -62,9 +62,19 @@ public class LotteryGameService(
         if (drawing.DrawingDate <= now)
             return Result<TicketDto>.Failure("Drawing has already occurred.", "DRAWING_EXPIRED");
 
-        // The drawing recurs daily at DrawingDate's time of day; DateToPlay picks the day.
-        var eventDate = EventDateFor(drawing, request.DateToPlay);
-        if (request.DateToPlay.Date > now.Date.AddDays(MaxAdvancePlayDays))
+        // Each DrawingDetail is one dated draw (UTC), so the ticket plays on that draw's own day.
+        // A different DateToPlay would store a ticket whose play date names another draw.
+        // A date sent with an offset arrives converted to server-local time; compare it in UTC.
+        var drawingDay = drawing.DrawingDate.Date;
+        var requestedDay = (request.DateToPlay.Kind == DateTimeKind.Local
+            ? request.DateToPlay.ToUniversalTime() : request.DateToPlay).Date;
+        if (requestedDay != drawingDay)
+            return Result<TicketDto>.Failure(
+                $"Drawing {drawing.Name} takes place on {drawingDay:yyyy-MM-dd} (UTC); DateToPlay must be that date.",
+                "PLAY_DATE_MISMATCH");
+
+        var eventDate = DateTime.SpecifyKind(drawing.DrawingDate, DateTimeKind.Utc);
+        if (drawingDay > now.Date.AddDays(MaxAdvancePlayDays))
             return Result<TicketDto>.Failure(
                 $"Tickets can be bought at most {MaxAdvancePlayDays} days ahead.", "DATE_OUT_OF_RANGE");
         if (eventDate.AddMinutes(-drawing.MinutesToDraw) <= now)
@@ -75,13 +85,13 @@ public class LotteryGameService(
         var expandedPicks = ExpandPicks(request, prizeMultiplier);
         var total = expandedPicks.Sum(p => p.Cost);
 
-        var descParts = expandedPicks.Select(p => BuildDescription(p, drawing.Name, request.DateToPlay));
+        var descParts = expandedPicks.Select(p => BuildDescription(p, drawing.Name, drawingDay));
         var description = string.Join("; ", descParts.Distinct());
 
         // 1) Take the money (accounts-service checks available credit).
         var reference = $"lottery:ticket:{Guid.NewGuid():N}";
         var debit = await ledger.DebitAsync(reference, LedgerCustomer.ById(customerId), total,
-            LedgerEntryType.ManualCorrection, $"Lottery {drawing.Name} {request.DateToPlay:yyyy-MM-dd}", ct);
+            LedgerEntryType.ManualCorrection, $"Lottery {drawing.Name} {drawingDay:yyyy-MM-dd}", ct);
         if (!debit.IsSuccess)
         {
             return debit.Outcome switch
@@ -99,7 +109,7 @@ public class LotteryGameService(
             DrawingDetailId = drawing.Id,
             CustomerId = customerId,
             AgentId = agentId,
-            DateToPlay = request.DateToPlay.Date,
+            DateToPlay = drawingDay,
             EventDate = eventDate,
             Total = total,
             Description = description,
@@ -139,10 +149,6 @@ public class LotteryGameService(
 
         return Result<TicketDto>.Success(MapToDto(ticket, drawing));
     }
-
-    /// <summary>The moment of the draw a ticket plays in: DateToPlay's day at the drawing's time.</summary>
-    internal static DateTime EventDateFor(DrawingDetail drawing, DateTime dateToPlay) =>
-        DateTime.SpecifyKind(dateToPlay.Date + drawing.DrawingDate.TimeOfDay, DateTimeKind.Utc);
 
     /// <summary>Returns an error message, or null when the request is well-formed.</summary>
     internal static string? Validate(PurchaseRequest request)

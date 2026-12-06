@@ -133,6 +133,7 @@ Key coverage:
 - `GET /api/lottery/drawings?open=true`
 - `POST /api/lottery/tickets` — straight Pick3 (1 entry), boxed Pick3 (6 entries × `amount/6`), boxed Pick4 (24 entries × `amount/24`)
 - `POST /api/lottery/tickets` on closed drawing — returns 422
+- `POST /api/lottery/tickets` with a `DateToPlay` other than the drawing's date — returns 422 `PLAY_DATE_MISMATCH`
 - `GET /api/lottery/tickets/{customerId}`
 
 ---
@@ -164,4 +165,5 @@ docker run -p 5060:8080 \
 - **Combinatorics** — `src/Combinatorics/Permutations.cs` is a self-contained port of `Facet.Combinatorics`. It generates all permutations lazily without materialising the full list upfront.
 - **Closed drawing guard** — `POST /api/lottery/tickets` checks `Drawing.IsOpen` and `Drawing.CutoffTime` before inserting. Returns HTTP 422 with a problem detail if the drawing is not accepting tickets.
 - **Balance check** — ticket purchase calls `accounts-service` to verify the customer has sufficient available credit before inserting the ticket.
+- **Play date must match the drawing** — each drawing is one dated draw (UTC). `DateToPlay` must be that draw's UTC date (a time of day is ignored; a value with an offset is converted to UTC first), otherwise the purchase is refused with HTTP 422 and code `PLAY_DATE_MISMATCH`, before any money is taken. The ticket's `DateToPlay` and `EventDate` are the drawing's own date and time.
 - **Number4 default** — `LotteryPickEntries.Number4` defaults to `0` for Pick3 entries to keep a single table structure for both game types.
