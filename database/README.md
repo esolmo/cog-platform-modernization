@@ -13,7 +13,8 @@ database/
 │   │   └── 001_InitialCreate.sql   — AlertTickets, AlertAttributes, AgentVipSettings
 │   ├── admin-service/
 │   │   ├── 001_InitialCreate.sql   — SystemConfigurations, AuditLogs
-│   │   └── 002_RetireUserAndRoleTables.sql — moves the user/role tables to admin_backup
+│   │   ├── 002_RetireUserAndRoleTables.sql — moves the user/role tables to admin_backup
+│   │   └── 003_DropAdminBackupTables.sql — drops them one release later (-v ConfirmDrop=YES)
 │   ├── lottery-service/
 │   │   └── 001_InitialCreate.sql   — LotteryGames, DrawingDetails, Tickets, Picks
 │   └── betting-service/
@@ -117,5 +118,5 @@ They are dry-run by default (`Apply=0`) and idempotent.
 
 | Script | Fixes |
 | --- | --- |
-| `2026-12_auth-user-reconciliation.sql` | admin-service and auth-service user stores that drifted apart (finding #20, phase 4). Reports every difference; auth-service wins. `Apply=1` creates admin-only users in auth-service as **inactive with an unusable password** (an administrator activates them and resets the password) and fills empty e-mail/name fields. Run it, have the project owner review the report, then apply, before admin-service becomes a facade. `AdminSchema` is `dbo`, or `admin_backup` once `002_RetireUserAndRoleTables` (EF: `RetireUserAndRoleTables`) has moved the tables. |
+| `2026-12_auth-user-reconciliation.sql` | admin-service and auth-service user stores that drifted apart (finding #20, phase 4). Reports every difference; auth-service wins. `Apply=1` creates admin-only users in auth-service as **inactive with an unusable password** (an administrator activates them and resets the password) and fills empty e-mail/name fields. Run it, have the project owner review the report, then apply, before admin-service becomes a facade. `AdminSchema` is `dbo`, or `admin_backup` once `002_RetireUserAndRoleTables` (EF: `RetireUserAndRoleTables`) has moved the tables. It cannot run after `003_DropAdminBackupTables` (EF: `DropAdminBackupTables`). |
 | `2026-12_lottery-ticket-play-date-audit.sql` | Lottery tickets sold before PRs #16/#18 whose `DateToPlay` / `EventDate` name another day than their drawing. Lists them (old and new values); `Apply=1` sets both to the drawing's own date and time and fixes the date in the description. No money moves (the price does not depend on the date). Run before ticket grading is built. Variables: `LotteryDb`, `Apply`. |

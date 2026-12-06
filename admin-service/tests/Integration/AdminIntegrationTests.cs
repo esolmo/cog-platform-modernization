@@ -191,13 +191,13 @@ public class AdminIntegrationTests : IAsyncLifetime
         foreignKeys.Should().BeEmpty();
     }
 
-    // ── Retired user and role tables (finding #20, phase 4b step 4) ──────────────
+    // ── Retired user and role tables (finding #20, phase 4b step 4 and the release after) ──
 
     [Fact]
-    public async Task Migrations_MoveTheUserAndRoleTablesToTheBackupSchema()
+    public async Task Migrations_LeaveNoUserOrRoleTables()
     {
         (await TablesInSchemaAsync("dbo")).Should().BeEquivalentTo(["AuditLogs", "SystemConfigurations", "__EFMigrationsHistory"]);
-        (await TablesInSchemaAsync(RetireUserAndRoleTables.BackupSchema)).Should().BeEquivalentTo(RetireUserAndRoleTables.Tables);
+        (await ScalarInDbAsync("SELECT COUNT(*) AS [Value] FROM sys.schemas WHERE name = 'admin_backup'")).Should().Be(0);
     }
 
     [Fact]
@@ -205,8 +205,7 @@ public class AdminIntegrationTests : IAsyncLifetime
     {
         await _factory.InDbAsync(async db =>
         {
-            var migrator = db.GetService<IMigrator>();
-            await migrator.MigrateAsync(AuditLogUsesAuthIds.Id);
+            var migrator = await FreshDatabaseAtAsync(db, AuditLogUsesAuthIds.Id);
 
             // A user with a role, and the foreign key the SQL scripts give SystemConfigurations.
             await db.Database.ExecuteSqlRawAsync("""
@@ -231,7 +230,7 @@ public class AdminIntegrationTests : IAsyncLifetime
             (await ScalarAsync(db, "SELECT COUNT(*) AS [Value] FROM dbo.ApplicationUsers WHERE Username = 'oldclerk'")).Should().Be(1);
             (await ScalarAsync(db, "SELECT COUNT(*) AS [Value] FROM sys.schemas WHERE name = 'admin_backup'")).Should().Be(0);
 
-            await migrator.MigrateAsync();
+            await migrator.MigrateAsync(RetireUserAndRoleTables.Id);
             return true;
         });
         (await TablesInSchemaAsync(RetireUserAndRoleTables.BackupSchema)).Should().BeEquivalentTo(RetireUserAndRoleTables.Tables);
@@ -247,8 +246,9 @@ public class AdminIntegrationTests : IAsyncLifetime
     {
         var act = () => _factory.InDbAsync(async db =>
         {
+            var migrator = await FreshDatabaseAtAsync(db, RetireUserAndRoleTables.Id);
             await db.Database.ExecuteSqlRawAsync(dropBackups);
-            await db.GetService<IMigrator>().MigrateAsync(AuditLogUsesAuthIds.Id);
+            await migrator.MigrateAsync(AuditLogUsesAuthIds.Id);
             return true;
         });
 
@@ -261,21 +261,106 @@ public class AdminIntegrationTests : IAsyncLifetime
     {
         await _factory.InDbAsync(async db =>
         {
-            var migrator = db.GetService<IMigrator>();
-            await migrator.MigrateAsync(AuditLogUsesAuthIds.Id);
+            var migrator = await FreshDatabaseAtAsync(db, AuditLogUsesAuthIds.Id);
 
             // What database/migrations/admin-service/002_RetireUserAndRoleTables.sql leaves behind.
             await db.Database.ExecuteSqlRawAsync("EXEC(N'CREATE SCHEMA [admin_backup]');");
             foreach (var table in RetireUserAndRoleTables.Tables)
                 await db.Database.ExecuteSqlRawAsync($"ALTER SCHEMA [admin_backup] TRANSFER [dbo].[{table}];");
 
-            await migrator.MigrateAsync();
+            await migrator.MigrateAsync(RetireUserAndRoleTables.Id);
             return true;
         });
 
         (await _factory.InDbAsync(db => db.Database.GetAppliedMigrationsAsync())).Should().Contain(RetireUserAndRoleTables.Id);
         (await TablesInSchemaAsync(RetireUserAndRoleTables.BackupSchema)).Should().BeEquivalentTo(RetireUserAndRoleTables.Tables);
     }
+
+    [Fact]
+    public async Task DropAdminBackupTables_DropsTheBackups_TheirForeignKeys_AndTheSchema()
+    {
+        await _factory.InDbAsync(async db =>
+        {
+            var migrator = await FreshDatabaseAtAsync(db, RetireUserAndRoleTables.Id);
+            await db.Database.ExecuteSqlRawAsync("""
+                SET IDENTITY_INSERT admin_backup.ApplicationUsers ON;
+                INSERT INTO admin_backup.ApplicationUsers (Id, Username, Email, PasswordHash, FirstName, LastName, IsActive, MaxAccessLevel, CreatedAt)
+                VALUES (41, 'oldclerk', 'oldclerk@cog.test', 'x', 'Old', 'Clerk', 1, '', SYSUTCDATETIME());
+                SET IDENTITY_INSERT admin_backup.ApplicationUsers OFF;
+                INSERT INTO admin_backup.UserRoles (UserId, RoleId, AssignedAt, AssignedByUserId) VALUES (41, 5, SYSUTCDATETIME(), 1);
+                CREATE TABLE dbo.KeptTable (Id int PRIMARY KEY, UserId int NULL
+                    CONSTRAINT FK_KeptTable_BackupUser REFERENCES admin_backup.ApplicationUsers (Id));
+                """);
+
+            await migrator.MigrateAsync();
+
+            (await ScalarAsync(db, "SELECT COUNT(*) AS [Value] FROM sys.schemas WHERE name = 'admin_backup'")).Should().Be(0);
+            (await ScalarAsync(db, "SELECT COUNT(*) AS [Value] FROM sys.foreign_keys WHERE name = 'FK_KeptTable_BackupUser'")).Should().Be(0);
+            (await ScalarAsync(db, "SELECT COUNT(*) AS [Value] FROM sys.tables WHERE name = 'KeptTable'")).Should().Be(1, "only the backups are dropped");
+            return true;
+        });
+
+        (await _factory.InDbAsync(db => db.Database.GetAppliedMigrationsAsync())).Should().Contain(DropAdminBackupTables.Id);
+    }
+
+    [Fact]
+    public async Task DropAdminBackupTables_KeepsTheSchema_WhenItHoldsOtherObjects()
+    {
+        await _factory.InDbAsync(async db =>
+        {
+            var migrator = await FreshDatabaseAtAsync(db, RetireUserAndRoleTables.Id);
+            await db.Database.ExecuteSqlRawAsync("CREATE TABLE admin_backup.SomethingElse (Id int);");
+
+            await migrator.MigrateAsync();
+            return true;
+        });
+
+        (await TablesInSchemaAsync(RetireUserAndRoleTables.BackupSchema)).Should().BeEquivalentTo(["SomethingElse"]);
+    }
+
+    [Fact]
+    public async Task DropAdminBackupTables_Completes_WhenTheSqlScriptDroppedTheSchemaFirst()
+    {
+        await _factory.InDbAsync(async db =>
+        {
+            var migrator = await FreshDatabaseAtAsync(db, RetireUserAndRoleTables.Id);
+
+            // What database/migrations/admin-service/003_DropAdminBackupTables.sql leaves behind.
+            foreach (var table in RetireUserAndRoleTables.Tables)
+                await db.Database.ExecuteSqlRawAsync($"DROP TABLE [admin_backup].[{table}];");
+            await db.Database.ExecuteSqlRawAsync("DROP SCHEMA [admin_backup];");
+
+            await migrator.MigrateAsync();
+            return true;
+        });
+
+        (await _factory.InDbAsync(db => db.Database.GetAppliedMigrationsAsync())).Should().Contain(DropAdminBackupTables.Id);
+    }
+
+    [Fact]
+    public async Task Rollback_PastTheDrop_IsRefused_AndRestoresNothing()
+    {
+        // DropAdminBackupTables has no undo; RetireUserAndRoleTables then finds no backups.
+        var act = () => _factory.InDbAsync(async db =>
+        {
+            await db.GetService<IMigrator>().MigrateAsync(AuditLogUsesAuthIds.Id);
+            return true;
+        });
+
+        (await act.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(50031);
+        (await TablesInSchemaAsync("dbo")).Should().NotContain("ApplicationUsers");
+    }
+
+    /// <summary>A new, empty database migrated up to <paramref name="migrationId"/>.</summary>
+    private static async Task<IMigrator> FreshDatabaseAtAsync(AdminDbContext db, string migrationId)
+    {
+        await db.Database.EnsureDeletedAsync();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(migrationId);
+        return migrator;
+    }
+
+    private Task<int> ScalarInDbAsync(string sql) => _factory.InDbAsync(db => ScalarAsync(db, sql));
 
     private Task<List<string>> TablesInSchemaAsync(string schema) =>
         _factory.InDbAsync(db => db.Database.SqlQueryRaw<string>(

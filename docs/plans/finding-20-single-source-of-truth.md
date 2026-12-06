@@ -252,8 +252,13 @@ What the code showed when phase 4 started:
      permissions); `05_system_config_defaults.sql` no longer looks up a `system` user.
    - The reconciliation script takes `AdminSchema` (`dbo`, or `admin_backup` after this step), so
      it still runs if this ships in the same release as step 3. Run it before either ships.
-   - **Next release:** drop the `admin_backup` schema and its five tables (a migration
-     `DropAdminBackupTables`).
+   - **Done (the release after step 4):** migration `20261208090000_DropAdminBackupTables` (and
+     `003_DropAdminBackupTables.sql`, which needs `-v ConfirmDrop=YES` so running every script in
+     order never moves and drops in one go) drops the five backup tables, any foreign key into
+     them, and the schema when nothing else is in it. There is no undo: its rollback changes
+     nothing, and rolling back further is refused by `RetireUserAndRoleTables` (50031). Ship it
+     only after the reconciliation script has been applied, which can no longer read the old
+     users afterwards. Take a database backup first.
 
 **Checkpoint:**
 
