@@ -12,14 +12,40 @@ public class UserServiceTests
 {
     private readonly Mock<IAuthServiceClient> _auth = new();
     private readonly Mock<IAuditService> _audit = new();
+    private readonly Mock<ICurrentCaller> _caller = new();
     private readonly UserService _sut;
 
-    public UserServiceTests() =>
-        _sut = new UserService(_auth.Object, _audit.Object, NullLogger<UserService>.Instance);
+    private static readonly AuthPermission UsersManage = new(16, "Users.Manage", "Admin", null);
+    private static readonly AuthPermission AccountsRead = new(8, "Accounts.Read", "Accounts", null);
+    private static readonly AuthPermission SystemConfig = new(18, "System.Config", "Admin", null);
+
+    public UserServiceTests()
+    {
+        _caller.SetupGet(c => c.IsAdmin).Returns(true);
+        _caller.SetupGet(c => c.Permissions).Returns(new HashSet<string>());
+        _auth.Setup(a => a.GetRolesAsync(default)).ReturnsAsync(Result<IReadOnlyList<AuthRole>>.Success(
+        [
+            new AuthRole(5, "Admin", null, true, true, [UsersManage, SystemConfig], 1),
+            new AuthRole(13, "Cashier", null, true, false, [AccountsRead], 0),
+            new AuthRole(20, "HelpDesk", null, true, false, [UsersManage], 1),
+        ]));
+        _sut = new UserService(_auth.Object, new GrantGuard(_caller.Object, _auth.Object), _audit.Object,
+            NullLogger<UserService>.Instance);
+    }
+
+    /// <summary>A Users.Manage holder who is not an administrator.</summary>
+    private void CallerIsHelpDesk()
+    {
+        _caller.SetupGet(c => c.IsAdmin).Returns(false);
+        _caller.SetupGet(c => c.Permissions).Returns(new HashSet<string> { "Users.Manage", "Accounts.Read" });
+    }
 
     private static AuthUser User(int id = 7, string login = "jsmith", bool isActive = true, params string[] roles) =>
         new(id, login, $"{login}@cog.test", "John", "Smith", "Employee", isActive, "Manager",
             new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), null, roles);
+
+    private void Existing(AuthUser user) =>
+        _auth.Setup(a => a.GetUserAsync(user.Id, default)).ReturnsAsync(Result<AuthUser>.Success(user));
 
     private void AuditedNothing() =>
         _audit.Verify(a => a.LogAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
@@ -113,19 +139,17 @@ public class UserServiceTests
     }
 
     [Fact]
-    public async Task AssignRoles_SendsTheCurrentProfileBackWithTheNewRoles()
+    public async Task AssignRoles_ChangesOnlyTheRoles()
     {
-        var current = User(roles: "Cashier");
-        _auth.Setup(a => a.GetUserAsync(7, default)).ReturnsAsync(Result<AuthUser>.Success(current));
-        _auth.Setup(a => a.UpdateUserAsync(7, It.IsAny<AuthUpdateUser>(), default))
+        Existing(User(roles: "Cashier"));
+        _auth.Setup(a => a.SetRolesAsync(7, It.IsAny<IReadOnlyList<int>>(), default))
             .ReturnsAsync(Result<AuthUser>.Success(User(roles: "ReadOnly")));
 
         var result = await _sut.AssignRolesAsync(7, new AssignRoleRequest([15]), assignedByUserId: 4);
 
         result.IsSuccess.Should().BeTrue();
-        _auth.Verify(a => a.UpdateUserAsync(7, It.Is<AuthUpdateUser>(u =>
-            u.Email == current.Email && u.FirstName == "John" && u.LastName == "Smith" && u.MaxLevel == "Manager"
-            && u.IsActive && u.RoleIds!.SequenceEqual(new[] { 15 })), default));
+        _auth.Verify(a => a.SetRolesAsync(7, It.Is<IReadOnlyList<int>>(ids => ids.SequenceEqual(new[] { 15 })), default));
+        _auth.Verify(a => a.UpdateUserAsync(It.IsAny<int>(), It.IsAny<AuthUpdateUser>(), default), Times.Never);
         _audit.Verify(a => a.LogAsync(4, "user.roles", "User", "7", It.IsAny<string?>(), It.IsAny<string?>(), null, default));
     }
 
@@ -141,6 +165,7 @@ public class UserServiceTests
     [Fact]
     public async Task ResetPassword_AuditsOnSuccess()
     {
+        Existing(User());
         _auth.Setup(a => a.ResetPasswordAsync(7, "N3w_P@ssword", default)).ReturnsAsync(Result<bool>.Success(true));
 
         (await _sut.ResetPasswordAsync(7, new ResetPasswordRequest("N3w_P@ssword"), 4)).IsSuccess.Should().BeTrue();
@@ -150,10 +175,85 @@ public class UserServiceTests
     [Fact]
     public async Task DeleteUser_Unavailable_PassesTheCodeThrough_AndDoesNotAudit()
     {
+        Existing(User());
         _auth.Setup(a => a.DeactivateUserAsync(7, default))
             .ReturnsAsync(Result<bool>.Failure("down", AuthErrorCodes.Unavailable));
 
         (await _sut.DeleteUserAsync(7, 4)).ErrorCode.Should().Be(AuthErrorCodes.Unavailable);
         AuditedNothing();
+    }
+
+    // ── Staff only ────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task AgentsAndCustomers_AreNotReachable()
+    {
+        Existing(User(8, "agent1") with { UserType = "Agent" });
+
+        (await _sut.GetUserAsync(8)).ErrorCode.Should().Be("NOT_FOUND");
+        (await _sut.ResetPasswordAsync(8, new ResetPasswordRequest("N3w_P@ssword"), 4)).ErrorCode.Should().Be("NOT_FOUND");
+        (await _sut.DeleteUserAsync(8, 4)).ErrorCode.Should().Be("NOT_FOUND");
+        (await _sut.AssignRolesAsync(8, new AssignRoleRequest([13]), 4)).ErrorCode.Should().Be("NOT_FOUND");
+        _auth.Verify(a => a.ResetPasswordAsync(It.IsAny<int>(), It.IsAny<string>(), default), Times.Never);
+        _auth.Verify(a => a.DeactivateUserAsync(It.IsAny<int>(), default), Times.Never);
+        _auth.Verify(a => a.SetRolesAsync(It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), default), Times.Never);
+    }
+
+    // ── No granting beyond your own access ────────────────────────────────────────
+
+    [Fact]
+    public async Task NonAdministrator_CannotGrantTheAdminRole()
+    {
+        CallerIsHelpDesk();
+        Existing(User(roles: "HelpDesk"));
+
+        var result = await _sut.AssignRolesAsync(7, new AssignRoleRequest([20, 5]), 4);
+
+        result.ErrorCode.Should().Be(GrantGuard.Escalation);
+        _auth.Verify(a => a.SetRolesAsync(It.IsAny<int>(), It.IsAny<IReadOnlyList<int>>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task NonAdministrator_CannotGrantARoleWithPermissionsTheyLack_OnCreate()
+    {
+        CallerIsHelpDesk();
+        _auth.Setup(a => a.GetRolesAsync(default)).ReturnsAsync(Result<IReadOnlyList<AuthRole>>.Success(
+            [new AuthRole(30, "ConfigEditor", null, true, false, [SystemConfig], 0)]));
+
+        var result = await _sut.CreateUserAsync(
+            new CreateUserRequest("eve", "P@ssw0rd1", "eve@cog.test", "E", "V", "Standard", [30]), 4);
+
+        result.ErrorCode.Should().Be(GrantGuard.Escalation);
+        result.Error.Should().Contain("System.Config");
+        _auth.Verify(a => a.CreateUserAsync(It.IsAny<AuthCreateUser>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task NonAdministrator_MayGrantRolesWithinTheirAccess_AndKeepRolesAlreadyHeld()
+    {
+        CallerIsHelpDesk();
+        Existing(User(roles: "Admin"));   // an administrator's profile edited by help desk: Admin stays
+        _auth.Setup(a => a.UpdateUserAsync(7, It.IsAny<AuthUpdateUser>(), default))
+            .ReturnsAsync(Result<AuthUser>.Success(User(roles: ["Admin", "Cashier"])));
+
+        var result = await _sut.UpdateUserAsync(7,
+            new UpdateUserRequest("j@cog.test", "John", "Smith", "Manager", true, [5, 13]), 4);
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AuditFailure_AfterTheChange_StillReportsSuccess()
+    {
+        _auth.Setup(a => a.CreateUserAsync(It.IsAny<AuthCreateUser>(), default))
+            .ReturnsAsync(Result<AuthUser>.Success(User()));
+        _audit.Setup(a => a.LogAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database down"));
+
+        var result = await _sut.CreateUserAsync(
+            new CreateUserRequest("jsmith", "P@ssw0rd1", "j@cog.test", "J", "S", "Standard", []), 4);
+
+        result.IsSuccess.Should().BeTrue();
     }
 }

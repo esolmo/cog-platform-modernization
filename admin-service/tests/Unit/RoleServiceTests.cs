@@ -12,10 +12,16 @@ public class RoleServiceTests
 {
     private readonly Mock<IAuthServiceClient> _auth = new();
     private readonly Mock<IAuditService> _audit = new();
+    private readonly Mock<ICurrentCaller> _caller = new();
     private readonly RoleService _sut;
 
-    public RoleServiceTests() =>
-        _sut = new RoleService(_auth.Object, _audit.Object, NullLogger<RoleService>.Instance);
+    public RoleServiceTests()
+    {
+        _caller.SetupGet(c => c.IsAdmin).Returns(true);
+        _caller.SetupGet(c => c.Permissions).Returns(new HashSet<string>());
+        _sut = new RoleService(_auth.Object, new GrantGuard(_caller.Object, _auth.Object), _audit.Object,
+            NullLogger<RoleService>.Instance);
+    }
 
     private static readonly AuthPermission AccountsRead = new(8, "Accounts.Read", "Accounts", "View customer account details");
     private static readonly AuthPermission WagersRead = new(2, "Wagers.Read", "Wagers", null);
@@ -105,5 +111,50 @@ public class RoleServiceTests
 
         (await _sut.DeleteRoleAsync(13, 4)).IsSuccess.Should().BeTrue();
         _audit.Verify(a => a.LogAsync(4, "role.delete", "Role", "13", It.Is<string?>(s => s!.Contains("Cashier")), null, null, default));
+    }
+
+    // ── No granting beyond your own access ────────────────────────────────────────
+
+    private void CallerHolds(params string[] permissions)
+    {
+        _caller.SetupGet(c => c.IsAdmin).Returns(false);
+        _caller.SetupGet(c => c.Permissions).Returns(permissions.ToHashSet());
+        _auth.Setup(a => a.GetPermissionsAsync(default)).ReturnsAsync(Result<IReadOnlyList<AuthPermission>>.Success(
+            [WagersRead, AccountsRead, new AuthPermission(16, "Users.Manage", "Admin", null)]));
+    }
+
+    [Fact]
+    public async Task NonAdministrator_CannotAddAPermissionTheyLack_ToTheirRole()
+    {
+        CallerHolds("Roles.Manage", "Wagers.Read");
+        _auth.Setup(a => a.GetRoleAsync(12, default)).ReturnsAsync(Result<AuthRole>.Success(Role(12, "Ops", true, WagersRead)));
+
+        var result = await _sut.UpdateRoleAsync(12, new UpdateRoleRequest("d", true, [2, 16]), 4);
+
+        result.ErrorCode.Should().Be(GrantGuard.Escalation);
+        result.Error.Should().Contain("Users.Manage");
+        _auth.Verify(a => a.UpdateRoleAsync(It.IsAny<int>(), It.IsAny<AuthUpdateRole>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task NonAdministrator_MayKeepPermissionsTheRoleAlreadyHas()
+    {
+        CallerHolds("Roles.Manage");
+        _auth.Setup(a => a.GetRoleAsync(12, default)).ReturnsAsync(Result<AuthRole>.Success(Role(12, "Ops", true, AccountsRead)));
+        _auth.Setup(a => a.UpdateRoleAsync(12, It.IsAny<AuthUpdateRole>(), default))
+            .ReturnsAsync(Result<AuthRole>.Success(Role(12, "Ops", false, AccountsRead)));
+
+        (await _sut.UpdateRoleAsync(12, new UpdateRoleRequest("d", false, [8]), 4)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NonAdministrator_CannotCreateARoleWithPermissionsTheyLack()
+    {
+        CallerHolds("Roles.Manage", "Wagers.Read");
+
+        var result = await _sut.CreateRoleAsync(new CreateRoleRequest("Sneaky", "", [2, 8]), 4);
+
+        result.ErrorCode.Should().Be(GrantGuard.Escalation);
+        _auth.Verify(a => a.CreateRoleAsync(It.IsAny<AuthCreateRole>(), default), Times.Never);
     }
 }

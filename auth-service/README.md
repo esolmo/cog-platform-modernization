@@ -32,6 +32,7 @@ are built from it. admin-service will front these endpoints for admin-ui.
 | `PUT` | `/api/users/{id}` | Admin, trusted service | Replace profile, active flag and, when `roleIds` is given, the roles |
 | `POST` | `/api/users/{id}/reset-password` | Admin, trusted service | Set a new password without the current one; ends all sessions |
 | `PUT` | `/api/users/{id}/password` | self, Admin | Change own password (needs the current one) |
+| `PUT` | `/api/users/{id}/roles` | Admin, trusted service | Replace the roles only (`roleIds`, `[]` removes all); the profile is kept |
 | `POST` / `DELETE` | `/api/users/{id}/roles/{roleId}` | Admin | Add or remove one role |
 | `DELETE` | `/api/users/{id}` | Admin, trusted service | Deactivate (soft delete) and revoke refresh tokens |
 | `GET` | `/api/roles`, `/api/roles/{id}` | Admin, trusted service | Roles with permissions and user counts |

@@ -1,4 +1,5 @@
 using AdminService.Controllers;
+using AdminService.Services;
 using AdminService.Services.AuthService;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -10,6 +11,7 @@ public class ErrorResultsTests
     [Theory]
     [InlineData(AuthErrorCodes.NotFound, StatusCodes.Status404NotFound)]
     [InlineData(AuthErrorCodes.Unavailable, StatusCodes.Status503ServiceUnavailable)]
+    [InlineData(GrantGuard.Escalation, StatusCodes.Status403Forbidden)]
     [InlineData(AuthErrorCodes.Rejected, StatusCodes.Status502BadGateway)]
     [InlineData(AuthErrorCodes.InvalidRequest, StatusCodes.Status400BadRequest)]
     [InlineData("PERMISSION_NOT_FOUND", StatusCodes.Status400BadRequest)]

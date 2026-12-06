@@ -17,5 +17,7 @@ public interface IUserService
     Task<Result> DeactivateUserAsync(int userId, CancellationToken ct);
     Task<Result> ChangePasswordAsync(int userId, ChangePasswordRequest request, CancellationToken ct);
     Task<Result<UserInfoResponse>> UpdateUserAsync(int userId, UpdateUserRequest request, string updatedBy, CancellationToken ct);
+    /// <summary>Replaces only the roles; the profile is read and kept inside the same lock as every update.</summary>
+    Task<Result<UserInfoResponse>> SetRolesAsync(int userId, IReadOnlyList<int> roleIds, string updatedBy, CancellationToken ct);
     Task<Result> ResetPasswordAsync(int userId, ResetPasswordRequest request, string resetBy, CancellationToken ct);
 }

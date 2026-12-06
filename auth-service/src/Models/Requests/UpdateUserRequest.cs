@@ -31,6 +31,21 @@ public class UpdateUserRequestValidator : AbstractValidator<UpdateUserRequest>
     }
 }
 
+/// <summary>Replaces a user's roles and nothing else (send [] to remove all).</summary>
+public class SetRolesRequest
+{
+    public List<int>? RoleIds { get; set; }
+}
+
+public class SetRolesRequestValidator : AbstractValidator<SetRolesRequest>
+{
+    public SetRolesRequestValidator()
+    {
+        RuleFor(x => x.RoleIds).NotNull().WithMessage("roleIds is required (send [] to remove all).");
+        RuleForEach(x => x.RoleIds).GreaterThan(0);
+    }
+}
+
 /// <summary>An administrator sets a new password without knowing the current one.</summary>
 public class ResetPasswordRequest
 {

@@ -9,6 +9,7 @@ public static class ErrorResults
     public static int StatusFor(string? code) => code switch
     {
         AuthErrorCodes.NotFound                      => StatusCodes.Status404NotFound,
+        Services.GrantGuard.Escalation               => StatusCodes.Status403Forbidden,
         AuthErrorCodes.Unavailable                   => StatusCodes.Status503ServiceUnavailable,
         AuthErrorCodes.Rejected                      => StatusCodes.Status502BadGateway,
         AuthErrorCodes.InvalidRequest

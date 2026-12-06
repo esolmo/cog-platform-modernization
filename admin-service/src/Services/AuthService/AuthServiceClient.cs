@@ -16,6 +16,8 @@ public interface IAuthServiceClient
     Task<Result<AuthUser>> GetUserAsync(int userId, CancellationToken ct = default);
     Task<Result<AuthUser>> CreateUserAsync(AuthCreateUser request, CancellationToken ct = default);
     Task<Result<AuthUser>> UpdateUserAsync(int userId, AuthUpdateUser request, CancellationToken ct = default);
+    /// <summary>Replaces the roles only; auth-service keeps the profile (no lost update).</summary>
+    Task<Result<AuthUser>> SetRolesAsync(int userId, IReadOnlyList<int> roleIds, CancellationToken ct = default);
     Task<Result<bool>> ResetPasswordAsync(int userId, string newPassword, CancellationToken ct = default);
     Task<Result<bool>> DeactivateUserAsync(int userId, CancellationToken ct = default);
 
@@ -53,6 +55,9 @@ public sealed partial class AuthServiceClient(IHttpClientFactory httpClientFacto
 
     public Task<Result<AuthUser>> UpdateUserAsync(int userId, AuthUpdateUser request, CancellationToken ct = default) =>
         SendAsync<AuthUser>(HttpMethod.Put, $"/api/users/{userId}", request, ct);
+
+    public Task<Result<AuthUser>> SetRolesAsync(int userId, IReadOnlyList<int> roleIds, CancellationToken ct = default) =>
+        SendAsync<AuthUser>(HttpMethod.Put, $"/api/users/{userId}/roles", new { roleIds }, ct);
 
     public Task<Result<bool>> ResetPasswordAsync(int userId, string newPassword, CancellationToken ct = default) =>
         SendAsync<bool>(HttpMethod.Post, $"/api/users/{userId}/reset-password", new { newPassword }, ct);

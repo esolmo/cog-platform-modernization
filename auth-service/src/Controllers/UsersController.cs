@@ -115,6 +115,19 @@ public class UsersController(IUserService userService, UserAdministrationAccess 
         return result.IsSuccess ? Ok(result.Value) : Failure(result.Error, result.ErrorCode);
     }
 
+    /// <summary>Replaces the roles only; profile fields are left as they are.</summary>
+    [HttpPut("{id:int}/roles")]
+    [Authorize(Policy = UserAdministrationPolicies.Administer)]
+    [ProducesResponseType(typeof(UserInfoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SetRoles(int id, [FromBody] SetRolesRequest request, CancellationToken ct)
+    {
+        var result = await userService.SetRolesAsync(id, request.RoleIds!, AuditName(), ct);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error, result.ErrorCode);
+    }
+
     /// <summary>Administrator sets a new password; every session of the user ends.</summary>
     [HttpPost("{id:int}/reset-password")]
     [Authorize(Policy = UserAdministrationPolicies.Administer)]

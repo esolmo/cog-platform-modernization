@@ -187,6 +187,21 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
         int userId, UpdateUserRequest request, string updatedBy, CancellationToken ct) =>
         WithAdminMembershipLockAsync(() => UpdateUserCoreAsync(userId, request, updatedBy, ct), ct);
 
+    public Task<Result<UserInfoResponse>> SetRolesAsync(
+        int userId, IReadOnlyList<int> roleIds, string updatedBy, CancellationToken ct) =>
+        WithAdminMembershipLockAsync(async () =>
+        {
+            // Every update takes this lock, so the profile read here cannot be stale when written back.
+            var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
+            if (user is null) return Result<UserInfoResponse>.Failure("User not found", "NOT_FOUND");
+
+            return await UpdateUserCoreAsync(userId, new UpdateUserRequest
+            {
+                Email = user.Email, FirstName = user.FirstName, LastName = user.LastName,
+                MaxLevel = user.MaxLevel, IsActive = user.IsActive, RoleIds = [.. roleIds]
+            }, updatedBy, ct);
+        }, ct);
+
     private async Task<Result> RemoveRoleCoreAsync(int userId, int roleId, CancellationToken ct)
     {
         var userRole = await db.UserRoles

@@ -220,6 +220,10 @@ What the code showed when phase 4 started:
      `UserService` and `RoleService`; auth-service's error codes pass through (404/400/409), plus
      `AUTH_UNAVAILABLE` (503) and `AUTH_REJECTED` (502). `AuthProvisioningService` and the
      `change-password` endpoint are gone (users change passwords at auth-service).
+   - Review fixes: the facade refuses to grant roles or permissions beyond the caller's own
+     (`403 ESCALATION`; administrators exempt), reaches staff logins only, assigns roles through
+     auth-service's new roles-only `PUT /api/users/{id}/roles` (no lost update), and does not
+     turn a failed audit write into a 500 after the change was applied.
    - admin-service's `AuditLogs.UserId` is now the auth-service id and `Username` comes from the
      token; migration `20261206100000_AuditLogUsesAuthIds` drops its foreign key to
      `ApplicationUsers`.

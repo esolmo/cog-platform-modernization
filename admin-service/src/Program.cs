@@ -87,6 +87,8 @@ try
     .AddHttpMessageHandler<ServiceTokenHandler>()
     .AddHttpMessageHandler<ActingUserHandler>();
     builder.Services.AddSingleton<IAuthServiceClient, AuthServiceClient>();
+    builder.Services.AddScoped<ICurrentCaller, CurrentCaller>();
+    builder.Services.AddScoped<GrantGuard>();
     builder.Services.AddScoped<IUserService, UserService>();
     builder.Services.AddScoped<IRoleService, RoleService>();
     builder.Services.AddScoped<ISystemConfigService, SystemConfigService>();

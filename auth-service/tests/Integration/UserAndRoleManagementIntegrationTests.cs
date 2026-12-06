@@ -285,6 +285,33 @@ public class UserAndRoleManagementIntegrationTests(AuthApiFactory factory) : IAs
     }
 
     [Fact]
+    public async Task Trusted_service_sets_roles_only_and_the_profile_stays()
+    {
+        await factory.SeedUserAsync("dana", Password, UserType.Employee, roleName: "Cashier");
+        var id = await InDbAsync(db => db.Users.Where(u => u.LoginName == "dana").Select(u => u.Id).SingleAsync());
+        await InDbAsync(db => db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.FirstName, "Dana")));
+        var readOnlyId = await InDbAsync(db => db.Roles.Where(r => r.Name == "ReadOnly").Select(r => r.Id).SingleAsync());
+        var service = ClientWithToken(ServiceToken("AdminService"));
+
+        var response = await service.PutAsJsonAsync($"/api/users/{id}/roles", new { roleIds = new[] { readOnlyId } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var user = await InDbAsync(db => db.Users.Include(u => u.UserRoles).ThenInclude(ur => ur.Role).SingleAsync(u => u.Id == id));
+        user.UserRoles.Select(ur => ur.Role.Name).Should().Equal("ReadOnly");
+        user.FirstName.Should().Be("Dana");
+    }
+
+    [Fact]
+    public async Task Set_roles_without_a_role_list_is_rejected()
+    {
+        var admin = await AdminClientAsync();
+
+        var response = await admin.PutAsJsonAsync("/api/users/1/roles", new { });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task User_list_filtered_to_staff_leaves_out_agents()
     {
         var admin = await AdminClientAsync();

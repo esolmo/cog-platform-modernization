@@ -88,6 +88,14 @@ public sealed partial class FakeAuthService : HttpMessageHandler
             return Json(HttpStatusCode.Created, user);
         }
 
+        if (request.Method == HttpMethod.Put && UserRolesPath().Match(path) is { Success: true } rolesMatch)
+        {
+            if (!Users.TryGetValue(int.Parse(rolesMatch.Groups[1].Value), out var target))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            target.Roles = [.. RoleIdsToNames(JsonDocument.Parse(body!).RootElement)];
+            return Json(HttpStatusCode.OK, target);
+        }
+
         if (UserPath().Match(path) is { Success: true } match)
         {
             var id = int.Parse(match.Groups[1].Value);
@@ -129,4 +137,7 @@ public sealed partial class FakeAuthService : HttpMessageHandler
 
     [GeneratedRegex(@"^/api/users/(\d+)$")]
     private static partial Regex UserPath();
+
+    [GeneratedRegex(@"^/api/users/(\d+)/roles$")]
+    private static partial Regex UserRolesPath();
 }

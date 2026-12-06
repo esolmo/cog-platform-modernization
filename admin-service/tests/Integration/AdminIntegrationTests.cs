@@ -132,6 +132,44 @@ public class AdminIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AssignRoles_ChangesOnlyTheRoles()
+    {
+        var id = _factory.Auth.AddUser("roleme");
+        _factory.Auth.Users[id].FirstName = "Kept";
+
+        var response = await _client.PutAsJsonAsync($"/api/users/{id}/roles", new { RoleIds = new[] { 13 } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        _factory.Auth.Users[id].Roles.Should().Equal("Cashier");
+        _factory.Auth.Users[id].FirstName.Should().Be("Kept");
+        _factory.Auth.Calls.Should().Contain(c => c.Method == HttpMethod.Put && c.PathAndQuery == $"/api/users/{id}/roles");
+    }
+
+    [Fact]
+    public async Task UserManager_WhoIsNotAdmin_CannotGrantTheAdminRole()
+    {
+        var id = _factory.Auth.AddUser("helpdesk-target");
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            _factory.GenerateTestJwt(role: "HelpDesk", permissions: ["Users.Manage", "Roles.Manage"]));
+
+        var response = await _client.PutAsJsonAsync($"/api/users/{id}/roles", new { RoleIds = new[] { 5 } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("ESCALATION");
+        _factory.Auth.Users[id].Roles.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AgentLogins_AreNotReachableThroughAdmin()
+    {
+        var id = _factory.Auth.AddUser("agent7", userType: "Agent");
+
+        (await _client.GetAsync($"/api/users/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _client.DeleteAsync($"/api/users/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        _factory.Auth.Users[id].IsActive.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task AuthServiceDown_Returns503()
     {
         _factory.Auth.IsDown = true;
@@ -229,8 +267,9 @@ public class AdminApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// against (see appsettings.json "Jwt" section), matching the claim shape auth-service's
     /// TokenService issues.
     /// </summary>
-    public string GenerateTestJwt()
+    public string GenerateTestJwt(string role = "Admin", string[]? permissions = null)
     {
+        permissions ??= ["Users.Manage", "Roles.Manage", "System.Config"];
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("6UZhMYYN1EqSmi7rtNvpRBS46WsNbVuYZwXzNft7h8c="));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
@@ -241,11 +280,9 @@ public class AdminApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             new("login_name", "testadmin"),
             new("user_type", "Employee"),
             new("domain_id", "1"),
-            new(ClaimTypes.Role, "Admin"),
-            new("permission", "Users.Manage"),
-            new("permission", "Roles.Manage"),
-            new("permission", "System.Config"),
+            new(ClaimTypes.Role, role),
         };
+        claims.AddRange(permissions.Select(p => new Claim("permission", p)));
 
         var token = new JwtSecurityToken(
             issuer: "cog-auth-service",

@@ -18,10 +18,12 @@ public interface IRoleService
 /// <summary>
 /// Roles and permissions for admin-ui, stored in auth-service (finding #20, phase 4b): the
 /// permission names are the ones tokens carry. auth-service enforces the rules (system roles,
-/// roles in use, unknown permissions); admin-service keeps its own audit log.
+/// roles in use, unknown permissions); admin-service keeps its own audit log and refuses to add
+/// permissions the caller does not hold (<see cref="GrantGuard"/>).
 /// </summary>
 public class RoleService(
     IAuthServiceClient authService,
+    GrantGuard grantGuard,
     IAuditService auditService,
     ILogger<RoleService> logger) : IRoleService
 {
@@ -48,13 +50,17 @@ public class RoleService(
     public async Task<Result<RoleDto>> CreateRoleAsync(
         CreateRoleRequest request, int createdByUserId, CancellationToken ct = default)
     {
+        var grant = await grantGuard.CheckPermissionGrantAsync(request.PermissionIds, [], ct);
+        if (!grant.IsSuccess)
+            return Result<RoleDto>.Failure(grant.Error!, grant.ErrorCode);
+
         var result = await authService.CreateRoleAsync(
             new AuthCreateRole(request.Name, request.Description, request.PermissionIds), ct);
         if (!result.IsSuccess)
             return Map(result);
 
         var role = result.Value!;
-        await auditService.LogAsync(createdByUserId, "role.create", "Role", role.Id.ToString(),
+        await auditService.LogAppliedAsync(logger, createdByUserId, "role.create", "Role", role.Id.ToString(),
             newValues: JsonSerializer.Serialize(new { role.Name, Permissions = role.Permissions.Select(p => p.Name) }), ct: ct);
         logger.LogInformation("Role {RoleName} created by user {UserId}", role.Name, createdByUserId);
         return Map(result);
@@ -67,13 +73,18 @@ public class RoleService(
         if (!before.IsSuccess)
             return Map(before);
 
+        var grant = await grantGuard.CheckPermissionGrantAsync(
+            request.PermissionIds, before.Value!.Permissions.Select(p => p.Id).ToList(), ct);
+        if (!grant.IsSuccess)
+            return Result<RoleDto>.Failure(grant.Error!, grant.ErrorCode);
+
         var result = await authService.UpdateRoleAsync(
             roleId, new AuthUpdateRole(request.Description, request.IsActive, request.PermissionIds), ct);
         if (!result.IsSuccess)
             return Map(result);
 
-        await auditService.LogAsync(updatedByUserId, "role.update", "Role", roleId.ToString(),
-            oldValues: JsonSerializer.Serialize(new { before.Value!.IsActive, Permissions = before.Value.Permissions.Select(p => p.Name) }),
+        await auditService.LogAppliedAsync(logger, updatedByUserId, "role.update", "Role", roleId.ToString(),
+            oldValues: JsonSerializer.Serialize(new { before.Value.IsActive, Permissions = before.Value.Permissions.Select(p => p.Name) }),
             newValues: JsonSerializer.Serialize(new { result.Value!.IsActive, Permissions = result.Value.Permissions.Select(p => p.Name) }),
             ct: ct);
         return Map(result);
@@ -87,7 +98,7 @@ public class RoleService(
 
         var result = await authService.DeleteRoleAsync(roleId, ct);
         if (result.IsSuccess)
-            await auditService.LogAsync(deletedByUserId, "role.delete", "Role", roleId.ToString(),
+            await auditService.LogAppliedAsync(logger, deletedByUserId, "role.delete", "Role", roleId.ToString(),
                 oldValues: JsonSerializer.Serialize(new { role.Value!.Name }), ct: ct);
         return result;
     }

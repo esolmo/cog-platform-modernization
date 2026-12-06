@@ -21,11 +21,16 @@ Staff logins: auth-service users of type `Employee`. Ids and role ids are auth-s
 | `PUT` | `/api/users/{id}` | CanManageUsers | `PUT /api/users/{id}` (full profile and roles) |
 | `POST` | `/api/users/{id}/reset-password` | CanManageUsers | `POST /api/users/{id}/reset-password` |
 | `DELETE` | `/api/users/{id}` | CanManageUsers | `DELETE /api/users/{id}` (deactivate) |
-| `PUT` | `/api/users/{id}/roles` | CanManageRoles | `GET` then `PUT /api/users/{id}` with the new role ids |
+| `PUT` | `/api/users/{id}/roles` | CanManageRoles | `PUT /api/users/{id}/roles` (roles only; the profile is kept) |
 
 Users change their own password at auth-service (`PUT /api/users/{id}/password`); admin-service no longer has a `change-password` endpoint.
 
-The facade translates the shape only: `username` ↔ `loginName`, `maxAccessLevel` ↔ `maxLevel`, missing profile fields ↔ `""`. auth-service enforces the rules (unique login, last administrator, system roles, roles in use).
+The facade translates the shape (`username` ↔ `loginName`, `maxAccessLevel` ↔ `maxLevel`, missing profile fields ↔ `""`) and adds two rules of its own:
+
+- **Staff only.** Agent and customer logins answer `404` on every user endpoint here, so admin-ui cannot reset or deactivate them.
+- **No granting beyond your own access** (`GrantGuard`). auth-service lets only the Admin role manage users and roles, but it trusts admin-service, whose policies check permissions. So a caller who is not an administrator may add only roles and permissions whose permissions they hold themselves, and never the `Admin` role (`403 ESCALATION`). Roles and permissions already present may stay. Administrators may grant anything.
+
+auth-service enforces the rest (unique login, last administrator, system roles, roles in use).
 
 ### Roles (facade over auth-service)
 
@@ -43,7 +48,8 @@ Permission names are auth-service's (`Users.Manage`, `Wagers.Read`, ...): the na
 
 | Code | Status | Meaning |
 |---|---|---|
-| `NOT_FOUND` | 404 | No such user or role in auth-service |
+| `NOT_FOUND` | 404 | No such user (or not a staff login) or role in auth-service |
+| `ESCALATION` | 403 | Granting a role or permission beyond the caller's own access |
 | `INVALID_REQUEST`, `PERMISSION_NOT_FOUND`, `ROLE_NOT_FOUND` | 400 | auth-service rejected the content (messages included) |
 | `DUPLICATE_LOGIN`, `LAST_ADMIN`, `DUPLICATE_ROLE`, `SYSTEM_ROLE`, `ROLE_IN_USE` | 409 | auth-service's rules |
 | `AUTH_REJECTED` | 502 | auth-service refused admin-service itself: check the signing key and `TrustedServices` |
@@ -189,6 +195,8 @@ docker run -p 5030:8080 \
 
 - **Immutable audit log** — `AuditLogs` records `OldValues` and `NewValues` as JSON snapshots. Records are never updated or deleted. The `bigint` PK accommodates high-volume write scenarios.
 - **Calls to auth-service** — the `auth-service` HttpClient (`Services:AuthService:BaseUrl`, 15 s timeout) carries admin-service's own short-lived service token (`ServiceTokenHandler`) and the signed-in administrator's login in `X-Cog-Acting-User` (`ActingUserHandler`), so auth-service audits "alice via AdminService". auth-service accepts these calls because `AdminService` is in its `Security:UserAdministration:TrustedServices`.
+- **Readiness** — `/health/ready` checks only admin-service's database, not auth-service: an auth-service outage leaves configuration and audit pages working, while user and role calls answer `503 AUTH_UNAVAILABLE`.
+- **Audit after a remote change** — the change is applied in auth-service first; if admin-service's audit write then fails, the error is logged with the entry and the request still succeeds (auth-service's audit columns record who made the change).
 - **Audit log** — `AuditLogs.UserId` is the acting user's auth-service id and `Username` comes from the same token; migration `20261206100000_AuditLogUsesAuthIds` dropped the foreign key to `ApplicationUsers`. Rows written before it hold admin-service ids.
 - **Soft deletes** — deleting a user deactivates it in auth-service, which blocks login and revokes its refresh tokens without losing history.
 - **System configuration** — key/value pairs in `SystemConfigurations` replace the hard-coded constants in `Constants.asp` and the Delphi server config file. Changes are applied without a service restart.
