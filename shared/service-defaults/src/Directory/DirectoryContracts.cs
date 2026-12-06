@@ -34,6 +34,12 @@ public sealed record DirectoryWagerLimits(
 public sealed record DirectoryAgentSubtree(int AgentId, IReadOnlyList<int> AgentIds);
 
 /// <summary>
+/// An agent and every agent above it, nearest first: the agent itself, its parent, and so on up
+/// to the top (master) agent.
+/// </summary>
+public sealed record DirectoryAgentAncestry(int AgentId, IReadOnlyList<int> AgentIds);
+
+/// <summary>
 /// The ProblemDetails <c>type</c> of the directory's own 404. Any other 404 (a wrong base URL,
 /// an ingress or proxy) means the directory was not reached, so the client reports it as
 /// <see cref="DirectoryOutcome.Unavailable"/> rather than "not found".

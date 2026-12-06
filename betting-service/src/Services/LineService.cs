@@ -11,15 +11,28 @@ namespace BettingService.Services;
 
 public class LineService(BettingDbContext db, IMapper mapper, IAccountsDirectoryClient directory, ILogger<LineService> logger) : ILineService
 {
+    /// <summary>
+    /// The posted lines, or with <paramref name="agentId"/> the lines its customers are offered:
+    /// the shade of the nearest agent from it up to the master agent (<see cref="WagerPricing.ForAgent(LineSet, IReadOnlyList{int})"/>).
+    /// </summary>
     public async Task<Result<LineSetResponse>> GetLinesByGamePeriodAsync(int gamePeriodId, int? agentId, CancellationToken ct)
     {
+        List<int> agentChain = [];
+        if (agentId is { } agent)
+        {
+            var chain = await WagerService.AgentChainAsync(directory, agent, ct);
+            if (chain is null)
+                return Result<LineSetResponse>.Failure("accounts-service is unavailable; please retry.", "ACCOUNTS_UNAVAILABLE");
+            agentChain = chain;
+        }
+
         var lineSet = await db.LineSets
             .AsNoTracking()
-            .Include(l => l.Shades.Where(s => s.AgentId == agentId))
+            .Include(l => l.Shades.Where(s => agentChain.Contains(s.AgentId)))
             .FirstOrDefaultAsync(l => l.GamePeriodId == gamePeriodId, ct);
 
         if (lineSet is null) return Result<LineSetResponse>.Failure("Lines not found", "NOT_FOUND");
-        var offered = agentId is { } agent ? WagerPricing.ForAgent(lineSet, agent) : lineSet;
+        var offered = agentId is not null ? WagerPricing.ForAgent(lineSet, agentChain) : lineSet;
         return Result<LineSetResponse>.Success(mapper.Map<LineSetResponse>(offered));
     }
 

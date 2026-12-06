@@ -320,6 +320,37 @@ public class WagersIntegrationTests : IAsyncLifetime
     // ── Agent line shades ────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task Shade_IsInheritedBySubAgentsWithoutTheirOwn()
+    {
+        var (_, periodId) = await _factory.SeedGameAsync();   // home ML −150
+        const int subAgent = BettingApiFactory.BaseAgentId + 100;
+        _factory.Directory.AddAgent(subAgent, parentAgentId: BettingApiFactory.BaseAgentId);
+        await _factory.SeedCustomerAsync(8, agentId: subAgent);
+
+        (await _client.PostAsJsonAsync($"/api/lines/{periodId}/shade", new
+        {
+            AgentId = BettingApiFactory.BaseAgentId, HomeMoneyLineAdjustment = -10m
+        })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var offered = await _client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/lines/{periodId}?agentId={subAgent}");
+        offered.GetProperty("homeMoneyLine").GetDecimal().Should().Be(-160m);
+
+        var quote = await _client.PostAsJsonAsync("/api/wagers/quote", new
+        {
+            CustomerId = 8, WagerType = 1, RiskAmount = 160m,
+            Items = new[] { new { GamePeriodId = periodId, ItemType = 2, Side = 1 } }
+        });
+        quote.StatusCode.Should().Be(HttpStatusCode.OK, await quote.Content.ReadAsStringAsync());
+        (await quote.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>())
+            .GetProperty("items")[0].GetProperty("lineAtTimeOfWager").GetDecimal().Should().Be(-160m);
+
+        _factory.Directory.Available = false;
+        (await _client.GetAsync($"/api/lines/{periodId}?agentId={subAgent}")).StatusCode
+            .Should().Be(HttpStatusCode.ServiceUnavailable);
+        _factory.Directory.Available = true;
+    }
+
+    [Fact]
     public async Task Shade_PricesItsAgentsCustomers_AndTheLinesEndpointShowsItToLinesManagers()
     {
         var (_, periodId) = await _factory.SeedGameAsync();   // home −3, ML −150/+130

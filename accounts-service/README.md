@@ -82,6 +82,7 @@ agents (finding #20). Service tokens only; user tokens get 403.
 | GET | `/api/directory/customers/{id}` | `DirectoryCustomer`: id, loginName, agentId, status, `canWager`, wager limits |
 | GET | `/api/directory/customers/by-login/{loginName}` | same |
 | GET | `/api/directory/agents/{id}/subtree` | `DirectoryAgentSubtree`: the agent and every agent below it |
+| GET | `/api/directory/agents/{id}/ancestry` | `DirectoryAgentAncestry`: the agent and every agent above it, nearest first (betting-service shade inheritance) |
 
 `canWager` is true only when the customer is active and its status is `Active`.
 `wagerLimits` is `null` when the customer has no limits configured (no restriction); in a
@@ -93,13 +94,13 @@ limits object, a maximum of `0` means **no limit** for that wager type, as in be
 
 Callers use `IAccountsDirectoryClient` from `shared/service-defaults`
 (`services.AddAccountsDirectoryClient(configuration)`). It caches successful lookups
-(customers 30 s, subtrees 60 s; configurable under `Services:AccountsService:Directory`), never
+(customers 30 s, subtrees and ancestries 60 s; configurable under `Services:AccountsService:Directory`), never
 caches "not found" or failures, and reports an outage as `Unavailable` rather than guessing.
 Callers should answer 503 in that case. Concurrent misses for the same key share one request.
 Failures are counted on the `cog.directory.failures` metric (meter `Cog.Directory`) and logged at
 Error at most once every 30 s (Debug otherwise), so an outage does not flood the log.
 
-The subtree is read one level per query (only the subtree's rows), at most 64 levels deep.
+The subtree is read one level per query (only the subtree's rows), at most 64 levels deep; the ancestry one parent per query, also at most 64, stopping at a cycle or a missing parent.
 
 ## Transaction Types
 
