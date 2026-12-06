@@ -99,6 +99,7 @@ public class WagerService(
                 GamePeriodId      = item.GamePeriodId,
                 ItemType          = item.ItemType,
                 Side              = item.Side,
+                LegNumber         = index + 1,
                 LineAtTimeOfWager = legLines[index],
                 PointsAtTimeOfWager = legPoints[index]
             }).ToList()
@@ -384,8 +385,8 @@ public class WagerService(
 
         foreach (var wager in wagers)
         {
-            // Skip if any leg is still pending (multi-game parlay waiting on another game)
-            if (wager.Items.Any(i => i.Status == WagerItemStatus.Pending)) continue;
+            // Skip wagers still waiting on another game (a parlay leg, an if-bet leg the chain reaches).
+            if (!WagerGradingEngine.IsDecided(wager)) continue;
 
             var (status, payout) = WagerGradingEngine.GradeWager(wager);
             wager.Status      = status;

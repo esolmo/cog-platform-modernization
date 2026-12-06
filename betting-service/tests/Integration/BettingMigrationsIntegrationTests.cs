@@ -185,6 +185,84 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
         (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AddPointsAtTimeOfWager.Id);
     }
 
+    // ── Teaser and if-bet terms ─────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task AddTeaserAndIfBetTerms_NumbersExistingLegsByIdWithinTheirWager()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.GetService<IMigrator>().MigrateAsync(AddPointsAtTimeOfWager.Id);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO [SportTypes] (Name, Code, DisplayOrder) VALUES ('Football', 'FB', 1);
+            INSERT INTO [Games] (SportTypeId, HomeTeam, AwayTeam, GameDate, Status, CreatedAt)
+                VALUES (SCOPE_IDENTITY(), 'H', 'A', SYSUTCDATETIME(), 1, SYSUTCDATETIME());
+            INSERT INTO [GamePeriods] (GameId, PeriodDescription, PeriodNumber) VALUES (SCOPE_IDENTITY(), 'Full Game', 0);
+            DECLARE @period int = SCOPE_IDENTITY();
+            INSERT INTO [Wagers] (CustomerId, AgentId, CustomerLoginName, WagerType, Status, RiskAmount, WinAmount, CreatedAt)
+                VALUES (1, 1, 'c', 2, 1, 10, 26, SYSUTCDATETIME()), (1, 1, 'c', 1, 1, 11, 10, SYSUTCDATETIME());
+            DECLARE @first int = (SELECT MIN(Id) FROM [Wagers]), @second int = (SELECT MAX(Id) FROM [Wagers]);
+            INSERT INTO [WagerItems] (WagerId, GamePeriodId, ItemType, Side, LineAtTimeOfWager, Status) VALUES
+                (@first, @period, 2, 1, -110, 1), (@second, @period, 2, 1, -110, 1),
+                (@first, @period, 2, 2, -110, 1);
+            """);
+
+        await db.Database.MigrateAsync();
+
+        var legs = await db.Database.SqlQueryRaw<int>(
+            "SELECT LegNumber AS [Value] FROM [WagerItems] ORDER BY Id").ToListAsync();
+        legs.Should().Equal(1, 1, 2);
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AddTeaserAndIfBetTerms.Id);
+    }
+
+    [Fact]
+    public async Task AddTeaserAndIfBetTerms_Completes_WhenTheSqlScriptAddedTheColumnsFirst()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.GetService<IMigrator>().MigrateAsync(AddPointsAtTimeOfWager.Id);
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE [Wagers] ADD [ContinueOnPush] bit NOT NULL CONSTRAINT [DF_Wagers_ContinueOnPush] DEFAULT CAST(0 AS bit),
+                                     [TeaserTerms] nvarchar(max) NULL;
+            ALTER TABLE [WagerItems] ADD [LegNumber] int NOT NULL CONSTRAINT [DF_WagerItems_LegNumber] DEFAULT 0,
+                                         [RiskAmount] decimal(18,2) NULL, [WinAmount] decimal(18,2) NULL;
+            """);
+
+        await db.Database.MigrateAsync();
+
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AddTeaserAndIfBetTerms.Id);
+    }
+
+    [Fact]
+    public async Task TeaserTerms_RoundTripThroughTheJsonColumn_AndTheMigrationRollsBack()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+        db.Wagers.Add(new Wager
+        {
+            CustomerId = 1, AgentId = 1, CustomerLoginName = "c", WagerType = WagerType.Teaser, RiskAmount = 110m,
+            WinAmount = 100m, ContinueOnPush = true,
+            Teaser = new TeaserTerms
+            {
+                Ties = TeaserTieRule.Loss,
+                PayCard = [new TeaserPayout { Legs = 2, Price = -110m }, new TeaserPayout { Legs = 3, Price = 160m }]
+            }
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var stored = await db.Wagers.SingleAsync();
+        stored.ContinueOnPush.Should().BeTrue();
+        stored.Teaser!.Ties.Should().Be(TeaserTieRule.Loss);
+        stored.Teaser.PayCard.Select(p => (p.Legs, p.Price)).Should().Equal((2, -110m), (3, 160m));
+
+        await db.GetService<IMigrator>().MigrateAsync(AddPointsAtTimeOfWager.Id);
+        (await db.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS [Value] FROM sys.columns WHERE object_id = OBJECT_ID('Wagers') AND name = 'TeaserTerms'").SingleAsync())
+            .Should().Be(0);
+    }
+
     // ── Column defaults vs. explicit values ───────────────────────────────────────
 
     [Fact]

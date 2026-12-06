@@ -5,6 +5,12 @@ public class WagerItem
     public int Id { get; set; }
     public int WagerId { get; set; }
     public int GamePeriodId { get; set; }
+
+    /// <summary>
+    /// The leg's position in the wager, from 1 (0 for legs placed before it was recorded). An
+    /// if-bet's legs play in this order.
+    /// </summary>
+    public int LegNumber { get; set; }
     public WagerItemType ItemType { get; set; }
     public WagerSide Side { get; set; }
     /// <summary>The price (American odds) the leg was accepted at.</summary>
@@ -16,6 +22,12 @@ public class WagerItem
     /// which can move after the wager is placed.
     /// </summary>
     public decimal? PointsAtTimeOfWager { get; set; }
+
+    /// <summary>If-bets only: what this leg risks when it is reached (legacy item AmountWagered).</summary>
+    public decimal? RiskAmount { get; set; }
+
+    /// <summary>If-bets only: what this leg wins (legacy item ToWinAmount).</summary>
+    public decimal? WinAmount { get; set; }
     public WagerItemStatus Status { get; set; } = WagerItemStatus.Pending;
     public int? HomeScore { get; set; }
     public int? AwayScore { get; set; }
