@@ -197,7 +197,8 @@ public class WagerService(
     }
 
     /// <summary>A leg as accepted: its price, its points (teased for a teaser), and for an if-bet its own amounts.</summary>
-    private sealed record PricedLeg(decimal Line, decimal? Points, decimal? RiskAmount, decimal? WinAmount);
+    /// <param name="Line">Null only for a teaser leg on a market with no posted price.</param>
+    private sealed record PricedLeg(decimal? Line, decimal? Points, decimal? RiskAmount, decimal? WinAmount);
 
     private sealed record PricedWager(
         Dictionary<int, GamePeriod> Periods, List<PricedLeg> Legs, decimal WinAmount, TeaserTerms? Teaser);
@@ -266,7 +267,8 @@ public class WagerService(
         foreach (var item in request.Items)
         {
             var offered = offeredLines[item.GamePeriodId];
-            var (line, error) = WagerPricing.GetLine(offered, item.ItemType, item.Side);
+            // A teaser pays from its pay card, so its legs need points but not a price.
+            var (line, error) = WagerPricing.GetLine(offered, item.ItemType, item.Side, requirePrice: teaser is null);
             if (error is not null)
                 return Refuse("MARKET_NOT_OFFERED", error);
             var points = WagerPricing.GetPoints(offered, item.ItemType);
@@ -282,7 +284,7 @@ public class WagerService(
 
             legs.Add(request.WagerType == WagerType.IfBet
                 ? new PricedLeg(line!.Value, points, request.RiskAmount, WagerPricing.StraightWinAmount(request.RiskAmount, line.Value))
-                : new PricedLeg(line!.Value, points, null, null));
+                : new PricedLeg(line, points, null, null));
         }
 
         if (teaser is not null)
@@ -303,7 +305,7 @@ public class WagerService(
         }
 
         var winAmount = CapParlayWin(customer.WagerLimits, request.WagerType,
-            WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legs.Select(l => l.Line).ToList()));
+            WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legs.Select(l => l.Line!.Value).ToList()));
         return Result<PricedWager>.Success(new PricedWager(periods, legs, winAmount, null));
     }
 

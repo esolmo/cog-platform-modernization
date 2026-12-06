@@ -335,6 +335,43 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
             .Should().Be(0);
     }
 
+    [Fact]
+    public async Task AllowUnpricedTeaserLegs_CompletesAfterTheScript_StoresAnUnpricedLeg_AndRollsBackOnlyWithoutOne()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.GetService<IMigrator>().MigrateAsync(AddCustomerTeasers.Id);
+        await db.Database.ExecuteSqlRawAsync(AllowUnpricedTeaserLegs.AllowNullSql);
+
+        await db.Database.MigrateAsync();
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AllowUnpricedTeaserLegs.Id);
+
+        var sport = new SportType { Name = "Unpriced sport", Code = "UP" };
+        var period = new GamePeriod
+        {
+            Game = new Game { SportType = sport, HomeTeam = "H", AwayTeam = "A", GameDate = DateTime.UtcNow },
+            PeriodDescription = "Full Game"
+        };
+        db.Wagers.Add(new Wager
+        {
+            CustomerId = 1, AgentId = 1, CustomerLoginName = "c", WagerType = WagerType.Teaser, RiskAmount = 110m, WinAmount = 100m,
+            Items = [new WagerItem { GamePeriod = period, ItemType = WagerItemType.Spread, Side = WagerSide.Home, PointsAtTimeOfWager = 3m }]
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        (await db.WagerItems.SingleAsync()).LineAtTimeOfWager.Should().BeNull();
+
+        var refused = async () => await db.GetService<IMigrator>().MigrateAsync(AddCustomerTeasers.Id);
+        (await refused.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(AllowUnpricedTeaserLegs.UnpricedLegsError);
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AllowUnpricedTeaserLegs.Id, "the refused rollback changed nothing");
+
+        await db.Database.ExecuteSqlRawAsync("UPDATE WagerItems SET LineAtTimeOfWager = -110");
+        await db.GetService<IMigrator>().MigrateAsync(AddCustomerTeasers.Id);
+        (await db.Database.SqlQueryRaw<bool>(
+            "SELECT is_nullable AS [Value] FROM sys.columns WHERE object_id = OBJECT_ID('WagerItems') AND name = 'LineAtTimeOfWager'").SingleAsync())
+            .Should().BeFalse();
+    }
+
     // ── Column defaults vs. explicit values ───────────────────────────────────────
 
     [Fact]

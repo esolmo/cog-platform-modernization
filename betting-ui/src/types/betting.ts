@@ -90,7 +90,8 @@ export interface WagerItem {
   periodDescription: string
   itemType: WagerItemType
   side: WagerSide
-  lineAtTimeOfWager: number
+  /** Null only for a teaser leg on a market with no posted price (a teaser pays from its pay card). */
+  lineAtTimeOfWager: number | null
   /** Home team's spread or the total when accepted; null for moneylines. Grading uses it. */
   pointsAtTimeOfWager: number | null
   /** If-bets: what the leg risks and wins; null for other types. */
@@ -123,7 +124,8 @@ export interface WagerQuoteItem {
   gamePeriodId: number
   itemType: WagerItemType
   side: WagerSide
-  lineAtTimeOfWager: number
+  /** Null only for a teaser leg on a market with no posted price (a teaser pays from its pay card). */
+  lineAtTimeOfWager: number | null
   /** For a teaser leg, the teased points it is graded at. */
   pointsAtTimeOfWager: number | null
   /** If-bets: what the leg risks and wins; null for other types. */

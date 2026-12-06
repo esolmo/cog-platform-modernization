@@ -45,6 +45,13 @@ describe('formatWagerLeg', () => {
   it('leaves the points out when none were recorded', () => {
     expect(formatWagerLeg(leg({ pointsAtTimeOfWager: null }))).toBe('Team A (-110)')
   })
+
+  it('leaves the price out of a teaser leg accepted without one', () => {
+    expect(formatWagerLeg(leg({ lineAtTimeOfWager: null, pointsAtTimeOfWager: 2.5 }))).toBe('Team A +2.5')
+    expect(formatWagerLeg(leg({ itemType: 'Total', side: 'Under', lineAtTimeOfWager: null, pointsAtTimeOfWager: 46 }))).toBe(
+      'Under 46',
+    )
+  })
 })
 
 describe('formatQuotedLeg', () => {
@@ -62,6 +69,12 @@ describe('formatQuotedLeg', () => {
     expect(
       formatQuotedLeg(draft, { gamePeriodId: 1, itemType: 'Spread', side: 'Away', lineAtTimeOfWager: -115, pointsAtTimeOfWager: -4, riskAmount: null, winAmount: null }),
     ).toBe('Team B +4 (-115)')
+  })
+
+  it('shows no price when the quote has none', () => {
+    expect(
+      formatQuotedLeg(draft, { gamePeriodId: 1, itemType: 'Spread', side: 'Away', lineAtTimeOfWager: null, pointsAtTimeOfWager: -10, riskAmount: null, winAmount: null }),
+    ).toBe('Team B +10')
   })
 
   it('shows the posted price until a quote arrives', () => {

@@ -7,6 +7,11 @@ import { bettingApi } from '@/api/bettingApi'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 import type { Game, GamePeriod, WagerItemType, WagerSide } from '@/types/betting'
 
+/** " (-110)" after a spread or total, or nothing when it has no posted price (teasers only). */
+function priceLabel(juice: number | null): string {
+  return juice === null ? '' : ` (${juice})`
+}
+
 export function GameSelectionPage(): React.ReactElement {
   const { sportId } = useParams<{ sportId: string }>()
   const navigate = useNavigate()
@@ -79,14 +84,14 @@ export function GameSelectionPage(): React.ReactElement {
                             data-testid="line-button"
                             className="w-full rounded bg-gray-100 px-2 py-1 text-xs hover:bg-blue-100 hover:text-blue-800"
                           >
-                            {lines.spread! > 0 ? '+' : ''}{(lines.spread! * -1).toFixed(1)} ({lines.spreadJuice})
+                            {lines.spread! > 0 ? '+' : ''}{(lines.spread! * -1).toFixed(1)}{priceLabel(lines.spreadJuice)}
                           </button>
                           <button
                             onClick={() => handleSelectLine(game, period, 'Spread', 'Home', lines.spread!)}
                             data-testid="line-button"
                             className="w-full rounded bg-gray-100 px-2 py-1 text-xs hover:bg-blue-100 hover:text-blue-800"
                           >
-                            {lines.spread! > 0 ? '+' : ''}{lines.spread!.toFixed(1)} ({lines.spreadJuice})
+                            {lines.spread! > 0 ? '+' : ''}{lines.spread!.toFixed(1)}{priceLabel(lines.spreadJuice)}
                           </button>
                         </div>
                       )}
@@ -112,13 +117,13 @@ export function GameSelectionPage(): React.ReactElement {
                             onClick={() => handleSelectLine(game, period, 'Total', 'Over', lines.total!)}
                             className="w-full rounded bg-gray-100 px-2 py-1 text-xs hover:bg-blue-100 hover:text-blue-800"
                           >
-                            O {lines.total} ({lines.overJuice})
+                            O {lines.total}{priceLabel(lines.overJuice)}
                           </button>
                           <button
                             onClick={() => handleSelectLine(game, period, 'Total', 'Under', lines.total!)}
                             className="w-full rounded bg-gray-100 px-2 py-1 text-xs hover:bg-blue-100 hover:text-blue-800"
                           >
-                            U {lines.total} ({lines.underJuice})
+                            U {lines.total}{priceLabel(lines.underJuice)}
                           </button>
                         </div>
                       )}
