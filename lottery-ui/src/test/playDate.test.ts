@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { firstOpenPlayDate, parseUtc } from '../lib/playDate';
-
-const draw2200 = { drawingDate: '2026-12-05T22:00:00', minutesToDraw: 5 };
+import { drawingPlayDate, formatDrawingTime, parseUtc } from '../lib/playDate';
 
 describe('parseUtc', () => {
   it('reads a time without a zone as UTC', () => {
@@ -14,33 +12,21 @@ describe('parseUtc', () => {
   });
 });
 
-describe('firstOpenPlayDate', () => {
-  it('is today while sales are open', () => {
-    expect(firstOpenPlayDate(draw2200, new Date('2026-12-05T21:54:59Z'))).toBe('2026-12-05');
+describe('drawingPlayDate', () => {
+  it("is the drawing's own UTC day", () => {
+    expect(drawingPlayDate({ drawingDate: '2026-12-09T22:00:00' })).toBe('2026-12-09');
   });
 
-  it('is tomorrow once sales have closed, before the draw', () => {
-    expect(firstOpenPlayDate(draw2200, new Date('2026-12-05T21:55:00Z'))).toBe('2026-12-06');
+  it('uses the UTC day when the time carries an offset', () => {
+    // 23:30 at UTC-03:00 is 02:30 the next day in UTC.
+    expect(drawingPlayDate({ drawingDate: '2026-12-31T23:30:00-03:00' })).toBe('2027-01-01');
   });
+});
 
-  it('is tomorrow after the draw, up to midnight UTC', () => {
-    expect(firstOpenPlayDate(draw2200, new Date('2026-12-05T23:59:59Z'))).toBe('2026-12-06');
-  });
-
-  it('uses the UTC day, not the drawing date itself', () => {
-    expect(firstOpenPlayDate(draw2200, new Date('2026-12-09T08:00:00Z'))).toBe('2026-12-09');
-  });
-
-  it('rolls over month ends', () => {
-    expect(firstOpenPlayDate(draw2200, new Date('2026-12-31T22:30:00Z'))).toBe('2027-01-01');
-  });
-
-  it('handles a drawing just after midnight whose sales close the previous evening', () => {
-    const draw0003 = { drawingDate: '2026-12-05T00:03:00Z', minutesToDraw: 10 };
-    // Sales for today's 00:03 draw closed at 23:53 yesterday.
-    expect(firstOpenPlayDate(draw0003, new Date('2026-12-05T00:00:00Z'))).toBe('2026-12-06');
-    expect(firstOpenPlayDate(draw0003, new Date('2026-12-05T23:52:00Z'))).toBe('2026-12-06');
-    // ...and tomorrow's closed at 23:53 today, so the next open one is the day after.
-    expect(firstOpenPlayDate(draw0003, new Date('2026-12-05T23:54:00Z'))).toBe('2026-12-07');
+describe('formatDrawingTime', () => {
+  it('shows the UTC time whatever the browser zone', () => {
+    const text = formatDrawingTime({ drawingDate: '2026-12-09T22:00:00' });
+    expect(text).toMatch(/UTC$/);
+    expect(text).toMatch(/10:00|22:00/);
   });
 });

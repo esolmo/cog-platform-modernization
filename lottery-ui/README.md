@@ -17,9 +17,10 @@ Pick3 and Pick4 lottery ticket purchasing single-page application. Replaces the 
 | `/history` | HistoryPage | Customer's past tickets |
 | `/tickets/:id` | TicketDetailPage | Ticket detail with picks and status |
 
-**Play date:** a drawing recurs daily at its UTC time of day, and sales close `minutesToDraw` minutes before it.
-PickPage sets the play date (UTC) to the first day the selected drawing still sells tickets (`src/lib/playDate.ts`),
-the same rule lottery-service applies before answering `SALES_CLOSED`. Changing the drawing resets the date.
+**Play date:** each drawing is one dated draw, and lottery-service lists only those still on sale.
+PickPage sets the play date (UTC) to the selected drawing's own day (`src/lib/playDate.ts`) and shows drawing times
+in UTC. A failed purchase shows lottery-service's reason; when the drawing has closed meanwhile (`SALES_CLOSED`,
+`DRAWING_EXPIRED`, `DRAWING_NOT_FOUND`) the drawing list is reloaded (`src/lib/purchaseError.ts`).
 
 ---
 

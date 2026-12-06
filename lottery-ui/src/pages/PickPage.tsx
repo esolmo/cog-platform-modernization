@@ -5,7 +5,8 @@ import { useForm, useFieldArray } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { lotteryApi, DrawingDetail, PurchaseRequest } from '../api/lottery';
-import { firstOpenPlayDate } from '../lib/playDate';
+import { drawingPlayDate, formatDrawingTime } from '../lib/playDate';
+import { isStaleDrawingError, purchaseErrorMessage } from '../lib/purchaseError';
 
 const pickSchema = z.object({
   number1: z.coerce.number().int().min(0).max(9),
@@ -29,7 +30,7 @@ export default function PickPage() {
   const navigate = useNavigate();
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const { data: drawings, isLoading } = useQuery({
+  const { data: drawings, isLoading, refetch: refetchDrawings } = useQuery({
     queryKey: ['drawings', gameId],
     queryFn: () => lotteryApi.getDrawings(Number(gameId)),
     enabled: !!gameId,
@@ -45,13 +46,18 @@ export default function PickPage() {
 
   const { fields, append, remove } = useFieldArray({ control, name: 'picks' });
 
-  // The play date follows the drawing: the first day its sales are still open (UTC),
-  // so the default never asks lottery-service for a drawing that has already closed.
+  // The play date follows the drawing: each drawing is one dated draw, so its play date is
+  // the day it is drawn (UTC). A drawing that dropped out of a refreshed list is replaced by
+  // the first one still on sale.
   const selectedDrawingId = watch('drawingDetailId');
   useEffect(() => {
     if (!drawings?.length) return;
-    const drawing = drawings.find((d) => d.id === Number(selectedDrawingId)) ?? drawings[0];
-    setValue('dateToPlay', firstOpenPlayDate(drawing, new Date()));
+    let drawing = drawings.find((d) => d.id === Number(selectedDrawingId));
+    if (!drawing) {
+      drawing = drawings[0];
+      if (selectedDrawingId !== undefined) setValue('drawingDetailId', drawing.id);
+    }
+    setValue('dateToPlay', drawingPlayDate(drawing));
   }, [drawings, selectedDrawingId, setValue]);
 
   const isPick4 = Number(gameId) === 2;
@@ -61,6 +67,10 @@ export default function PickPage() {
     onSuccess: (ticket) => {
       setSuccessMessage(`Ticket #${ticket.id} purchased! Total: $${ticket.total.toFixed(2)}`);
       setTimeout(() => navigate('/history'), 2000);
+    },
+    onError: (error) => {
+      // The drawing closed while the page was open: offer only those still on sale.
+      if (isStaleDrawingError(error)) void refetchDrawings();
     },
   });
 
@@ -98,7 +108,7 @@ export default function PickPage() {
 
         {purchaseMutation.isError && (
           <div className="mb-4 p-4 bg-red-100 text-red-800 rounded-lg border border-red-300">
-            Purchase failed. Please check your balance and try again.
+            {purchaseErrorMessage(purchaseMutation.error)}
           </div>
         )}
 
@@ -115,7 +125,7 @@ export default function PickPage() {
                 >
                   {drawings?.map((d: DrawingDetail) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} — {new Date(d.drawingDate).toLocaleString()}
+                      {d.name} — {formatDrawingTime(d)}
                     </option>
                   ))}
                 </select>
