@@ -77,6 +77,24 @@ export interface Wager {
   items: WagerItem[]
 }
 
+/** One leg as placing the wager now would accept it (the customer's agent shade included). */
+export interface WagerQuoteItem {
+  gamePeriodId: number
+  itemType: WagerItemType
+  side: WagerSide
+  lineAtTimeOfWager: number
+  pointsAtTimeOfWager: number | null
+}
+
+/** POST /wagers/quote: the prices and to-win, without placing anything. */
+export interface WagerQuote {
+  customerId: number
+  wagerType: WagerType
+  riskAmount: number
+  winAmount: number
+  items: WagerQuoteItem[]
+}
+
 export interface CreateWagerRequest {
   customerId: number
   wagerType: WagerType

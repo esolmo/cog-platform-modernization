@@ -33,6 +33,24 @@ public class WagersController(IWagerService wagerService) : ControllerBase
         return CreatedAtAction(nameof(GetWager), new { id = result.Value!.Id }, result.Value);
     }
 
+    /// <summary>
+    /// The prices and to-win placing this wager now would accept (the customer's agent shade
+    /// included), without placing it or holding money. Same checks and errors as placing.
+    /// </summary>
+    [HttpPost("quote")]
+    [ProducesResponseType(typeof(WagerQuoteResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> QuoteWager(
+        [FromBody] CreateWagerRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await wagerService.QuoteWagerAsync(request, cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error, result.ErrorCode);
+    }
+
     [HttpGet("{id:int}")]
     [ProducesResponseType(typeof(WagerResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

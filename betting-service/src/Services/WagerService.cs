@@ -47,22 +47,10 @@ public class WagerService(
         if (!WagerPricing.SupportedWagerTypes.Contains(request.WagerType))
             return Fail("NOT_SUPPORTED", $"{request.WagerType} wagers are not available yet.");
 
-        var lookup = await directory.GetCustomerAsync(request.CustomerId, ct);
-        if (lookup.Outcome == DirectoryOutcome.Unavailable)
-            return AccountsUnavailable<WagerResponse>();
-        if (lookup.Outcome == DirectoryOutcome.NotFound)
-            return Fail("NOT_FOUND", "Customer not found");
-        var customer = lookup.Value!;
-
-        var scope = await access.GetScopeAsync(Caller, ct);
-        if (scope.IsUnavailable)
-            return AccountsUnavailable<WagerResponse>();
-        if (!scope.CanSeeCustomer(customer.Id, customer.AgentId))
-        {
-            // Same answer as an unknown customer, so callers cannot probe which customer ids exist.
-            logger.LogWarning("Wager refused: {Caller} may not wager for customer {CustomerId}", Caller.AuditName, customer.Id);
-            return Fail("NOT_FOUND", "Customer not found");
-        }
+        var found = await FindCustomerForCallerAsync(request.CustomerId, ct);
+        if (!found.IsSuccess)
+            return Fail(found.ErrorCode!, found.Error!);
+        var customer = found.Value!;
 
         // Idempotent replay (only ever for the same customer).
         if (request.IdempotencyKey is not null)
@@ -74,42 +62,10 @@ public class WagerService(
                     : Fail("IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for another customer.");
         }
 
-        if (!customer.CanWager)
-            return Fail("CUSTOMER_INACTIVE", "Customer account is not active");
-
-        var limitCheck = ValidateWagerLimits(customer.WagerLimits, request);
-        if (!limitCheck.IsSuccess) return limitCheck;
-
-        if (request.Items.Select(i => i.GamePeriodId).Distinct().Count() != request.Items.Count)
-            return Fail("DUPLICATE_LEG", "A wager cannot contain the same game period twice.");
-
-        var periodIds = request.Items.Select(i => i.GamePeriodId).ToList();
-        var periods = await db.GamePeriods
-            .Include(gp => gp.LineSet)
-            .Include(gp => gp.Game)
-            .Where(gp => periodIds.Contains(gp.Id))
-            .ToDictionaryAsync(gp => gp.Id, ct);
-
-        if (periods.Count != periodIds.Count)
-            return Fail("GAME_NOT_FOUND", "One or more games not found");
-
-        var now = clock.GetUtcNow().UtcDateTime;
-        if (periods.Values.Any(p => p.LineSet is null || p.Game.Status != GameStatus.Upcoming))
-            return Fail("GAME_OFFLINE", "One or more games are not available for wagering");
-        if (periods.Values.Any(p => p.Game.GameDate <= now))
-            return Fail("GAME_STARTED", "One or more games have already started.");
-
-        var legLines = new List<decimal>(request.Items.Count);
-        foreach (var item in request.Items)
-        {
-            var (line, error) = WagerPricing.GetLine(periods[item.GamePeriodId].LineSet!, item.ItemType, item.Side);
-            if (error is not null)
-                return Fail("MARKET_NOT_OFFERED", error);
-            legLines.Add(line!.Value);
-        }
-
-        var winAmount    = CapParlayWin(customer.WagerLimits, request.WagerType,
-                               WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legLines));
+        var priced = await PriceAsync(request, customer, ct);
+        if (!priced.IsSuccess)
+            return Fail(priced.ErrorCode!, priced.Error!);
+        var (periods, legLines, legPoints, winAmount) = priced.Value!;
 
         var ticketNumber = CreateTicketNumber(customer.Id, request.IdempotencyKey);
         var reference    = LedgerReference(ticketNumber);
@@ -144,7 +100,7 @@ public class WagerService(
                 ItemType          = item.ItemType,
                 Side              = item.Side,
                 LineAtTimeOfWager = legLines[index],
-                PointsAtTimeOfWager = WagerPricing.GetPoints(periods[item.GamePeriodId].LineSet!, item.ItemType)
+                PointsAtTimeOfWager = legPoints[index]
             }).ToList()
         };
 
@@ -176,6 +132,115 @@ public class WagerService(
         foreach (var item in wager.Items)
             item.GamePeriod = periods[item.GamePeriodId];
         return Result<WagerResponse>.Success(mapper.Map<WagerResponse>(wager));
+    }
+
+    public async Task<Result<WagerQuoteResponse>> QuoteWagerAsync(CreateWagerRequest request, CancellationToken ct)
+    {
+        if (!WagerPricing.SupportedWagerTypes.Contains(request.WagerType))
+            return Result<WagerQuoteResponse>.Failure($"{request.WagerType} wagers are not available yet.", "NOT_SUPPORTED");
+
+        var found = await FindCustomerForCallerAsync(request.CustomerId, ct);
+        if (!found.IsSuccess)
+            return Result<WagerQuoteResponse>.Failure(found.Error!, found.ErrorCode);
+
+        var priced = await PriceAsync(request, found.Value!, ct);
+        if (!priced.IsSuccess)
+            return Result<WagerQuoteResponse>.Failure(priced.Error!, priced.ErrorCode);
+        var (_, legLines, legPoints, winAmount) = priced.Value!;
+
+        return Result<WagerQuoteResponse>.Success(new WagerQuoteResponse
+        {
+            CustomerId = request.CustomerId,
+            WagerType  = request.WagerType,
+            RiskAmount = request.RiskAmount,
+            WinAmount  = winAmount,
+            Items = request.Items.Select((item, index) => new WagerQuoteItemResponse
+            {
+                GamePeriodId        = item.GamePeriodId,
+                ItemType            = item.ItemType,
+                Side                = item.Side,
+                LineAtTimeOfWager   = legLines[index],
+                PointsAtTimeOfWager = legPoints[index]
+            }).ToList()
+        });
+    }
+
+    /// <summary>The customer, if it exists and the caller may wager for it (an unknown and a hidden customer both answer NOT_FOUND).</summary>
+    private async Task<Result<DirectoryCustomer>> FindCustomerForCallerAsync(int customerId, CancellationToken ct)
+    {
+        var lookup = await directory.GetCustomerAsync(customerId, ct);
+        if (lookup.Outcome == DirectoryOutcome.Unavailable)
+            return AccountsUnavailable<DirectoryCustomer>();
+        if (lookup.Outcome == DirectoryOutcome.NotFound)
+            return Result<DirectoryCustomer>.Failure("Customer not found", "NOT_FOUND");
+        var customer = lookup.Value!;
+
+        var scope = await access.GetScopeAsync(Caller, ct);
+        if (scope.IsUnavailable)
+            return AccountsUnavailable<DirectoryCustomer>();
+        if (!scope.CanSeeCustomer(customer.Id, customer.AgentId))
+        {
+            // Same answer as an unknown customer, so callers cannot probe which customer ids exist.
+            logger.LogWarning("Wager refused: {Caller} may not wager for customer {CustomerId}", Caller.AuditName, customer.Id);
+            return Result<DirectoryCustomer>.Failure("Customer not found", "NOT_FOUND");
+        }
+        return Result<DirectoryCustomer>.Success(customer);
+    }
+
+    private sealed record PricedWager(
+        Dictionary<int, GamePeriod> Periods, List<decimal> LegLines, List<decimal?> LegPoints, decimal WinAmount);
+
+    /// <summary>
+    /// Every check placement makes before money moves, and the price: each leg at the lines the
+    /// customer's agent offers (its shade, if any). Placing and quoting share it, so a quote is
+    /// exactly what placing the same wager now would accept.
+    /// </summary>
+    private async Task<Result<PricedWager>> PriceAsync(CreateWagerRequest request, DirectoryCustomer customer, CancellationToken ct)
+    {
+        static Result<PricedWager> Refuse(string code, string message) => Result<PricedWager>.Failure(message, code);
+
+        if (!customer.CanWager)
+            return Refuse("CUSTOMER_INACTIVE", "Customer account is not active");
+
+        var limitCheck = ValidateWagerLimits(customer.WagerLimits, request);
+        if (!limitCheck.IsSuccess)
+            return Refuse(limitCheck.ErrorCode!, limitCheck.Error!);
+
+        if (request.Items.Select(i => i.GamePeriodId).Distinct().Count() != request.Items.Count)
+            return Refuse("DUPLICATE_LEG", "A wager cannot contain the same game period twice.");
+
+        var periodIds = request.Items.Select(i => i.GamePeriodId).ToList();
+        var periods = await db.GamePeriods
+            .Include(gp => gp.LineSet)
+                .ThenInclude(l => l!.Shades.Where(s => s.AgentId == customer.AgentId))
+            .Include(gp => gp.Game)
+            .Where(gp => periodIds.Contains(gp.Id))
+            .ToDictionaryAsync(gp => gp.Id, ct);
+
+        if (periods.Count != periodIds.Count)
+            return Refuse("GAME_NOT_FOUND", "One or more games not found");
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (periods.Values.Any(p => p.LineSet is null || p.Game.Status != GameStatus.Upcoming))
+            return Refuse("GAME_OFFLINE", "One or more games are not available for wagering");
+        if (periods.Values.Any(p => p.Game.GameDate <= now))
+            return Refuse("GAME_STARTED", "One or more games have already started.");
+
+        var offeredLines = periods.ToDictionary(p => p.Key, p => WagerPricing.ForAgent(p.Value.LineSet!, customer.AgentId));
+        var legLines  = new List<decimal>(request.Items.Count);
+        var legPoints = new List<decimal?>(request.Items.Count);
+        foreach (var item in request.Items)
+        {
+            var (line, error) = WagerPricing.GetLine(offeredLines[item.GamePeriodId], item.ItemType, item.Side);
+            if (error is not null)
+                return Refuse("MARKET_NOT_OFFERED", error);
+            legLines.Add(line!.Value);
+            legPoints.Add(WagerPricing.GetPoints(offeredLines[item.GamePeriodId], item.ItemType));
+        }
+
+        var winAmount = CapParlayWin(customer.WagerLimits, request.WagerType,
+            WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legLines));
+        return Result<PricedWager>.Success(new PricedWager(periods, legLines, legPoints, winAmount));
     }
 
     public async Task<Result<WagerResponse>> GetWagerByIdAsync(int id, CancellationToken ct)

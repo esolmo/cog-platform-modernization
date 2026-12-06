@@ -95,4 +95,72 @@ public class WagerPricingTests
     public void UnsupportedTypes_Throw(WagerType type) =>
         FluentActions.Invoking(() => WagerPricing.CalculateWinAmount(type, 100m, [-110m]))
             .Should().Throw<NotSupportedException>();
+
+    // ── Agent shades ─────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(-110,   5, -105)]
+    [InlineData(-105,  10,  105)]
+    [InlineData( 105, -10, -105)]
+    [InlineData(-110, -10, -120)]
+    [InlineData( 150,  10,  160)]
+    [InlineData(-100,   0, -100)]
+    [InlineData(-110,  10,  100)]   // even money
+    [InlineData( 100, -10, -110)]
+    public void ShiftAmericanOdds_CountsCentsAcrossTheGap(int line, int cents, int expected) =>
+        WagerPricing.ShiftAmericanOdds(line, cents).Should().Be(expected);
+
+    [Fact]
+    public void ShiftAmericanOdds_NoPriceOrNoShade_IsUnchanged()
+    {
+        WagerPricing.ShiftAmericanOdds(null, 10m).Should().BeNull();
+        WagerPricing.ShiftAmericanOdds(-110m, null).Should().Be(-110m);
+    }
+
+    [Fact]
+    public void ForAgent_AppliesOnlyThatAgentsShade()
+    {
+        var lines = FullLines();
+        lines.Shades.Add(new LineShade
+        {
+            AgentId = 7, SpreadAdjustment = -0.5m, TotalAdjustment = 1m,
+            HomeMoneyLineAdjustment = -10m, AwayMoneyLineAdjustment = 5m
+        });
+        lines.Shades.Add(new LineShade { AgentId = 8, SpreadAdjustment = 3m });
+
+        var offered = WagerPricing.ForAgent(lines, 7);
+
+        offered.Spread.Should().Be(-4m);
+        offered.Total.Should().Be(48.5m);
+        offered.HomeMoneyLine.Should().Be(-160m);
+        offered.AwayMoneyLine.Should().Be(135m);
+        offered.SpreadJuice.Should().Be(-110m, "juice is not shaded");
+        offered.OverJuice.Should().Be(-105m);
+        offered.OfferingSpread.Should().BeTrue();
+        lines.Spread.Should().Be(-3.5m, "the posted line set is not changed");
+    }
+
+    [Fact]
+    public void ForAgent_WithoutAShade_OffersThePostedLines()
+    {
+        var lines = FullLines();
+        lines.Shades.Add(new LineShade { AgentId = 8, SpreadAdjustment = 3m, HomeMoneyLineAdjustment = 20m });
+
+        var offered = WagerPricing.ForAgent(lines, 7);
+
+        offered.Should().BeEquivalentTo(lines, o => o.Excluding(l => l.Shades).Excluding(l => l.GamePeriod));
+    }
+
+    [Fact]
+    public void ForAgent_PartialShade_LeavesTheOtherMarketsAlone()
+    {
+        var lines = FullLines();
+        lines.Shades.Add(new LineShade { AgentId = 7, TotalAdjustment = -0.5m });
+
+        var offered = WagerPricing.ForAgent(lines, 7);
+
+        offered.Total.Should().Be(47m);
+        offered.Spread.Should().Be(-3.5m);
+        offered.HomeMoneyLine.Should().Be(-150m);
+    }
 }

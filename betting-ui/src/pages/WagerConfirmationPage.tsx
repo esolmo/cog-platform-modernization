@@ -1,11 +1,13 @@
 'use strict'
 
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { v4 as uuidv4 } from 'uuid'
 import { bettingApi } from '@/api/bettingApi'
+import { formatQuotedLeg } from '@/lib/formatWagerLeg'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 import { useEffect, useRef } from 'react'
+import type { CreateWagerRequest } from '@/types/betting'
 
 export function WagerConfirmationPage(): React.ReactElement {
   const navigate = useNavigate()
@@ -17,19 +19,28 @@ export function WagerConfirmationPage(): React.ReactElement {
   // can race ahead of the success navigation and send the user back to /sports.
   const submittedRef = useRef(false)
 
+  const request: CreateWagerRequest = {
+    customerId: customerId ?? 0,
+    wagerType,
+    riskAmount: parseFloat(riskAmount),
+    items: items.map((i) => ({
+      gamePeriodId: i.gamePeriodId,
+      itemType: i.itemType,
+      side: i.side,
+    })),
+  }
+
+  // The customer is priced at its agent's lines (shades), which can differ from the posted
+  // prices the legs were picked at: show what placing will actually accept.
+  const quote = useQuery({
+    queryKey: ['wagerQuote', request],
+    queryFn: () => bettingApi.quoteWager(request),
+    enabled: customerId !== null && items.length > 0 && !submittedRef.current,
+    retry: false,
+  })
+
   const mutation = useMutation({
-    mutationFn: () =>
-      bettingApi.createWager({
-        customerId: customerId!,
-        wagerType,
-        riskAmount: parseFloat(riskAmount),
-        idempotencyKey: idempotencyKey.current,
-        items: items.map((i) => ({
-          gamePeriodId: i.gamePeriodId,
-          itemType: i.itemType,
-          side: i.side,
-        })),
-      }),
+    mutationFn: () => bettingApi.createWager({ ...request, idempotencyKey: idempotencyKey.current }),
     onSuccess: (wager) => {
       submittedRef.current = true
       navigate(`/wagers/pending`, { state: { newWagerId: wager.id } })
@@ -64,18 +75,29 @@ export function WagerConfirmationPage(): React.ReactElement {
           <span className="text-gray-500">Risk Amount</span>
           <span className="font-medium">${parseFloat(riskAmount).toFixed(2)}</span>
         </div>
+        <div className="flex justify-between text-sm">
+          <span className="text-gray-500">To Win</span>
+          <span className="font-medium text-green-700" data-testid="quoted-win">
+            {quote.data ? `$${quote.data.winAmount.toFixed(2)}` : '…'}
+          </span>
+        </div>
         <hr />
         {items.map((item) => (
           <div key={item.gamePeriodId} className="text-sm">
             <div className="font-medium">
-              {item.side === 'Home' || item.side === 'Under' ? item.homeTeam : item.awayTeam}
-              {' '}
-              <span className="text-gray-500">({item.line > 0 ? '+' : ''}{item.line})</span>
+              {formatQuotedLeg(item, quote.data?.items.find((q) => q.gamePeriodId === item.gamePeriodId))}
             </div>
             <div className="text-xs text-gray-400">{item.awayTeam} @ {item.homeTeam} · {item.periodDescription}</div>
           </div>
         ))}
+        <p className="text-xs text-gray-400">Prices include the customer&apos;s agent line adjustments.</p>
       </div>
+
+      {quote.isError && (
+        <div className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-700">
+          This wager cannot be priced right now. Go back and check the selection.
+        </div>
+      )}
 
       {mutation.isError && (
         <div className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-700">
@@ -95,7 +117,7 @@ export function WagerConfirmationPage(): React.ReactElement {
         <button
           type="button"
           onClick={() => mutation.mutate()}
-          disabled={mutation.isPending}
+          disabled={mutation.isPending || !quote.isSuccess}
           className="flex-1 rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
         >
           {mutation.isPending ? 'Submitting...' : 'Submit Wager'}

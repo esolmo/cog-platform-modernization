@@ -18,6 +18,7 @@ import type {
   UpdateGameStatusRequest,
   UpdateSportTypeRequest,
   Wager,
+  WagerQuote,
 } from '@/types/betting'
 
 export const bettingApi = {
@@ -39,6 +40,12 @@ export const bettingApi = {
 
   getGame: async (id: number): Promise<Game> => {
     const { data } = await apiClient.get<Game>(`/games/${id}`)
+    return data
+  },
+
+  /** The prices and to-win placing this wager now would accept; places nothing. */
+  quoteWager: async (request: CreateWagerRequest): Promise<WagerQuote> => {
+    const { data } = await apiClient.post<WagerQuote>('/wagers/quote', request)
     return data
   },
 

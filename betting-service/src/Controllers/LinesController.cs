@@ -1,6 +1,7 @@
 using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using BettingService.Services;
+using Cog.ServiceDefaults.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,12 +12,22 @@ namespace BettingService.Controllers;
 [Authorize]
 public class LinesController(ILineService lineService) : ControllerBase
 {
+    /// <param name="gamePeriodId">The period.</param>
+    /// <param name="agentId">
+    /// Optional: the lines with this accounts-service agent's shade applied, as its customers are
+    /// offered them. Shades are pricing decisions, so only LinesManager and Admin may ask (403).
+    /// </param>
+    /// <param name="cancellationToken">Cancellation.</param>
     [HttpGet("{gamePeriodId:int}")]
     [ProducesResponseType(typeof(LineSetResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetLines(int gamePeriodId, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetLines(int gamePeriodId, [FromQuery] int? agentId, CancellationToken cancellationToken)
     {
-        var result = await lineService.GetLinesByGamePeriodAsync(gamePeriodId, cancellationToken);
+        if (agentId is not null && !User.IsInRole(CogRoles.LinesManager) && !User.IsInRole(CogRoles.Admin))
+            return Forbid();
+
+        var result = await lineService.GetLinesByGamePeriodAsync(gamePeriodId, agentId, cancellationToken);
         if (!result.IsSuccess) return NotFound();
         return Ok(result.Value);
     }

@@ -63,6 +63,51 @@ public static class WagerPricing
 
     public static bool IsValidAmericanOdds(decimal line) => line <= -100 || line >= 100;
 
+    /// <summary>
+    /// The lines a customer of <paramref name="agentId"/> is offered: the posted line set with that
+    /// agent's <see cref="LineShade"/> applied (legacy LinesManager shades). The spread adjustment
+    /// moves the home team's spread, the total adjustment the total, and the moneyline adjustments
+    /// move each price by cents (<see cref="ShiftAmericanOdds"/>). Juice is not shaded. Without a
+    /// shade for the agent the posted values are returned unchanged. The result is a detached copy:
+    /// never add it to the context.
+    /// </summary>
+    /// <param name="lineSet">The posted line set, with <see cref="LineSet.Shades"/> loaded (at least the agent's).</param>
+    public static LineSet ForAgent(LineSet lineSet, int agentId)
+    {
+        var shade = lineSet.Shades.FirstOrDefault(s => s.AgentId == agentId);
+        return new LineSet
+        {
+            Id                = lineSet.Id,
+            GamePeriodId      = lineSet.GamePeriodId,
+            Spread            = lineSet.Spread + (shade?.SpreadAdjustment ?? 0m),
+            SpreadJuice       = lineSet.SpreadJuice,
+            HomeMoneyLine     = ShiftAmericanOdds(lineSet.HomeMoneyLine, shade?.HomeMoneyLineAdjustment),
+            AwayMoneyLine     = ShiftAmericanOdds(lineSet.AwayMoneyLine, shade?.AwayMoneyLineAdjustment),
+            Total             = lineSet.Total + (shade?.TotalAdjustment ?? 0m),
+            OverJuice         = lineSet.OverJuice,
+            UnderJuice        = lineSet.UnderJuice,
+            OfferingSpread    = lineSet.OfferingSpread,
+            OfferingMoneyLine = lineSet.OfferingMoneyLine,
+            OfferingTotal     = lineSet.OfferingTotal,
+            LastModified      = lineSet.LastModified,
+            ModifiedBy        = lineSet.ModifiedBy
+        };
+    }
+
+    /// <summary>
+    /// Moves an American price by <paramref name="cents"/>, counting across the gap between −100
+    /// and +100 the way a line moves: −110 +5 → −105, −105 +10 → +105, +105 −10 → −105. Positive
+    /// cents pay the bettor more. Null stays null; an invalid price is returned unchanged.
+    /// </summary>
+    public static decimal? ShiftAmericanOdds(decimal? line, decimal? cents)
+    {
+        if (line is not { } price || cents is not { } shift || shift == 0 || !IsValidAmericanOdds(price))
+            return line;
+        var fromEven = price < 0 ? price + 100m : price - 100m;   // −110 → −10, +110 → +10, ±100 → 0
+        var moved = fromEven + shift;
+        return moved < 0 ? moved - 100m : moved + 100m;
+    }
+
     /// <summary>American odds → decimal odds (stake included), e.g. −110 → 1.9091, +150 → 2.5.</summary>
     public static decimal ToDecimalOdds(decimal americanLine) =>
         americanLine < 0 ? 1m + 100m / Math.Abs(americanLine) : 1m + americanLine / 100m;

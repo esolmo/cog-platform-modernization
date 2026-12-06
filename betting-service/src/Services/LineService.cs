@@ -11,13 +11,16 @@ namespace BettingService.Services;
 
 public class LineService(BettingDbContext db, IMapper mapper, IAccountsDirectoryClient directory, ILogger<LineService> logger) : ILineService
 {
-    public async Task<Result<LineSetResponse>> GetLinesByGamePeriodAsync(int gamePeriodId, CancellationToken ct)
+    public async Task<Result<LineSetResponse>> GetLinesByGamePeriodAsync(int gamePeriodId, int? agentId, CancellationToken ct)
     {
         var lineSet = await db.LineSets
+            .AsNoTracking()
+            .Include(l => l.Shades.Where(s => s.AgentId == agentId))
             .FirstOrDefaultAsync(l => l.GamePeriodId == gamePeriodId, ct);
 
         if (lineSet is null) return Result<LineSetResponse>.Failure("Lines not found", "NOT_FOUND");
-        return Result<LineSetResponse>.Success(mapper.Map<LineSetResponse>(lineSet));
+        var offered = agentId is { } agent ? WagerPricing.ForAgent(lineSet, agent) : lineSet;
+        return Result<LineSetResponse>.Success(mapper.Map<LineSetResponse>(offered));
     }
 
     public async Task<Result<LineSetResponse>> SetSpreadAsync(

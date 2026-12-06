@@ -504,6 +504,102 @@ public class WagerServiceTests : IDisposable
         (await _db.Wagers.SingleAsync(w => w.Id == parlay.Value.Id)).ActualPayout.Should().Be(300m);
     }
 
+    // ── Agent line shades ───────────────────────────────────────────────────
+
+    [Fact]
+    public async Task CreateWager_CustomerOfAShadedAgent_IsPricedAtTheShadedLines()
+    {
+        // cust1 belongs to agent 2: home −4 (was −3.5), home ML −160 (was −150), total 48.5.
+        _db.LineShades.Add(new LineShade
+        {
+            LineSetId = 1, AgentId = 2, SpreadAdjustment = -0.5m, HomeMoneyLineAdjustment = -10m, TotalAdjustment = 1m
+        });
+        await _db.SaveChangesAsync();
+
+        var spread = await _sut.CreateWagerAsync(Straight(type: WagerItemType.Spread, side: WagerSide.Away), CancellationToken.None);
+        var money  = await _sut.CreateWagerAsync(Straight(risk: 160m, type: WagerItemType.MoneyLine, side: WagerSide.Home), CancellationToken.None);
+        var total  = await _sut.CreateWagerAsync(Straight(type: WagerItemType.Total, side: WagerSide.Over), CancellationToken.None);
+
+        spread.Value!.Items.Single().PointsAtTimeOfWager.Should().Be(-4m);
+        spread.Value.Items.Single().LineAtTimeOfWager.Should().Be(-110m, "juice is not shaded");
+        money.Value!.Items.Single().LineAtTimeOfWager.Should().Be(-160m);
+        money.Value.WinAmount.Should().Be(100m, "160 to win 100 at −160");
+        total.Value!.Items.Single().PointsAtTimeOfWager.Should().Be(48.5m);
+    }
+
+    [Fact]
+    public async Task CreateWager_CustomerOfAnotherAgent_GetsThePostedLines()
+    {
+        _db.LineShades.Add(new LineShade { LineSetId = 1, AgentId = 9, SpreadAdjustment = -0.5m, HomeMoneyLineAdjustment = -10m });
+        await _db.SaveChangesAsync();
+
+        var spread = await _sut.CreateWagerAsync(Straight(), CancellationToken.None);   // cust1, agent 2
+        var money  = await _sut.CreateWagerAsync(Straight(type: WagerItemType.MoneyLine), CancellationToken.None);
+
+        spread.Value!.Items.Single().PointsAtTimeOfWager.Should().Be(-3.5m);
+        money.Value!.Items.Single().LineAtTimeOfWager.Should().Be(-150m);
+    }
+
+    [Fact]
+    public async Task QuoteWager_GivesTheShadedPrices_PlacingAcceptsExactlyThem_AndQuotingHoldsNothing()
+    {
+        _db.LineShades.Add(new LineShade { LineSetId = 1, AgentId = 2, SpreadAdjustment = -0.5m, HomeMoneyLineAdjustment = -10m });
+        await _db.SaveChangesAsync();
+        var request = Straight(risk: 160m, type: WagerItemType.MoneyLine, side: WagerSide.Home);
+
+        var quote = await _sut.QuoteWagerAsync(request, CancellationToken.None);
+
+        quote.IsSuccess.Should().BeTrue();
+        quote.Value!.WinAmount.Should().Be(100m);
+        quote.Value.Items.Single().LineAtTimeOfWager.Should().Be(-160m);
+        _ledger.Holds.Should().BeEmpty("a quote places nothing");
+        (await _db.Wagers.CountAsync()).Should().Be(0);
+
+        var placed = await _sut.CreateWagerAsync(request, CancellationToken.None);
+        placed.Value!.WinAmount.Should().Be(quote.Value.WinAmount);
+        placed.Value.Items.Single().LineAtTimeOfWager.Should().Be(quote.Value.Items.Single().LineAtTimeOfWager);
+    }
+
+    [Fact]
+    public async Task QuoteWager_RecordsThePointsOfShadedSpreads()
+    {
+        _db.LineShades.Add(new LineShade { LineSetId = 1, AgentId = 2, SpreadAdjustment = -0.5m });
+        await _db.SaveChangesAsync();
+
+        var quote = await _sut.QuoteWagerAsync(Straight(side: WagerSide.Away), CancellationToken.None);
+
+        quote.Value!.Items.Single().PointsAtTimeOfWager.Should().Be(-4m);
+    }
+
+    [Theory]
+    [InlineData(99, "NOT_FOUND")]          // unknown customer
+    [InlineData(2,  "CUSTOMER_INACTIVE")]  // suspended
+    public async Task QuoteWager_RefusesLikePlacing(int customerId, string errorCode)
+    {
+        var quote = await _sut.QuoteWagerAsync(Straight(customerId: customerId), CancellationToken.None);
+
+        quote.ErrorCode.Should().Be(errorCode);
+    }
+
+    [Fact]
+    public async Task QuoteWager_MarketNotOffered_IsRefused() =>
+        (await _sut.QuoteWagerAsync(Straight(periodId: 3, type: WagerItemType.MoneyLine), CancellationToken.None))
+            .ErrorCode.Should().Be("MARKET_NOT_OFFERED");
+
+    [Fact]
+    public async Task GradeGame_ShadedLeg_IsGradedAtTheShadedPoints()
+    {
+        _db.LineShades.Add(new LineShade { LineSetId = 1, AgentId = 2, SpreadAdjustment = -0.5m });
+        await _db.SaveChangesAsync();
+        var home = await _sut.CreateWagerAsync(Straight(side: WagerSide.Home), CancellationToken.None); // home −4
+
+        // Home by 4: covers the posted −3.5, but pushes at the shaded −4.
+        var result = await _sut.GradeGameAsync(1, Scores(Score(1, 24, 20)), CancellationToken.None);
+
+        result.Value!.WagersPushed.Should().Be(1);
+        _ledger.Settled[WagerService.LedgerReference(home.Value!.TicketNumber!)].Should().Be(0m);
+    }
+
     [Fact]
     public async Task GradeGame_LedgerDown_ReportsFailures_AndRetrySettles()
     {

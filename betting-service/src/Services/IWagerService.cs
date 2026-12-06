@@ -7,6 +7,8 @@ namespace BettingService.Services;
 public interface IWagerService
 {
     Task<Result<WagerResponse>> CreateWagerAsync(CreateWagerRequest request, CancellationToken ct);
+    /// <summary>The prices and to-win placing <paramref name="request"/> now would accept, without placing it.</summary>
+    Task<Result<WagerQuoteResponse>> QuoteWagerAsync(CreateWagerRequest request, CancellationToken ct);
     Task<Result<WagerResponse>> GetWagerByIdAsync(int id, CancellationToken ct);
     Task<Result<PagedResult<WagerResponse>>> GetWagersByCustomerAsync(int customerId, int page, int pageSize, CancellationToken ct);
     Task<Result<PagedResult<WagerResponse>>> GetPendingWagersByAgentAsync(int agentId, int page, int pageSize, CancellationToken ct);
