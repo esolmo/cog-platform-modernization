@@ -12,6 +12,11 @@ public class WagerQuoteResponse
     public WagerType WagerType { get; set; }
     public decimal RiskAmount { get; set; }
     public decimal WinAmount { get; set; }
+    /// <summary>Teasers: the tie rule and pay card accepted. Null for other types.</summary>
+    public TeaserTermsResponse? Teaser { get; set; }
+
+    /// <summary>If-bets: whether a pushed or no-action leg still plays the next leg.</summary>
+    public bool ContinueOnPush { get; set; }
     public List<WagerQuoteItemResponse> Items { get; set; } = [];
 }
 
@@ -21,5 +26,11 @@ public class WagerQuoteItemResponse
     public WagerItemType ItemType { get; set; }
     public WagerSide Side { get; set; }
     public decimal LineAtTimeOfWager { get; set; }
+    /// <summary>The points accepted: for a teaser leg, the teased points it is graded at.</summary>
     public decimal? PointsAtTimeOfWager { get; set; }
+    /// <summary>If-bets: what this leg risks when the chain reaches it. Null for other types.</summary>
+    public decimal? RiskAmount { get; set; }
+
+    /// <summary>If-bets: what this leg wins. Null for other types.</summary>
+    public decimal? WinAmount { get; set; }
 }

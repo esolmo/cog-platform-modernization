@@ -42,6 +42,12 @@ public class Wager
 /// <summary>A teaser's terms as accepted (legacy <c>TeaserSpecs.TeaserTies</c> and <c>TeaserPayCard</c>).</summary>
 public class TeaserTerms
 {
+    /// <summary>The teaser placed (<see cref="TeaserSpec"/>); null on terms recorded before it was kept.</summary>
+    public int? TeaserSpecId { get; set; }
+
+    /// <summary>The teaser's name when the wager was accepted, for display.</summary>
+    public string? Name { get; set; }
+
     public TeaserTieRule Ties { get; set; }
 
     /// <summary>The price paid by the number of winning legs, e.g. 2 legs −110, 3 legs +160.</summary>

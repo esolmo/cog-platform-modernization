@@ -150,7 +150,7 @@ public class WagersIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CreateWager_TeaserNotSupported_Returns400()
+    public async Task CreateWager_TeaserWithoutATeaser_Returns400()
     {
         var (_, periodId) = await _factory.SeedGameAsync();
         await _factory.SeedCustomerAsync(5);
@@ -162,6 +162,90 @@ public class WagersIntegrationTests : IAsyncLifetime
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    // ── Teasers and if-bets ──────────────────────────────────────────────────────
+
+    private async Task<int> CreateSixPointTeaserAsync()
+    {
+        var sports = await _client.GetFromJsonAsync<List<IdOnly>>("/api/games/sports");
+        var response = await _client.PostAsJsonAsync("/api/teasers", new
+        {
+            Name = "6pt", Ties = "Push", MinPicks = 2, MaxPicks = 2,
+            SportRules = new[] { new { SportTypeId = sports![0].Id, ItemType = "Spread", Points = 6m } },
+            PayCard = new[] { new { LegsPicked = 2, LegsWon = 2, Price = -110m } }
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<IdOnly>())!.Id;
+    }
+
+    [Fact]
+    public async Task Teaser_SetUp_Placed_AndGraded_OverHttp()
+    {
+        var (game1, period1) = await _factory.SeedGameAsync();   // spread −3
+        var (game2, period2) = await _factory.SeedGameAsync();
+        await _factory.SeedCustomerAsync(7);
+        var teaserId = await CreateSixPointTeaserAsync();
+
+        var placed = await _client.PostAsJsonAsync("/api/wagers", new
+        {
+            CustomerId = 7, WagerType = "Teaser", TeaserId = teaserId, RiskAmount = 110m,
+            Items = new[]
+            {
+                new { GamePeriodId = period1, ItemType = "Spread", Side = "Home" },   // −3 teased to +3
+                new { GamePeriodId = period2, ItemType = "Spread", Side = "Away" }    // +3 teased to +9 (home −9)
+            }
+        });
+        placed.StatusCode.Should().Be(HttpStatusCode.Created, await placed.Content.ReadAsStringAsync());
+        var wager = (await placed.Content.ReadFromJsonAsync<TeaserWagerResponse>())!;
+        wager.WinAmount.Should().Be(100m);
+        wager.Teaser!.Name.Should().Be("6pt");
+        wager.Items.OrderBy(i => i.LegNumber).Select(i => i.PointsAtTimeOfWager).Should().Equal(3m, -9m);
+
+        // Home loses game 1 by 2 (covers +3); home wins game 2 by 8 (away +9 covers).
+        (await _client.PostAsJsonAsync($"/api/games/{game1}/grade",
+            new { PeriodScores = new[] { new { PeriodId = period1, HomeScore = 18, AwayScore = 20 } } })).EnsureSuccessStatusCode();
+        (await _client.PostAsJsonAsync($"/api/games/{game2}/grade",
+            new { PeriodScores = new[] { new { PeriodId = period2, HomeScore = 28, AwayScore = 20 } } })).EnsureSuccessStatusCode();
+
+        var graded = await _client.GetFromJsonAsync<TeaserWagerResponse>($"/api/wagers/{wager.Id}");
+        graded!.Status.Should().Be("Won");
+        graded.ActualPayout.Should().Be(210m);
+    }
+
+    [Fact]
+    public async Task Teasers_CanBeSetUpOnlyByLinesManagersAndAdmins()
+    {
+        _client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateAgentJwt("agent1", BettingApiFactory.BaseAgentId));
+
+        (await _client.PostAsJsonAsync("/api/teasers", new { Name = "x" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await _client.GetAsync("/api/teasers")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _client.GetAsync("/api/teasers?includeSuspended=true")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task IfBet_IsPlacedWithEachLegsAmounts()
+    {
+        var (_, period1) = await _factory.SeedGameAsync();
+        var (_, period2) = await _factory.SeedGameAsync();
+        await _factory.SeedCustomerAsync(8);
+
+        var placed = await _client.PostAsJsonAsync("/api/wagers", new
+        {
+            CustomerId = 8, WagerType = "IfBet", RiskAmount = 110m, ContinueOnPush = true,
+            Items = new[]
+            {
+                new { GamePeriodId = period1, ItemType = "MoneyLine", Side = "Away" },   // +130
+                new { GamePeriodId = period2, ItemType = "Spread", Side = "Home" }       // −110
+            }
+        });
+
+        placed.StatusCode.Should().Be(HttpStatusCode.Created, await placed.Content.ReadAsStringAsync());
+        var wager = (await placed.Content.ReadFromJsonAsync<TeaserWagerResponse>())!;
+        wager.WinAmount.Should().Be(243m);
+        wager.ContinueOnPush.Should().BeTrue();
+        wager.Items.OrderBy(i => i.LegNumber).Select(i => i.WinAmount).Should().Equal(143m, 100m);
     }
 
     // ── DELETE /api/wagers/{id} ──────────────────────────────────────────────────
@@ -270,6 +354,15 @@ public class WagersIntegrationTests : IAsyncLifetime
     }
 
     private record WagerResponse(int Id, decimal RiskAmount, decimal WinAmount, string Status, string WagerType);
+
+    private record IdOnly(int Id);
+
+    private record TeaserWagerResponse(int Id, decimal WinAmount, decimal? ActualPayout, string Status, bool ContinueOnPush,
+        TeaserTermsBody? Teaser, List<LegBody> Items);
+
+    private record TeaserTermsBody(string? Name);
+
+    private record LegBody(int LegNumber, decimal? PointsAtTimeOfWager, decimal? WinAmount);
 }
 
 [CollectionDefinition("Betting Integration")]

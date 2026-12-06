@@ -3,6 +3,12 @@
 import type { WagerDraftItem } from '@/stores/wagerDraftStore'
 import type { WagerItem, WagerQuoteItem } from '@/types/betting'
 
+/** What formatting a leg reads: a placed leg, or a draft leg at its quoted price. */
+export type FormattableLeg = Pick<
+  WagerItem,
+  'homeTeam' | 'awayTeam' | 'itemType' | 'side' | 'lineAtTimeOfWager' | 'pointsAtTimeOfWager'
+>
+
 function signed(value: number): string {
   return value > 0 ? `+${value}` : `${value}`
 }
@@ -13,7 +19,7 @@ function signed(value: number): string {
  * what the leg is graded on, not the game's current line. The spread is stored as the home
  * team's, so an away leg shows it with the opposite sign.
  */
-export function formatWagerLeg(item: WagerItem): string {
+export function formatWagerLeg(item: FormattableLeg): string {
   const price = `(${signed(item.lineAtTimeOfWager)})`
   const team = item.side === 'Away' ? item.awayTeam : item.homeTeam
   const points = item.pointsAtTimeOfWager
@@ -36,15 +42,11 @@ export function formatWagerLeg(item: WagerItem): string {
  */
 export function formatQuotedLeg(draft: WagerDraftItem, quoted: WagerQuoteItem | undefined): string {
   return formatWagerLeg({
-    id: draft.gamePeriodId,
-    gamePeriodId: draft.gamePeriodId,
     homeTeam: draft.homeTeam,
     awayTeam: draft.awayTeam,
-    periodDescription: draft.periodDescription,
     itemType: draft.itemType,
     side: draft.side,
     lineAtTimeOfWager: quoted?.lineAtTimeOfWager ?? draft.line,
     pointsAtTimeOfWager: quoted?.pointsAtTimeOfWager ?? null,
-    status: 'Pending',
   })
 }

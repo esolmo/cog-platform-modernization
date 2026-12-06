@@ -65,7 +65,7 @@ public class WagerService(
         var priced = await PriceAsync(request, customer, ct);
         if (!priced.IsSuccess)
             return Fail(priced.ErrorCode!, priced.Error!);
-        var (periods, legLines, legPoints, winAmount) = priced.Value!;
+        var (periods, legs, winAmount, teaserTerms) = priced.Value!;
 
         var ticketNumber = CreateTicketNumber(customer.Id, request.IdempotencyKey);
         var reference    = LedgerReference(ticketNumber);
@@ -94,14 +94,18 @@ public class WagerService(
             WinAmount      = winAmount,
             IdempotencyKey = request.IdempotencyKey,
             TicketNumber   = ticketNumber,
+            Teaser         = teaserTerms,
+            ContinueOnPush = request.WagerType == WagerType.IfBet && request.ContinueOnPush,
             Items = request.Items.Select((item, index) => new WagerItem
             {
-                GamePeriodId      = item.GamePeriodId,
-                ItemType          = item.ItemType,
-                Side              = item.Side,
-                LegNumber         = index + 1,
-                LineAtTimeOfWager = legLines[index],
-                PointsAtTimeOfWager = legPoints[index]
+                GamePeriodId        = item.GamePeriodId,
+                ItemType            = item.ItemType,
+                Side                = item.Side,
+                LegNumber           = index + 1,
+                LineAtTimeOfWager   = legs[index].Line,
+                PointsAtTimeOfWager = legs[index].Points,
+                RiskAmount          = legs[index].RiskAmount,
+                WinAmount           = legs[index].WinAmount
             }).ToList()
         };
 
@@ -147,21 +151,25 @@ public class WagerService(
         var priced = await PriceAsync(request, found.Value!, ct);
         if (!priced.IsSuccess)
             return Result<WagerQuoteResponse>.Failure(priced.Error!, priced.ErrorCode);
-        var (_, legLines, legPoints, winAmount) = priced.Value!;
+        var (_, legs, winAmount, teaserTerms) = priced.Value!;
 
         return Result<WagerQuoteResponse>.Success(new WagerQuoteResponse
         {
-            CustomerId = request.CustomerId,
-            WagerType  = request.WagerType,
-            RiskAmount = request.RiskAmount,
-            WinAmount  = winAmount,
+            CustomerId     = request.CustomerId,
+            WagerType      = request.WagerType,
+            RiskAmount     = request.RiskAmount,
+            WinAmount      = winAmount,
+            Teaser         = teaserTerms is null ? null : mapper.Map<TeaserTermsResponse>(teaserTerms),
+            ContinueOnPush = request.WagerType == WagerType.IfBet && request.ContinueOnPush,
             Items = request.Items.Select((item, index) => new WagerQuoteItemResponse
             {
                 GamePeriodId        = item.GamePeriodId,
                 ItemType            = item.ItemType,
                 Side                = item.Side,
-                LineAtTimeOfWager   = legLines[index],
-                PointsAtTimeOfWager = legPoints[index]
+                LineAtTimeOfWager   = legs[index].Line,
+                PointsAtTimeOfWager = legs[index].Points,
+                RiskAmount          = legs[index].RiskAmount,
+                WinAmount           = legs[index].WinAmount
             }).ToList()
         });
     }
@@ -188,13 +196,24 @@ public class WagerService(
         return Result<DirectoryCustomer>.Success(customer);
     }
 
+    /// <summary>A leg as accepted: its price, its points (teased for a teaser), and for an if-bet its own amounts.</summary>
+    private sealed record PricedLeg(decimal Line, decimal? Points, decimal? RiskAmount, decimal? WinAmount);
+
     private sealed record PricedWager(
-        Dictionary<int, GamePeriod> Periods, List<decimal> LegLines, List<decimal?> LegPoints, decimal WinAmount);
+        Dictionary<int, GamePeriod> Periods, List<PricedLeg> Legs, decimal WinAmount, TeaserTerms? Teaser);
 
     /// <summary>
     /// Every check placement makes before money moves, and the price: each leg at the lines the
     /// customer's agent offers (its shade, if any). Placing and quoting share it, so a quote is
     /// exactly what placing the same wager now would accept.
+    /// <list type="bullet">
+    ///   <item>Teaser: the teaser must be offered and take this many legs; each leg's sport and
+    ///         market must be teasable; its points are teased; the price is the pay card's for all
+    ///         legs winning, and the card for this many legs is recorded with the wager.</item>
+    ///   <item>If-bet: every leg risks the stake and wins its straight price. The stake is also
+    ///         the most the chain can lose (a loss ends it; a win before a loss only offsets it),
+    ///         so it is what placement holds.</item>
+    /// </list>
     /// </summary>
     private async Task<Result<PricedWager>> PriceAsync(CreateWagerRequest request, DirectoryCustomer customer, CancellationToken ct)
     {
@@ -227,21 +246,64 @@ public class WagerService(
         if (periods.Values.Any(p => p.Game.GameDate <= now))
             return Refuse("GAME_STARTED", "One or more games have already started.");
 
+        TeaserSpec? teaser = null;
+        if (request.WagerType == WagerType.Teaser)
+        {
+            var legCount = request.Items.Count;
+            teaser = await db.TeaserSpecs.AsNoTracking()
+                .Include(t => t.SportRules)
+                .Include(t => t.PayCard.Where(p => p.LegsPicked == legCount))
+                .FirstOrDefaultAsync(t => t.Id == request.TeaserId, ct);
+            if (teaser is null || teaser.IsSuspended)
+                return Refuse("TEASER_NOT_OFFERED", "This teaser is not offered.");
+            if (legCount < teaser.MinPicks || legCount > teaser.MaxPicks)
+                return Refuse("TEASER_LEG_COUNT", $"The {teaser.Name} teaser takes {teaser.MinPicks}–{teaser.MaxPicks} legs.");
+        }
+
         var offeredLines = periods.ToDictionary(p => p.Key, p => WagerPricing.ForAgent(p.Value.LineSet!, customer.AgentId));
-        var legLines  = new List<decimal>(request.Items.Count);
-        var legPoints = new List<decimal?>(request.Items.Count);
+        var legs = new List<PricedLeg>(request.Items.Count);
         foreach (var item in request.Items)
         {
-            var (line, error) = WagerPricing.GetLine(offeredLines[item.GamePeriodId], item.ItemType, item.Side);
+            var offered = offeredLines[item.GamePeriodId];
+            var (line, error) = WagerPricing.GetLine(offered, item.ItemType, item.Side);
             if (error is not null)
                 return Refuse("MARKET_NOT_OFFERED", error);
-            legLines.Add(line!.Value);
-            legPoints.Add(WagerPricing.GetPoints(offeredLines[item.GamePeriodId], item.ItemType));
+            var points = WagerPricing.GetPoints(offered, item.ItemType);
+
+            if (teaser is not null)
+            {
+                var sportTypeId = periods[item.GamePeriodId].Game.SportTypeId;
+                var rule = teaser.SportRules.FirstOrDefault(r => r.SportTypeId == sportTypeId && r.ItemType == item.ItemType);
+                if (rule is null || points is null)
+                    return Refuse("TEASER_LEG_NOT_ALLOWED", $"{item.ItemType} legs on this sport cannot be teased with {teaser.Name}.");
+                points = WagerPricing.TeasePoints(points.Value, item.Side, rule.Points);
+            }
+
+            legs.Add(request.WagerType == WagerType.IfBet
+                ? new PricedLeg(line!.Value, points, request.RiskAmount, WagerPricing.StraightWinAmount(request.RiskAmount, line.Value))
+                : new PricedLeg(line!.Value, points, null, null));
+        }
+
+        if (teaser is not null)
+        {
+            // The card for this many legs, by legs won; a price that is not American odds is never offered.
+            var payCard = teaser.PayCard
+                .Where(p => WagerPricing.IsValidAmericanOdds(p.Price))
+                .OrderBy(p => p.LegsWon)
+                .Select(p => new TeaserPayout { Legs = p.LegsWon, Price = p.Price })
+                .ToList();
+            var allWin = payCard.FirstOrDefault(p => p.Legs == legs.Count);
+            if (allWin is null)
+                return Refuse("TEASER_NOT_OFFERED", $"The {teaser.Name} teaser has no price for {legs.Count} legs.");
+
+            var terms = new TeaserTerms { TeaserSpecId = teaser.Id, Name = teaser.Name, Ties = teaser.Ties, PayCard = payCard };
+            return Result<PricedWager>.Success(new PricedWager(periods, legs,
+                WagerPricing.CalculateTeaserWinAmount(request.RiskAmount, allWin.Price), terms));
         }
 
         var winAmount = CapParlayWin(customer.WagerLimits, request.WagerType,
-            WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legLines));
-        return Result<PricedWager>.Success(new PricedWager(periods, legLines, legPoints, winAmount));
+            WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legs.Select(l => l.Line).ToList()));
+        return Result<PricedWager>.Success(new PricedWager(periods, legs, winAmount, null));
     }
 
     public async Task<Result<WagerResponse>> GetWagerByIdAsync(int id, CancellationToken ct)
@@ -659,7 +721,7 @@ public class WagerService(
         };
     }
 
-    private static async Task<PagedResult<WagerResponse>> ToPagedResultAsync(
+    private async Task<PagedResult<WagerResponse>> ToPagedResultAsync(
         IQueryable<Wager> query, int page, int pageSize, CancellationToken ct)
     {
         var paging = PageRequest.Normalize(page, pageSize);
@@ -667,39 +729,10 @@ public class WagerService(
         var items = await query.AsNoTracking().Skip(paging.Skip).Take(paging.PageSize).ToListAsync(ct);
         return new PagedResult<WagerResponse>
         {
-            Items = items.Select(w => MapToResponse(w)).ToList(),
+            Items = mapper.Map<List<WagerResponse>>(items),
             TotalCount = total,
             Page = paging.Page,
             PageSize = paging.PageSize
         };
     }
-
-    private static WagerResponse MapToResponse(Wager w) => new()
-    {
-        Id = w.Id,
-        CustomerId = w.CustomerId,
-        CustomerLoginName = w.CustomerLoginName,
-        WagerType = w.WagerType,
-        Status = w.Status,
-        RiskAmount = w.RiskAmount,
-        WinAmount = w.WinAmount,
-        ActualPayout = w.ActualPayout,
-        TicketNumber = w.TicketNumber,
-        CreatedAt = w.CreatedAt,
-        GradedAt = w.GradedAt,
-        GradedBy = w.GradedBy,
-        Items = w.Items.Select(i => new WagerItemResponse
-        {
-            Id = i.Id,
-            GamePeriodId = i.GamePeriodId,
-            HomeTeam = i.GamePeriod?.Game?.HomeTeam ?? string.Empty,
-            AwayTeam = i.GamePeriod?.Game?.AwayTeam ?? string.Empty,
-            PeriodDescription = i.GamePeriod?.PeriodDescription ?? string.Empty,
-            ItemType = i.ItemType,
-            Side = i.Side,
-            LineAtTimeOfWager = i.LineAtTimeOfWager,
-            PointsAtTimeOfWager = i.PointsAtTimeOfWager,
-            Status = i.Status
-        }).ToList()
-    };
 }

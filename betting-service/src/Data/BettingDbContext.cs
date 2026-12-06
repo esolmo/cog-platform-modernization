@@ -16,6 +16,9 @@ public class BettingDbContext(DbContextOptions<BettingDbContext> options) : DbCo
     public DbSet<LineShade> LineShades => Set<LineShade>();
     public DbSet<Wager> Wagers => Set<Wager>();
     public DbSet<WagerItem> WagerItems => Set<WagerItem>();
+    public DbSet<TeaserSpec> TeaserSpecs => Set<TeaserSpec>();
+    public DbSet<TeaserSportRule> TeaserSportRules => Set<TeaserSportRule>();
+    public DbSet<TeaserPayCardEntry> TeaserPayCards => Set<TeaserPayCardEntry>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

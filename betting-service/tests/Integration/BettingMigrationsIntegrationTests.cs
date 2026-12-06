@@ -263,6 +263,36 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
             .Should().Be(0);
     }
 
+    // ── Teaser setup ────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task AddTeaserSpecs_Completes_WhenTheSqlScriptCreatedTheTablesFirst_AndRollsBack()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.GetService<IMigrator>().MigrateAsync(AddTeaserAndIfBetTerms.Id);
+        await db.Database.ExecuteSqlRawAsync(AddTeaserSpecs.CreateTablesSql);
+
+        await db.Database.MigrateAsync();
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AddTeaserSpecs.Id);
+
+        var sport = new SportType { Name = "Teased sport", Code = "TS" };
+        db.SportTypes.Add(sport);
+        await db.SaveChangesAsync();
+        db.TeaserSpecs.Add(new TeaserSpec
+        {
+            Name = "6pt", MinPicks = 2, MaxPicks = 2,
+            SportRules = [new TeaserSportRule { SportTypeId = sport.Id, ItemType = WagerItemType.Spread, Points = 6m }],
+            PayCard = [new TeaserPayCardEntry { LegsPicked = 2, LegsWon = 2, Price = -110m }]
+        });
+        await db.SaveChangesAsync();
+
+        await db.GetService<IMigrator>().MigrateAsync(AddTeaserAndIfBetTerms.Id);
+        (await db.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS [Value] FROM sys.tables WHERE name IN ('TeaserSpecs', 'TeaserSportRules', 'TeaserPayCards')").SingleAsync())
+            .Should().Be(0);
+    }
+
     // ── Column defaults vs. explicit values ───────────────────────────────────────
 
     [Fact]

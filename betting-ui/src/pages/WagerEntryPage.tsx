@@ -4,36 +4,64 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { bettingApi } from '@/api/bettingApi'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 
-const schema = z.object({
-  customerId: z.coerce.number().positive('Customer ID is required'),
-  riskAmount: z.coerce
-    .number()
-    .positive('Amount must be positive')
-    .max(100_000, 'Amount exceeds maximum'),
-  wagerType: z.enum(['Straight', 'Parlay', 'Teaser', 'IfBet', 'Reverse', 'ActionReverse']),
-})
+/** The wager types that can be placed (reverses are not priced yet). */
+const PLACEABLE_WAGER_TYPES = ['Straight', 'Parlay', 'Teaser', 'IfBet'] as const
+
+const schema = z
+  .object({
+    customerId: z.coerce.number().positive('Customer ID is required'),
+    riskAmount: z.coerce
+      .number()
+      .positive('Amount must be positive')
+      .max(100_000, 'Amount exceeds maximum'),
+    wagerType: z.enum(PLACEABLE_WAGER_TYPES),
+    teaserId: z.coerce.number().optional(),
+    continueOnPush: z.boolean().optional(),
+  })
+  .refine((values) => values.wagerType !== 'Teaser' || (values.teaserId ?? 0) > 0, {
+    message: 'Choose the teaser to place.',
+    path: ['teaserId'],
+  })
 
 type FormValues = z.infer<typeof schema>
 
 export function WagerEntryPage(): React.ReactElement {
   const navigate = useNavigate()
-  const { items, setCustomer, setRiskAmount, setWagerType, removeItem } = useWagerDraftStore()
+  const { items, setCustomer, setRiskAmount, setWagerType, setTeaserId, setContinueOnPush, removeItem } =
+    useWagerDraftStore()
 
   const {
     register,
     handleSubmit,
+    watch,
+    setError,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { wagerType: 'Straight' },
+    defaultValues: { wagerType: 'Straight', continueOnPush: false },
+  })
+
+  const wagerType = watch('wagerType')
+  const teasers = useQuery({
+    queryKey: ['teasers'],
+    queryFn: bettingApi.getTeasers,
+    enabled: wagerType === 'Teaser',
   })
 
   const onSubmit = (values: FormValues): void => {
+    if (values.wagerType === 'Teaser' && items.some((i) => i.itemType !== 'Spread' && i.itemType !== 'Total')) {
+      setError('wagerType', { message: 'Only spread and total plays can be teased.' })
+      return
+    }
     setCustomer(values.customerId)
     setRiskAmount(String(values.riskAmount))
     setWagerType(values.wagerType)
+    setTeaserId(values.wagerType === 'Teaser' ? (values.teaserId ?? null) : null)
+    setContinueOnPush(values.wagerType === 'IfBet' && values.continueOnPush === true)
     navigate('/wager/confirm')
   }
 
@@ -95,9 +123,41 @@ export function WagerEntryPage(): React.ReactElement {
             <option value="Parlay">Parlay</option>
             <option value="Teaser">Teaser</option>
             <option value="IfBet">If Bet</option>
-            <option value="Reverse">Reverse</option>
           </select>
+          {errors.wagerType && <p className="mt-1 text-xs text-red-600">{errors.wagerType.message}</p>}
         </div>
+
+        {wagerType === 'Teaser' && (
+          <div>
+            <label htmlFor="teaserId" className="block text-sm font-medium text-gray-700">Teaser</label>
+            <select
+              id="teaserId"
+              {...register('teaserId')}
+              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
+            >
+              <option value="">{teasers.isLoading ? 'Loading teasers…' : 'Pick a teaser'}</option>
+              {teasers.data?.map((teaser) => (
+                <option key={teaser.id} value={teaser.id}>
+                  {teaser.name} ({teaser.minPicks === teaser.maxPicks ? teaser.minPicks : `${teaser.minPicks}–${teaser.maxPicks}`} teams)
+                </option>
+              ))}
+            </select>
+            {errors.teaserId && <p className="mt-1 text-xs text-red-600">{errors.teaserId.message}</p>}
+            {teasers.isError && <p className="mt-1 text-xs text-red-600">The teasers could not be loaded.</p>}
+          </div>
+        )}
+
+        {wagerType === 'IfBet' && (
+          <div className="space-y-1">
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" {...register('continueOnPush')} className="rounded border-gray-300" />
+              Continue on push
+            </label>
+            <p className="text-xs text-gray-500">
+              The plays run in the order listed; each risks the amount below. A loss ends the chain.
+            </p>
+          </div>
+        )}
 
         <div>
           <label htmlFor="riskAmount" className="block text-sm font-medium text-gray-700">Risk Amount ($)</label>

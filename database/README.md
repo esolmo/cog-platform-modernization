@@ -20,7 +20,8 @@ database/
 │   └── betting-service/
 │       ├── 001_InitialCreate.sql   — SportTypes, Agents, Games, Customers, Wagers, Lines
 │       ├── 002_AddPointsAtTimeOfWager.sql — the spread/total each wager leg was accepted at
-│       └── 003_AddTeaserAndIfBetTerms.sql — teaser terms, if-bet continue-on-push, leg order and amounts
+│       ├── 003_AddTeaserAndIfBetTerms.sql — teaser terms, if-bet continue-on-push, leg order and amounts
+│       └── 004_AddTeaserSpecs.sql — the teasers offered: points by sport, pay card
 └── seed/
     ├── 01_sport_types.sql           — Legacy sport type codes (FB, BB, BL, etc.) — shared/legacy use
     ├── 04_lottery_games.sql         — Pick 3 / Pick 4 games + 7-day rolling drawings
@@ -81,6 +82,8 @@ sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
   -i migrations/betting-service/002_AddPointsAtTimeOfWager.sql
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
   -i migrations/betting-service/003_AddTeaserAndIfBetTerms.sql
+sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
+  -i migrations/betting-service/004_AddTeaserSpecs.sql
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS \
   -i seed/06_betting_sport_types.sql   # uses USE COGDB_Betting internally
 ```

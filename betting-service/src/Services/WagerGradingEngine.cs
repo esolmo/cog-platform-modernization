@@ -182,7 +182,8 @@ internal static class WagerGradingEngine
     /// the next leg; a loss ends the chain; a push or no-action leg continues it only with
     /// <see cref="Wager.ContinueOnPush"/>. The result is the sum won minus the sum lost (legacy
     /// <c>Fss_GetIfBetsToGrade</c>): won if positive, lost if negative, push if zero. Legs the chain
-    /// never reached are set to no action. An if-bet whose legs have no amounts is no action.
+    /// never reached are set to no action, including one whose game was graded before the chain
+    /// stopped (its result never counted). An if-bet whose legs have no amounts is no action.
     /// </summary>
     internal static (WagerStatus, decimal?) GradeIfBet(Wager wager)
     {
@@ -222,8 +223,9 @@ internal static class WagerGradingEngine
 
             if (leg.Status == WagerItemStatus.Won)  net += leg.WinAmount!.Value;
             if (leg.Status == WagerItemStatus.Lost) net -= leg.RiskAmount!.Value;
+            // Every later leg had no action, even one whose game was graded first (out of order).
             if (continues == false)
-                return new IfBetChain(true, net, legs.Skip(index + 1).Where(l => l.Status == WagerItemStatus.Pending).ToList());
+                return new IfBetChain(true, net, legs.Skip(index + 1).ToList());
         }
         return new IfBetChain(true, net, []);
     }

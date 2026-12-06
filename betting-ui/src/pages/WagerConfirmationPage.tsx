@@ -11,7 +11,7 @@ import type { CreateWagerRequest } from '@/types/betting'
 
 export function WagerConfirmationPage(): React.ReactElement {
   const navigate = useNavigate()
-  const { customerId, wagerType, riskAmount, items, clearDraft } = useWagerDraftStore()
+  const { customerId, wagerType, riskAmount, teaserId, continueOnPush, items, clearDraft } = useWagerDraftStore()
   const idempotencyKey = useRef(uuidv4())
   // A plain ref (not React state) so it's immediately visible on the very next render,
   // even one triggered synchronously by clearDraft() before this component's own
@@ -23,6 +23,8 @@ export function WagerConfirmationPage(): React.ReactElement {
     customerId: customerId ?? 0,
     wagerType,
     riskAmount: parseFloat(riskAmount),
+    ...(wagerType === 'Teaser' && teaserId !== null ? { teaserId } : {}),
+    ...(wagerType === 'IfBet' ? { continueOnPush } : {}),
     items: items.map((i) => ({
       gamePeriodId: i.gamePeriodId,
       itemType: i.itemType,
@@ -71,8 +73,20 @@ export function WagerConfirmationPage(): React.ReactElement {
           <span className="text-gray-500">Wager Type</span>
           <span className="font-medium">{wagerType}</span>
         </div>
+        {wagerType === 'Teaser' && (
+          <div className="flex justify-between text-sm">
+            <span className="text-gray-500">Teaser</span>
+            <span className="font-medium" data-testid="teaser-name">{quote.data?.teaser?.name ?? '…'}</span>
+          </div>
+        )}
+        {wagerType === 'IfBet' && (
+          <div className="flex justify-between text-sm">
+            <span className="text-gray-500">Continue on push</span>
+            <span className="font-medium">{continueOnPush ? 'Yes' : 'No'}</span>
+          </div>
+        )}
         <div className="flex justify-between text-sm">
-          <span className="text-gray-500">Risk Amount</span>
+          <span className="text-gray-500">{wagerType === 'IfBet' ? 'Risk Amount (each play)' : 'Risk Amount'}</span>
           <span className="font-medium">${parseFloat(riskAmount).toFixed(2)}</span>
         </div>
         <div className="flex justify-between text-sm">
@@ -82,15 +96,28 @@ export function WagerConfirmationPage(): React.ReactElement {
           </span>
         </div>
         <hr />
-        {items.map((item) => (
-          <div key={item.gamePeriodId} className="text-sm">
-            <div className="font-medium">
-              {formatQuotedLeg(item, quote.data?.items.find((q) => q.gamePeriodId === item.gamePeriodId))}
+        {items.map((item, index) => {
+          const quoted = quote.data?.items.find((q) => q.gamePeriodId === item.gamePeriodId)
+          return (
+            <div key={item.gamePeriodId} className="text-sm">
+              <div className="font-medium">
+                {wagerType === 'IfBet' && <span className="mr-1 text-gray-500">{index + 1}.</span>}
+                {formatQuotedLeg(item, quoted)}
+                {quoted?.winAmount != null && (
+                  <span className="ml-2 text-green-700" data-testid="leg-win">
+                    to win ${quoted.winAmount.toFixed(2)}
+                  </span>
+                )}
+              </div>
+              <div className="text-xs text-gray-400">{item.awayTeam} @ {item.homeTeam} · {item.periodDescription}</div>
             </div>
-            <div className="text-xs text-gray-400">{item.awayTeam} @ {item.homeTeam} · {item.periodDescription}</div>
-          </div>
-        ))}
-        <p className="text-xs text-gray-400">Prices include the customer&apos;s agent line adjustments.</p>
+          )
+        })}
+        <p className="text-xs text-gray-400">
+          {wagerType === 'Teaser'
+            ? "Points are teased; the price is the teaser's pay card. Lines include the customer's agent adjustments."
+            : "Prices include the customer's agent line adjustments."}
+        </p>
       </div>
 
       {quote.isError && (

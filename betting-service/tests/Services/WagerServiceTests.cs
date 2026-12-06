@@ -18,7 +18,7 @@ namespace BettingService.Tests.Services;
 /// Game 1 starts tomorrow (period 1: spread −3.5/−110, ML −150/+130, total 47.5 −110/−110);
 /// game 2 started an hour ago (period 2); game 3 offers no moneyline (period 3).
 /// </summary>
-public class WagerServiceTests : IDisposable
+public partial class WagerServiceTests : IDisposable
 {
     private readonly BettingDbContext _db;
     private readonly FakeLedger _ledger = new();
@@ -105,9 +105,8 @@ public class WagerServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(WagerType.Teaser)]
-    [InlineData(WagerType.IfBet)]
     [InlineData(WagerType.Reverse)]
+    [InlineData(WagerType.ActionReverse)]
     public async Task CreateWager_UnpricedWagerTypes_AreRefused(WagerType type)
     {
         var request = Straight();
@@ -600,7 +599,7 @@ public class WagerServiceTests : IDisposable
         _ledger.Settled[WagerService.LedgerReference(home.Value!.TicketNumber!)].Should().Be(0m);
     }
 
-    // ── Teasers and if-bets (cannot be placed yet: stored as placement will record them) ──
+    // ── Teaser and if-bet grading (placement: WagerServiceTests.TeaserAndIfBet.cs) ──
 
     /// <summary>An if-bet of cust1: home −3.5 on game 1 (period 1), then home −2 on game 3 (period 3).</summary>
     private async Task<Wager> SeedIfBetAsync(bool continueOnPush = false)
