@@ -23,7 +23,8 @@
   Usage (sqlcmd). All four variables are required; Apply=0 is a dry run that changes nothing.
   (They are not defaulted in the script: a :setvar here would override the command line.)
   AdminSchema is dbo until admin-service's migration RetireUserAndRoleTables (phase 4b step 4)
-  has run, and admin_backup after it (for one release, until the backups are dropped).
+  has run, and admin_backup after it (for one release). Once DropAdminBackupTables
+  (003_DropAdminBackupTables.sql) has dropped the backups, this script cannot run any more.
     sqlcmd -S <server> -U <user> -P <password> -i 2026-12_auth-user-reconciliation.sql ^
            -v AdminDb=CogAdmin AdminSchema=dbo AuthDb=CogAuth Apply=0
 
