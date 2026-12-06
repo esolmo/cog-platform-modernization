@@ -61,11 +61,36 @@ public class LotteryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAvailableDrawings_StopsAtTheAdvancePurchaseLimit()
+    {
+        var lastDay = Now.Date.AddDays(LotteryGameService.MaxAdvancePlayDays);
+        _db.DrawingDetails.AddRange(
+            new DrawingDetail
+            {
+                Id = 5, LotteryGameId = 1, Name = "Last Bookable Draw",
+                DrawingDate = lastDay.AddHours(23).AddMinutes(59), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
+            },
+            new DrawingDetail
+            {
+                Id = 6, LotteryGameId = 1, Name = "Too Far Draw",
+                DrawingDate = lastDay.AddDays(1), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
+            });
+        await _db.SaveChangesAsync();
+
+        var drawings = await _service.GetAvailableDrawingsAsync(1);
+
+        drawings.Should().Contain(d => d.Name == "Last Bookable Draw");
+        drawings.Should().NotContain(d => d.Name == "Too Far Draw");
+        (await _service.PurchaseTicketAsync(1, 10, new PurchaseRequest(5, lastDay, PickType.Straight,
+            [new PickRequest(1, 2, 3, 0, 5m)]))).IsSuccess.Should().BeTrue("every listed drawing can be bought");
+    }
+
+    [Fact]
     public async Task PurchaseTicket_WithSufficientBalance_Succeeds()
     {
         var request = new PurchaseRequest(
             DrawingDetailId: 1,
-            DateToPlay: Now.Date.AddDays(1),
+            DateToPlay: Now.Date,
             PickType: PickType.Straight,
             Picks: [new PickRequest(1, 2, 3, 0, 5m)]);
 
@@ -73,7 +98,7 @@ public class LotteryServiceTests : IDisposable
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.Total.Should().Be(5m);
-        result.Value.EventDate.Should().Be(Now.Date.AddDays(1).AddHours(16), "the 16:00 drawing on the day played");
+        result.Value.EventDate.Should().Be(Now.Date.AddHours(16), "the drawing's own date and time");
         _ledger.Verify(l => l.DebitAsync(It.Is<string>(r => r.StartsWith("lottery:ticket:")), LedgerCustomer.ById(1), 5m,
             It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -87,7 +112,7 @@ public class LotteryServiceTests : IDisposable
 
         var request = new PurchaseRequest(
             DrawingDetailId: 1,
-            DateToPlay: Now.Date.AddDays(1),
+            DateToPlay: Now.Date,
             PickType: PickType.Straight,
             Picks: [new PickRequest(1, 2, 3, 0, 50m)]);
 
@@ -123,23 +148,75 @@ public class LotteryServiceTests : IDisposable
         _ledger.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    [InlineData(7)]
+    public async Task PurchaseTicket_ForAnotherDayThanTheDrawings_IsRefused_AndChargesNothing(int daysOff)
+    {
+        // Drawing 1 takes place today; a ticket for any other day would name a different draw.
+        var result = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(1, Now.Date.AddDays(daysOff), PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
+
+        result.ErrorCode.Should().Be("PLAY_DATE_MISMATCH");
+        result.Error.Should().Contain("2026-06-01");
+        _ledger.VerifyNoOtherCalls();
+        _db.LotteryTickets.Should().BeEmpty();
+    }
+
     [Fact]
-    public async Task PurchaseTicket_ForAPastDay_IsRefused()
+    public async Task PurchaseTicket_PlayDateWithATimeOfDay_UsesItsDate()
     {
         var result = await _service.PurchaseTicketAsync(1, 10,
-            new PurchaseRequest(1, Now.Date.AddDays(-1), PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
+            new PurchaseRequest(1, Now.Date.AddHours(23).AddMinutes(59), PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
 
-        result.ErrorCode.Should().Be("SALES_CLOSED");
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.DateToPlay.Should().Be(Now.Date);
+    }
+
+    [Fact]
+    public async Task PurchaseTicket_PlayDateWithAnOffset_IsComparedInUtc()
+    {
+        // 2026-06-02T01:00+02:00 is 2026-06-01T23:00Z: drawing 1's day. Deserialising an offset
+        // yields a Local DateTime, whatever the server's zone is.
+        var withOffset = new DateTimeOffset(2026, 6, 2, 1, 0, 0, TimeSpan.FromHours(2)).LocalDateTime;
+
+        var result = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(1, withOffset, PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.DateToPlay.Should().Be(Now.Date);
+    }
+
+    [Fact]
+    public async Task PurchaseTicket_StoresTheDrawingsDateAndTime()
+    {
+        var result = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(2, Now.Date, PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
+
+        result.Value!.DateToPlay.Should().Be(Now.Date);
+        result.Value.EventDate.Should().Be(Now.AddHours(12));
+        result.Value.EventDate.Kind.Should().Be(DateTimeKind.Utc);
+        _ledger.Verify(l => l.DebitAsync(It.IsAny<string>(), It.IsAny<LedgerCustomer>(), It.IsAny<decimal>(),
+            It.IsAny<LedgerEntryType>(), "Lottery Evening Draw 2026-06-01", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task PurchaseTicket_TooFarAhead_IsRefused()
     {
+        var farDay = Now.Date.AddDays(LotteryGameService.MaxAdvancePlayDays + 1);
+        _db.DrawingDetails.Add(new DrawingDetail
+        {
+            Id = 5, LotteryGameId = 1, Name = "Far Draw",
+            DrawingDate = farDay.AddHours(16), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
+        });
+        await _db.SaveChangesAsync();
+
         var result = await _service.PurchaseTicketAsync(1, 10,
-            new PurchaseRequest(1, Now.Date.AddDays(LotteryGameService.MaxAdvancePlayDays + 1), PickType.Straight,
-                [new PickRequest(1, 2, 3, 0, 5m)]));
+            new PurchaseRequest(5, farDay, PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
 
         result.ErrorCode.Should().Be("DATE_OUT_OF_RANGE");
+        _ledger.VerifyNoOtherCalls();
     }
 
     [Theory]
@@ -151,7 +228,7 @@ public class LotteryServiceTests : IDisposable
     public async Task PurchaseTicket_InvalidPick_IsRejected(decimal amount, int digit)
     {
         var result = await _service.PurchaseTicketAsync(1, 10,
-            new PurchaseRequest(1, Now.Date.AddDays(1), PickType.Straight, [new PickRequest(digit, 2, 3, 0, amount)]));
+            new PurchaseRequest(1, Now.Date, PickType.Straight, [new PickRequest(digit, 2, 3, 0, amount)]));
 
         result.ErrorCode.Should().Be("INVALID_REQUEST");
         _ledger.VerifyNoOtherCalls();
@@ -161,7 +238,7 @@ public class LotteryServiceTests : IDisposable
     public async Task GetTicket_ForAnotherCustomer_ReturnsNull()
     {
         var bought = await _service.PurchaseTicketAsync(1, 10,
-            new PurchaseRequest(1, Now.Date.AddDays(1), PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
+            new PurchaseRequest(1, Now.Date, PickType.Straight, [new PickRequest(1, 2, 3, 0, 5m)]));
 
         (await _service.GetTicketAsync(bought.Value!.Id, ownerCustomerId: 1)).Should().NotBeNull();
         (await _service.GetTicketAsync(bought.Value.Id, ownerCustomerId: 2)).Should().BeNull();
@@ -173,7 +250,7 @@ public class LotteryServiceTests : IDisposable
     {
         var request = new PurchaseRequest(
             DrawingDetailId: 99, // expired drawing id
-            DateToPlay: Now.Date.AddDays(1),
+            DateToPlay: Now.Date,
             PickType: PickType.Straight,
             Picks: [new PickRequest(1, 2, 3, 0, 5m)]);
 
@@ -236,7 +313,7 @@ public class LotteryServiceTests : IDisposable
     [Fact]
     public async Task GetCustomerTickets_ReturnsOnlyCustomerTickets()
     {
-        var request = new PurchaseRequest(1, Now.Date.AddDays(1), PickType.Straight,
+        var request = new PurchaseRequest(1, Now.Date, PickType.Straight,
             [new PickRequest(1, 2, 3, 0, 5m)]);
         await _service.PurchaseTicketAsync(1, 10, request);
         await _service.PurchaseTicketAsync(2, 10, request); // different customer

@@ -1,5 +1,6 @@
 using LotteryService.Data;
 using LotteryService.Models;
+using LotteryService.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,7 @@ namespace LotteryService.Controllers;
 [ApiController]
 [Route("api/lottery/games")]
 [Authorize]
-public class GamesController(LotteryDbContext db) : ControllerBase
+public class GamesController(LotteryDbContext db, ILotteryService lotteryService) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> GetGames(CancellationToken ct)
@@ -29,18 +30,8 @@ public class GamesController(LotteryDbContext db) : ControllerBase
         return Ok(new LotteryGameDto(game.Id, game.Name, game.GameType, game.IsActive));
     }
 
+    /// <summary>The game's drawings that can be bought now (see ILotteryService.GetAvailableDrawingsAsync).</summary>
     [HttpGet("{id:int}/drawings")]
-    public async Task<IActionResult> GetDrawings(int id, CancellationToken ct)
-    {
-        var now = DateTime.UtcNow;
-        var drawings = await db.DrawingDetails
-            .Include(d => d.LotteryGame)
-            .Where(d => d.LotteryGameId == id && d.IsActive && d.DrawingDate > now)
-            .OrderBy(d => d.DrawingDate)
-            .Select(d => new DrawingDetailDto(
-                d.Id, d.LotteryGameId, d.LotteryGame.Name, d.Name,
-                d.DrawingDate, d.TimeZoneId, d.MinutesToDraw))
-            .ToListAsync(ct);
-        return Ok(drawings);
-    }
+    public async Task<IActionResult> GetDrawings(int id, CancellationToken ct) =>
+        Ok(await lotteryService.GetAvailableDrawingsAsync(id, ct));
 }
