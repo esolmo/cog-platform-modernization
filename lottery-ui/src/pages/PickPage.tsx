@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { lotteryApi, DrawingDetail, PurchaseRequest } from '../api/lottery';
+import { firstOpenPlayDate } from '../lib/playDate';
 
 const pickSchema = z.object({
   number1: z.coerce.number().int().min(0).max(9),
@@ -34,7 +35,7 @@ export default function PickPage() {
     enabled: !!gameId,
   });
 
-  const { register, control, handleSubmit, formState: { errors } } = useForm<FormValues>({
+  const { register, control, handleSubmit, setValue, watch, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       pickType: '1',
@@ -43,6 +44,15 @@ export default function PickPage() {
   });
 
   const { fields, append, remove } = useFieldArray({ control, name: 'picks' });
+
+  // The play date follows the drawing: the first day its sales are still open (UTC),
+  // so the default never asks lottery-service for a drawing that has already closed.
+  const selectedDrawingId = watch('drawingDetailId');
+  useEffect(() => {
+    if (!drawings?.length) return;
+    const drawing = drawings.find((d) => d.id === Number(selectedDrawingId)) ?? drawings[0];
+    setValue('dateToPlay', firstOpenPlayDate(drawing, new Date()));
+  }, [drawings, selectedDrawingId, setValue]);
 
   const isPick4 = Number(gameId) === 2;
 
@@ -111,12 +121,11 @@ export default function PickPage() {
                 </select>
               </div>
               <div>
-                <label htmlFor="dateToPlay" className="block text-sm font-medium text-gray-700 mb-1">Play Date</label>
+                <label htmlFor="dateToPlay" className="block text-sm font-medium text-gray-700 mb-1">Play Date (UTC)</label>
                 <input
                   id="dateToPlay"
                   type="date"
                   {...register('dateToPlay')}
-                  defaultValue={new Date().toISOString().split('T')[0]}
                   className="w-full border border-gray-300 rounded-md p-2 text-sm"
                 />
               </div>
