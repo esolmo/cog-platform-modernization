@@ -259,6 +259,11 @@ What the code showed when phase 4 started:
      nothing, and rolling back further is refused by `RetireUserAndRoleTables` (50031). Ship it
      only after the reconciliation script has been applied, which can no longer read the old
      users afterwards. Take a database backup first.
+   - **Done (release gate, PR #19 follow-up):** the EF drop refuses (50034) while the backups
+     still hold users and were moved less than 7 days ago (`sys.tables.modify_date`), unless the
+     marker table `admin_backup.ConfirmEarlyDrop` exists. A database that skips a release stops at
+     `RetireUserAndRoleTables` and drops the backups at the next deployment. Migrations are
+     deployed as a reviewed `dotnet ef migrations script --idempotent` (admin-service README).
 
 **Checkpoint:**
 

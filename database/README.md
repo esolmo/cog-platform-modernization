@@ -89,6 +89,15 @@ Each service also drives its schema via EF Core. The SQL files above are the exp
 - Running against existing databases where EF migrations cannot be applied directly
 - Auditing what each service owns
 
+To deploy the EF migrations, generate one idempotent script per service from the release's source, review it, and apply it with `sqlcmd -b -I`. The deploy target needs no source code or EF tool. For example, for admin-service:
+
+```bash
+dotnet ef migrations script --idempotent -p modernization/admin-service/src -o admin-migrations.sql
+sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Admin -b -I -i admin-migrations.sql
+```
+
+For the admin-service migrations, see [admin-service: Deploying migrations](../admin-service/README.md#deploying-migrations), including the release gate on `DropAdminBackupTables` (error 50034).
+
 To generate fresh EF Core migrations:
 
 ```bash
