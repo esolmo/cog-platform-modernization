@@ -20,6 +20,13 @@ public class WagerConfiguration : IEntityTypeConfiguration<Wager>
         builder.Property(w => w.CustomerLoginName).HasMaxLength(100).IsRequired();
         builder.Property(w => w.GradedBy).HasMaxLength(100);
 
+        // The teaser's terms as accepted, one JSON column (null for other wager types).
+        builder.OwnsOne(w => w.Teaser, teaser =>
+        {
+            teaser.ToJson("TeaserTerms");
+            teaser.OwnsMany(t => t.PayCard);
+        });
+
         builder.HasIndex(w => w.IdempotencyKey).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL");
         // CustomerId/AgentId are accounts-service ids: indexed, but no foreign keys (finding #20).
         builder.HasIndex(w => w.CustomerId);

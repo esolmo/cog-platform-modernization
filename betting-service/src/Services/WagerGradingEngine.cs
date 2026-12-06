@@ -61,12 +61,32 @@ internal static class WagerGradingEngine
         };
     }
 
+    /// <summary>
+    /// Grades a wager whose result is decided (<see cref="IsDecided"/>). Payout is what is returned
+    /// to the customer, stake included (null: no action, the hold is released).
+    /// </summary>
     internal static (WagerStatus Status, decimal? Payout) GradeWager(Wager wager)
         => wager.WagerType switch
         {
-            WagerType.Parlay or WagerType.Teaser => GradeParlay(wager),
-            _                                     => GradeStraight(wager)
+            WagerType.Straight => GradeStraight(wager),
+            WagerType.Parlay   => GradeParlay(wager),
+            WagerType.Teaser   => GradeTeaser(wager),
+            WagerType.IfBet    => GradeIfBet(wager),
+            _ => throw new NotSupportedException($"{wager.WagerType} wagers have no grading rules.")
         };
+
+    /// <summary>
+    /// Whether the wager's result is known. Most wagers need every leg graded; an if-bet is decided
+    /// as soon as its chain stops (a loss, or a push without <see cref="Wager.ContinueOnPush"/>),
+    /// even while later legs are pending. Reverses cannot be placed and are never decided.
+    /// </summary>
+    internal static bool IsDecided(Wager wager) => wager.WagerType switch
+    {
+        WagerType.IfBet => WalkIfBet(wager).Decided,
+        WagerType.Straight or WagerType.Parlay or WagerType.Teaser =>
+            wager.Items.All(i => i.Status != WagerItemStatus.Pending),
+        _ => false
+    };
 
     internal static (WagerStatus, decimal?) GradeStraight(Wager wager)
     {
@@ -109,5 +129,102 @@ internal static class WagerGradingEngine
         won = Math.Min(won, wager.WinAmount);
 
         return (WagerStatus.Won, wager.RiskAmount + won);
+    }
+
+    /// <summary>
+    /// A teaser: every leg is graded at its teased points (<see cref="WagerItem.PointsAtTimeOfWager"/>),
+    /// and the price comes from the pay card accepted with the wager, not from the legs' odds.
+    /// <list type="bullet">
+    ///   <item>Any lost leg loses the teaser.</item>
+    ///   <item>A leg landing on its number follows <see cref="TeaserTerms.Ties"/>: Push drops it
+    ///         (the teaser is paid for one leg fewer), Win counts it as won, Loss loses the teaser.</item>
+    ///   <item>No-action legs drop out.</item>
+    ///   <item>Paid at the pay card price for the legs left, rounded toward zero like a quote and never
+    ///         more than the to-win accepted. With no pay card price for that many legs (a two-team
+    ///         teaser down to one leg) or no legs left, the stake is returned (push).</item>
+    ///   <item>A teaser without recorded terms is no action: it cannot be priced fairly.</item>
+    /// </list>
+    /// </summary>
+    internal static (WagerStatus, decimal?) GradeTeaser(Wager wager)
+    {
+        if (wager.Teaser is not { } terms || wager.Items.Any(i => i.Status == WagerItemStatus.Pending))
+            return (WagerStatus.NoAction, null);
+
+        var legsWon = 0;
+        foreach (var item in wager.Items)
+        {
+            switch (item.Status)
+            {
+                case WagerItemStatus.Lost:
+                    return (WagerStatus.Lost, 0m);
+                case WagerItemStatus.Won:
+                    legsWon++;
+                    break;
+                case WagerItemStatus.Push when terms.Ties == TeaserTieRule.Loss:
+                    return (WagerStatus.Lost, 0m);
+                case WagerItemStatus.Push when terms.Ties == TeaserTieRule.Win:
+                    legsWon++;
+                    break;
+            }
+        }
+
+        var price = terms.PayCard.FirstOrDefault(p => p.Legs == legsWon)?.Price;
+        if (legsWon == 0 || price is not { } americanOdds || !WagerPricing.IsValidAmericanOdds(americanOdds))
+            return (WagerStatus.Push, wager.RiskAmount);
+
+        var won = Math.Round(wager.RiskAmount * (WagerPricing.ToDecimalOdds(americanOdds) - 1m), 2, MidpointRounding.ToZero);
+        return (WagerStatus.Won, wager.RiskAmount + Math.Min(won, wager.WinAmount));
+    }
+
+    /// <summary>
+    /// An if-bet: the legs play in <see cref="WagerItem.LegNumber"/> order, each risking its own
+    /// <see cref="WagerItem.RiskAmount"/> to win its <see cref="WagerItem.WinAmount"/>. A win activates
+    /// the next leg; a loss ends the chain; a push or no-action leg continues it only with
+    /// <see cref="Wager.ContinueOnPush"/>. The result is the sum won minus the sum lost (legacy
+    /// <c>Fss_GetIfBetsToGrade</c>): won if positive, lost if negative, push if zero. Legs the chain
+    /// never reached are set to no action. An if-bet whose legs have no amounts is no action.
+    /// </summary>
+    internal static (WagerStatus, decimal?) GradeIfBet(Wager wager)
+    {
+        var chain = WalkIfBet(wager);
+        if (!chain.Decided || chain.Net is not { } net)
+            return (WagerStatus.NoAction, null);
+
+        foreach (var unreached in chain.Unreached)
+            unreached.Status = WagerItemStatus.NoAction;
+
+        var status = net > 0 ? WagerStatus.Won : net < 0 ? WagerStatus.Lost : WagerStatus.Push;
+        // Placement holds the most the chain can lose; a payout below zero would mean it did not.
+        return (status, Math.Max(0m, wager.RiskAmount + net));
+    }
+
+    private sealed record IfBetChain(bool Decided, decimal? Net, IReadOnlyList<WagerItem> Unreached);
+
+    private static IfBetChain WalkIfBet(Wager wager)
+    {
+        var legs = wager.Items.OrderBy(i => i.LegNumber).ThenBy(i => i.Id).ToList();
+        if (legs.Any(l => l.RiskAmount is null || l.WinAmount is null))
+            return new IfBetChain(legs.All(l => l.Status != WagerItemStatus.Pending), null, []);
+
+        var net = 0m;
+        for (var index = 0; index < legs.Count; index++)
+        {
+            var leg = legs[index];
+            var continues = leg.Status switch
+            {
+                WagerItemStatus.Pending  => (bool?)null,
+                WagerItemStatus.Won      => true,
+                WagerItemStatus.Lost     => false,
+                _                        => wager.ContinueOnPush   // Push, NoAction
+            };
+            if (continues is null)
+                return new IfBetChain(false, null, []);
+
+            if (leg.Status == WagerItemStatus.Won)  net += leg.WinAmount!.Value;
+            if (leg.Status == WagerItemStatus.Lost) net -= leg.RiskAmount!.Value;
+            if (continues == false)
+                return new IfBetChain(true, net, legs.Skip(index + 1).Where(l => l.Status == WagerItemStatus.Pending).ToList());
+        }
+        return new IfBetChain(true, net, []);
     }
 }
