@@ -1,0 +1,45 @@
+import { describe, it, expect } from 'vitest'
+import { formatWagerLeg } from '@/lib/formatWagerLeg'
+import type { WagerItem } from '@/types/betting'
+
+function leg(overrides: Partial<WagerItem>): WagerItem {
+  return {
+    id: 1,
+    gamePeriodId: 1,
+    homeTeam: 'Team A',
+    awayTeam: 'Team B',
+    periodDescription: 'Full Game',
+    itemType: 'Spread',
+    side: 'Home',
+    lineAtTimeOfWager: -110,
+    pointsAtTimeOfWager: -3.5,
+    status: 'Pending',
+    ...overrides,
+  }
+}
+
+describe('formatWagerLeg', () => {
+  it('shows the home spread as recorded', () => {
+    expect(formatWagerLeg(leg({}))).toBe('Team A -3.5 (-110)')
+  })
+
+  it('shows the away spread with the opposite sign of the stored home spread', () => {
+    expect(formatWagerLeg(leg({ side: 'Away' }))).toBe('Team B +3.5 (-110)')
+  })
+
+  it('shows totals with the side and the total', () => {
+    expect(formatWagerLeg(leg({ itemType: 'Total', side: 'Over', pointsAtTimeOfWager: 47.5 }))).toBe(
+      'Over 47.5 (-110)',
+    )
+  })
+
+  it('shows moneylines without points and with a signed price', () => {
+    expect(
+      formatWagerLeg(leg({ itemType: 'MoneyLine', side: 'Away', lineAtTimeOfWager: 130, pointsAtTimeOfWager: null })),
+    ).toBe('Team B ML (+130)')
+  })
+
+  it('leaves the points out when none were recorded', () => {
+    expect(formatWagerLeg(leg({ pointsAtTimeOfWager: null }))).toBe('Team A (-110)')
+  })
+})

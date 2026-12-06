@@ -73,6 +73,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     [Authorize(Roles = "Admin,LinesManager")]
     [ProducesResponseType(typeof(GameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> UpdateGame(
         int id, [FromBody] UpdateGameRequest request, CancellationToken ct)
@@ -84,6 +85,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
             {
                 "NOT_FOUND"      => NotFound(new { result.Error }),
                 "INVALID_STATUS" => UnprocessableEntity(new { result.Error }),
+                "CONFLICT"       => Conflict(new { result.Error }),
                 _                => BadRequest(new { result.Error })
             };
         }
@@ -94,12 +96,19 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     [Authorize(Roles = "Admin,LinesManager")]
     [ProducesResponseType(typeof(GameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> UpdateGameStatus(
         int id, [FromBody] UpdateGameStatusRequest request, CancellationToken ct)
     {
         var result = await gameService.UpdateGameStatusAsync(id, request, ct);
         if (!result.IsSuccess)
-            return NotFound(new { result.Error });
+        {
+            return result.ErrorCode switch
+            {
+                "CONFLICT" => Conflict(new { result.Error }),
+                _          => NotFound(new { result.Error })
+            };
+        }
         return Ok(result.Value);
     }
 
@@ -172,6 +181,8 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     [ProducesResponseType(typeof(GradeGameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> GradeGame(
         int id, [FromBody] GradeGameRequest request, CancellationToken ct)
     {
@@ -182,6 +193,8 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
             {
                 "NOT_FOUND"      => NotFound(new { result.Error }),
                 "ALREADY_GRADED" => Conflict(new { result.Error }),
+                "CONFLICT"       => Conflict(new { result.Error }),
+                "MISSING_SCORES" => UnprocessableEntity(new ProblemDetails { Title = result.Error, Detail = result.ErrorCode }),
                 _                => BadRequest(new ProblemDetails { Title = result.Error, Detail = result.ErrorCode })
             };
         }

@@ -143,7 +143,8 @@ public class WagerService(
                 GamePeriodId      = item.GamePeriodId,
                 ItemType          = item.ItemType,
                 Side              = item.Side,
-                LineAtTimeOfWager = legLines[index]
+                LineAtTimeOfWager = legLines[index],
+                PointsAtTimeOfWager = WagerPricing.GetPoints(periods[item.GamePeriodId].LineSet!, item.ItemType)
             }).ToList()
         };
 
@@ -239,7 +240,7 @@ public class WagerService(
         int gameId, GradeGameRequest request, CancellationToken ct)
     {
         var game = await db.Games
-            .Include(g => g.Periods).ThenInclude(p => p.LineSet)
+            .Include(g => g.Periods)
             .FirstOrDefaultAsync(g => g.Id == gameId, ct);
 
         if (game is null)
@@ -257,8 +258,17 @@ public class WagerService(
             return Result<GradeGameResponse>.Failure(
                 $"Period IDs not in game: {string.Join(", ", badIds)}", "INVALID_PERIOD");
 
+        var duplicateIds = request.PeriodScores.GroupBy(s => s.PeriodId).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        if (duplicateIds.Count > 0)
+            return Result<GradeGameResponse>.Failure(
+                $"Period IDs scored more than once: {string.Join(", ", duplicateIds)}", "INVALID_PERIOD");
+
+        var badScores = request.PeriodScores.Where(s => s.Problem is not null)
+            .Select(s => $"period {s.PeriodId}: {s.Problem}").ToList();
+        if (badScores.Count > 0)
+            return Result<GradeGameResponse>.Failure(string.Join("; ", badScores), "INVALID_SCORE");
+
         var scoreMap  = request.PeriodScores.ToDictionary(s => s.PeriodId);
-        var periodMap = game.Periods.ToDictionary(p => p.Id);
         var periodIds = game.Periods.Select(p => p.Id).ToList();
 
         // Load pending items for this game's periods
@@ -267,15 +277,32 @@ public class WagerService(
             .Where(i => periodIds.Contains(i.GamePeriodId) && i.Status == WagerItemStatus.Pending)
             .ToListAsync(ct);
 
-        // Grade each item that has a score provided
+        // The game becomes Final below and cannot be graded again, so every period with a pending
+        // leg needs its score now (or NoAction if it was not played); otherwise those wagers
+        // would stay pending for ever.
+        var unscoredIds = wagerItems.Select(i => i.GamePeriodId).Distinct()
+            .Where(id => !scoreMap.ContainsKey(id)).Order().ToList();
+        if (unscoredIds.Count > 0)
+            return Result<GradeGameResponse>.Failure(
+                $"Scores are missing for periods with pending wagers: {string.Join(", ", unscoredIds)}. " +
+                "Send each period's score, or NoAction for a period that was not played.", "MISSING_SCORES");
+
+        // Grade each leg against the points it was accepted at, not the game's current line.
         foreach (var item in wagerItems)
         {
-            if (!scoreMap.TryGetValue(item.GamePeriodId, out var score)) continue;
+            var score = scoreMap[item.GamePeriodId];
+            if (score.NoAction)
+            {
+                item.Status = WagerItemStatus.NoAction;
+                continue;
+            }
+
             item.HomeScore = score.HomeScore;
             item.AwayScore = score.AwayScore;
             item.Status    = WagerGradingEngine.GradeItem(
-                item.ItemType, item.Side, score.HomeScore, score.AwayScore,
-                periodMap[item.GamePeriodId].LineSet);
+                item.ItemType, item.Side, score.HomeScore!.Value, score.AwayScore!.Value, item.PointsAtTimeOfWager);
+            if (item.Status == WagerItemStatus.NoAction)
+                logger.LogWarning("Wager item {ItemId} ({ItemType}) has no recorded points; graded no action", item.Id, item.ItemType);
         }
 
         // Load parent wagers (include ALL their items — multi-game parlays stay pending if unresolved)
@@ -310,7 +337,19 @@ public class WagerService(
         game.Status    = GameStatus.Final;
         game.UpdatedAt = DateTime.UtcNow;
 
-        await db.SaveChangesAsync(ct);
+        // Game.Status is a concurrency token: if another request graded (or changed) the game since
+        // it was read, nothing here is saved and nothing is settled, so the stored results always
+        // match the money moved.
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            logger.LogWarning("Game {GameId} changed while it was being graded; this grading was discarded", gameId);
+            return Result<GradeGameResponse>.Failure(
+                "The game was graded or changed by another request; reload it before grading again", "CONFLICT");
+        }
 
         // Move the money. Each settlement is idempotent by the wager's ledger reference, so a
         // failure here can be retried (POST /api/wagers/{id}/settle) without double-paying.
@@ -561,6 +600,7 @@ public class WagerService(
             ItemType = i.ItemType,
             Side = i.Side,
             LineAtTimeOfWager = i.LineAtTimeOfWager,
+            PointsAtTimeOfWager = i.PointsAtTimeOfWager,
             Status = i.Status
         }).ToList()
     };

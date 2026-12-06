@@ -139,6 +139,52 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
         (await db.Database.GetAppliedMigrationsAsync()).Should().NotContain(DropAccountsCopies.Id);
     }
 
+    // ── Points recorded with each leg (grading fix) ─────────────────────────────────
+
+    [Fact]
+    public async Task AddPointsAtTimeOfWager_FillsPendingLegsFromTheCurrentLine_Only()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.GetService<IMigrator>().MigrateAsync(DropAccountsCopies.Id);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO [SportTypes] (Name, Code, DisplayOrder) VALUES ('Football', 'FB', 1);
+            INSERT INTO [Games] (SportTypeId, HomeTeam, AwayTeam, GameDate, Status, CreatedAt)
+                VALUES (SCOPE_IDENTITY(), 'H', 'A', SYSUTCDATETIME(), 1, SYSUTCDATETIME());
+            INSERT INTO [GamePeriods] (GameId, PeriodDescription, PeriodNumber) VALUES (SCOPE_IDENTITY(), 'Full Game', 0);
+            DECLARE @period int = SCOPE_IDENTITY();
+            INSERT INTO [LineSets] (GamePeriodId, Spread, SpreadJuice, Total, OverJuice, UnderJuice, LastModified)
+                VALUES (@period, -3.5, -110, 47.5, -110, -110, SYSUTCDATETIME());
+            INSERT INTO [Wagers] (CustomerId, AgentId, CustomerLoginName, WagerType, Status, RiskAmount, WinAmount, CreatedAt)
+                VALUES (1, 1, 'c', 1, 1, 110, 100, SYSUTCDATETIME());
+            DECLARE @wager int = SCOPE_IDENTITY();
+            -- pending spread, pending total, pending moneyline, graded spread
+            INSERT INTO [WagerItems] (WagerId, GamePeriodId, ItemType, Side, LineAtTimeOfWager, Status) VALUES
+                (@wager, @period, 1, 1, -110, 1), (@wager, @period, 3, 3, -110, 1),
+                (@wager, @period, 2, 1, -150, 1), (@wager, @period, 1, 2, -110, 2);
+            """);
+
+        await db.Database.MigrateAsync();
+
+        var points = await db.Database.SqlQueryRaw<decimal?>(
+            "SELECT PointsAtTimeOfWager AS [Value] FROM [WagerItems] ORDER BY Id").ToListAsync();
+        points.Should().Equal(-3.5m, 47.5m, null, null);
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AddPointsAtTimeOfWager.Id);
+    }
+
+    [Fact]
+    public async Task AddPointsAtTimeOfWager_Completes_WhenTheSqlScriptAddedTheColumnFirst()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.GetService<IMigrator>().MigrateAsync(DropAccountsCopies.Id);
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE [WagerItems] ADD [PointsAtTimeOfWager] decimal(6,2) NULL;");
+
+        await db.Database.MigrateAsync();
+
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AddPointsAtTimeOfWager.Id);
+    }
+
     // ── Column defaults vs. explicit values ───────────────────────────────────────
 
     [Fact]

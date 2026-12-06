@@ -7,14 +7,19 @@ namespace BettingService.Services;
 /// </summary>
 internal static class WagerGradingEngine
 {
+    /// <summary>
+    /// Grades one leg. <paramref name="points"/> is the spread or total recorded when the wager was
+    /// placed (<see cref="WagerItem.PointsAtTimeOfWager"/>). A spread or total leg without them
+    /// cannot be graded fairly and is no action (the stake is returned), never graded at 0.
+    /// </summary>
     internal static WagerItemStatus GradeItem(
-        WagerItemType type, WagerSide side, int homeScore, int awayScore, LineSet? lineSet)
-        => type switch
+        WagerItemType type, WagerSide side, int homeScore, int awayScore, decimal? points)
+        => (type, points) switch
         {
-            WagerItemType.Spread    => GradeSpread(side, homeScore, awayScore, lineSet?.Spread ?? 0),
-            WagerItemType.MoneyLine => GradeMoneyLine(side, homeScore, awayScore),
-            WagerItemType.Total     => GradeTotal(side, homeScore, awayScore, lineSet?.Total ?? 0),
-            _                       => WagerItemStatus.NoAction
+            (WagerItemType.Spread, { } spread) => GradeSpread(side, homeScore, awayScore, spread),
+            (WagerItemType.Total,  { } total)  => GradeTotal(side, homeScore, awayScore, total),
+            (WagerItemType.MoneyLine, _)       => GradeMoneyLine(side, homeScore, awayScore),
+            _                                  => WagerItemStatus.NoAction
         };
 
     // coverMargin > 0 → home covered; < 0 → away covered; = 0 → push
@@ -93,16 +98,16 @@ internal static class WagerGradingEngine
         if (winningItems.Count == 0)
             return (WagerStatus.Push, wager.RiskAmount);
 
-        // Compound payout using American-to-decimal odds conversion
-        var oddsProduct = winningItems.Aggregate(1m, (acc, item) =>
-        {
-            var line = item.LineAtTimeOfWager;
-            var decimalOdds = line < 0
-                ? (100m / Math.Abs(line)) + 1m
-                : (line / 100m) + 1m;
-            return acc * decimalOdds;
-        });
+        // Compound the prices of the legs that won (pushed and no-action legs drop out), rounded
+        // toward zero like the to-win quoted at placement (WagerPricing.CalculateWinAmount).
+        var oddsProduct = winningItems.Aggregate(1m,
+            (product, item) => product * WagerPricing.ToDecimalOdds(item.LineAtTimeOfWager));
+        var won = Math.Round(wager.RiskAmount * (oddsProduct - 1m), 2, MidpointRounding.ToZero);
 
-        return (WagerStatus.Won, Math.Round(wager.RiskAmount * oddsProduct, 2));
+        // Never pay more than the to-win accepted: placement may have capped it at the customer's
+        // maximum parlay payout (WagerService.CapParlayWin).
+        won = Math.Min(won, wager.WinAmount);
+
+        return (WagerStatus.Won, wager.RiskAmount + won);
     }
 }

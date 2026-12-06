@@ -7,6 +7,9 @@
 -- ============================================================
 
 SET NOCOUNT ON;
+-- The filtered unique index on Wagers needs these; sqlcmd connects with QUOTED_IDENTIFIER OFF.
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_NULLS ON;
 GO
 
 -- ── AuditLogs ────────────────────────────────────────────────────────────────

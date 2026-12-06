@@ -18,7 +18,8 @@ database/
 │   ├── lottery-service/
 │   │   └── 001_InitialCreate.sql   — LotteryGames, DrawingDetails, Tickets, Picks
 │   └── betting-service/
-│       └── 001_InitialCreate.sql   — SportTypes, Agents, Games, Customers, Wagers, Lines
+│       ├── 001_InitialCreate.sql   — SportTypes, Agents, Games, Customers, Wagers, Lines
+│       └── 002_AddPointsAtTimeOfWager.sql — the spread/total each wager leg was accepted at
 └── seed/
     ├── 01_sport_types.sql           — Legacy sport type codes (FB, BB, BL, etc.) — shared/legacy use
     ├── 04_lottery_games.sql         — Pick 3 / Pick 4 games + 7-day rolling drawings
@@ -75,6 +76,8 @@ sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAdmin \
 # Betting service schema + sport type seed
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
   -i migrations/betting-service/001_InitialCreate.sql
+sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
+  -i migrations/betting-service/002_AddPointsAtTimeOfWager.sql
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS \
   -i seed/06_betting_sport_types.sql   # uses USE COGDB_Betting internally
 ```

@@ -50,6 +50,17 @@ public static class WagerPricing
         return (line, null);
     }
 
+    /// <summary>
+    /// The points a leg is accepted at, recorded with the wager so grading never reads a line that
+    /// moved afterwards: the home team's spread, the total, or null for a moneyline.
+    /// </summary>
+    public static decimal? GetPoints(LineSet lineSet, WagerItemType itemType) => itemType switch
+    {
+        WagerItemType.Spread => lineSet.Spread,
+        WagerItemType.Total  => lineSet.Total,
+        _                    => null
+    };
+
     public static bool IsValidAmericanOdds(decimal line) => line <= -100 || line >= 100;
 
     /// <summary>American odds → decimal odds (stake included), e.g. −110 → 1.9091, +150 → 2.5.</summary>

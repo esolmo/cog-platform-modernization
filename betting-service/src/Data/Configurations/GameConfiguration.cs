@@ -17,6 +17,11 @@ public class GameConfiguration : IEntityTypeConfiguration<Game>
 
         builder.HasIndex(g => g.GameDate);
 
+        // Grading checks the status, settles wagers and sets Final. As a concurrency token the
+        // status is part of the UPDATE's WHERE clause, so a second request that read the game
+        // before the first one finished cannot grade it again (no schema change: no rowversion).
+        builder.Property(g => g.Status).IsConcurrencyToken();
+
         // A sport type with games cannot be deleted.
         builder.HasOne(g => g.SportType)
             .WithMany(s => s.Games)
