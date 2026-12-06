@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatWagerLeg } from '@/lib/formatWagerLeg'
+import { formatQuotedLeg, formatWagerLeg } from '@/lib/formatWagerLeg'
 import type { WagerItem } from '@/types/betting'
 
 function leg(overrides: Partial<WagerItem>): WagerItem {
@@ -41,5 +41,27 @@ describe('formatWagerLeg', () => {
 
   it('leaves the points out when none were recorded', () => {
     expect(formatWagerLeg(leg({ pointsAtTimeOfWager: null }))).toBe('Team A (-110)')
+  })
+})
+
+describe('formatQuotedLeg', () => {
+  const draft = {
+    gamePeriodId: 1,
+    homeTeam: 'Team A',
+    awayTeam: 'Team B',
+    periodDescription: 'Full Game',
+    itemType: 'Spread' as const,
+    side: 'Away' as const,
+    line: -110,
+  }
+
+  it('uses the quoted price and points', () => {
+    expect(
+      formatQuotedLeg(draft, { gamePeriodId: 1, itemType: 'Spread', side: 'Away', lineAtTimeOfWager: -115, pointsAtTimeOfWager: -4 }),
+    ).toBe('Team B +4 (-115)')
+  })
+
+  it('shows the posted price until a quote arrives', () => {
+    expect(formatQuotedLeg(draft, undefined)).toBe('Team B (-110)')
   })
 })

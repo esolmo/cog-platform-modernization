@@ -16,6 +16,7 @@ Core revenue path service for the COG platform. Manages wager creation, game/lin
 |---|---|---|---|
 | `GET` | `/api/wagers` | Bearer | List wagers (filterable by customer, date, status) |
 | `POST` | `/api/wagers` | Bearer | Create a new wager |
+| `POST` | `/api/wagers/quote` | Bearer | The prices (customer's agent shade included) and to-win that placing the same wager now would accept; places nothing, same checks and errors as placing |
 | `GET` | `/api/wagers/{id}` | Bearer | Get wager detail |
 | `DELETE` | `/api/wagers/{id}` | Bearer | Cancel a pending wager |
 

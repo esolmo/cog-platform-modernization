@@ -206,11 +206,18 @@ public class WagersIntegrationTests : IAsyncLifetime
         var posted = await _client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/lines/{periodId}");
         posted.GetProperty("homeMoneyLine").GetDecimal().Should().Be(-150m);
 
-        var wager = await _client.PostAsJsonAsync("/api/wagers", new
+        var request = new
         {
             CustomerId = 1, WagerType = 1, RiskAmount = 160m,
             Items = new[] { new { GamePeriodId = periodId, ItemType = 2, Side = 1 } } // MoneyLine, Home
-        });
+        };
+        var quote = await _client.PostAsJsonAsync("/api/wagers/quote", request);
+        quote.StatusCode.Should().Be(HttpStatusCode.OK);
+        var quoted = await quote.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        quoted.GetProperty("winAmount").GetDecimal().Should().Be(100m);
+        quoted.GetProperty("items")[0].GetProperty("lineAtTimeOfWager").GetDecimal().Should().Be(-160m);
+
+        var wager = await _client.PostAsJsonAsync("/api/wagers", request);
         wager.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await wager.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         body.GetProperty("winAmount").GetDecimal().Should().Be(100m);

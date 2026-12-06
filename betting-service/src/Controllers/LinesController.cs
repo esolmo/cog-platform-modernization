@@ -1,6 +1,7 @@
 using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using BettingService.Services;
+using Cog.ServiceDefaults.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -23,7 +24,7 @@ public class LinesController(ILineService lineService) : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetLines(int gamePeriodId, [FromQuery] int? agentId, CancellationToken cancellationToken)
     {
-        if (agentId is not null && !User.IsInRole("LinesManager") && !User.IsInRole("Admin"))
+        if (agentId is not null && !User.IsInRole(CogRoles.LinesManager) && !User.IsInRole(CogRoles.Admin))
             return Forbid();
 
         var result = await lineService.GetLinesByGamePeriodAsync(gamePeriodId, agentId, cancellationToken);

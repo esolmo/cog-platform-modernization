@@ -1,6 +1,7 @@
 'use strict'
 
-import type { WagerItem } from '@/types/betting'
+import type { WagerDraftItem } from '@/stores/wagerDraftStore'
+import type { WagerItem, WagerQuoteItem } from '@/types/betting'
 
 function signed(value: number): string {
   return value > 0 ? `+${value}` : `${value}`
@@ -27,4 +28,23 @@ export function formatWagerLeg(item: WagerItem): string {
     case 'MoneyLine':
       return `${team} ML ${price}`
   }
+}
+
+/**
+ * A draft leg at the price the server quoted for this customer (its agent's shade included).
+ * Until a quote arrives it shows the posted price the leg was picked at, without points.
+ */
+export function formatQuotedLeg(draft: WagerDraftItem, quoted: WagerQuoteItem | undefined): string {
+  return formatWagerLeg({
+    id: draft.gamePeriodId,
+    gamePeriodId: draft.gamePeriodId,
+    homeTeam: draft.homeTeam,
+    awayTeam: draft.awayTeam,
+    periodDescription: draft.periodDescription,
+    itemType: draft.itemType,
+    side: draft.side,
+    lineAtTimeOfWager: quoted?.lineAtTimeOfWager ?? draft.line,
+    pointsAtTimeOfWager: quoted?.pointsAtTimeOfWager ?? null,
+    status: 'Pending',
+  })
 }
