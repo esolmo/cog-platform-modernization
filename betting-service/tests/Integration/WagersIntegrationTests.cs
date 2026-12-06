@@ -185,6 +185,64 @@ public class WagersIntegrationTests : IAsyncLifetime
         cancel.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
+    // ── Agent line shades ────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Shade_PricesItsAgentsCustomers_AndTheLinesEndpointShowsItToLinesManagers()
+    {
+        var (_, periodId) = await _factory.SeedGameAsync();   // home −3, ML −150/+130
+        await _factory.SeedCustomerAsync(1);                   // agent BaseAgentId
+
+        var shade = await _client.PostAsJsonAsync($"/api/lines/{periodId}/shade", new
+        {
+            AgentId = BettingApiFactory.BaseAgentId, SpreadAdjustment = -0.5m, HomeMoneyLineAdjustment = -10m
+        });
+        shade.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var offered = await _client.GetFromJsonAsync<System.Text.Json.JsonElement>(
+            $"/api/lines/{periodId}?agentId={BettingApiFactory.BaseAgentId}");
+        offered.GetProperty("spread").GetDecimal().Should().Be(-3.5m);
+        offered.GetProperty("homeMoneyLine").GetDecimal().Should().Be(-160m);
+        var posted = await _client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/lines/{periodId}");
+        posted.GetProperty("homeMoneyLine").GetDecimal().Should().Be(-150m);
+
+        var wager = await _client.PostAsJsonAsync("/api/wagers", new
+        {
+            CustomerId = 1, WagerType = 1, RiskAmount = 160m,
+            Items = new[] { new { GamePeriodId = periodId, ItemType = 2, Side = 1 } } // MoneyLine, Home
+        });
+        wager.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await wager.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        body.GetProperty("winAmount").GetDecimal().Should().Be(100m);
+        body.GetProperty("items")[0].GetProperty("lineAtTimeOfWager").GetDecimal().Should().Be(-160m);
+    }
+
+    [Fact]
+    public async Task LinesForAnAgent_AreForbiddenToOtherRoles()
+    {
+        var (_, periodId) = await _factory.SeedGameAsync();
+        using var agent = _factory.CreateClient();
+        agent.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateAgentJwt("agent1", BettingApiFactory.BaseAgentId));
+
+        (await agent.GetAsync($"/api/lines/{periodId}?agentId={BettingApiFactory.BaseAgentId}")).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await agent.GetAsync($"/api/lines/{periodId}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Shade_NotInHalfPoints_Returns400()
+    {
+        var (_, periodId) = await _factory.SeedGameAsync();
+
+        var response = await _client.PostAsJsonAsync($"/api/lines/{periodId}/shade", new
+        {
+            AgentId = BettingApiFactory.BaseAgentId, SpreadAdjustment = -0.25m
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     // ── GET /api/games ───────────────────────────────────────────────────────────
 
     [Fact]

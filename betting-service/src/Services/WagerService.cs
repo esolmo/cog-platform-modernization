@@ -86,6 +86,7 @@ public class WagerService(
         var periodIds = request.Items.Select(i => i.GamePeriodId).ToList();
         var periods = await db.GamePeriods
             .Include(gp => gp.LineSet)
+                .ThenInclude(l => l!.Shades.Where(s => s.AgentId == customer.AgentId))
             .Include(gp => gp.Game)
             .Where(gp => periodIds.Contains(gp.Id))
             .ToDictionaryAsync(gp => gp.Id, ct);
@@ -99,10 +100,13 @@ public class WagerService(
         if (periods.Values.Any(p => p.Game.GameDate <= now))
             return Fail("GAME_STARTED", "One or more games have already started.");
 
+        // Each leg is priced at the lines the customer's agent offers (its shade, if any), and those
+        // prices and points are what the wager records and is graded on.
+        var offeredLines = periods.ToDictionary(p => p.Key, p => WagerPricing.ForAgent(p.Value.LineSet!, customer.AgentId));
         var legLines = new List<decimal>(request.Items.Count);
         foreach (var item in request.Items)
         {
-            var (line, error) = WagerPricing.GetLine(periods[item.GamePeriodId].LineSet!, item.ItemType, item.Side);
+            var (line, error) = WagerPricing.GetLine(offeredLines[item.GamePeriodId], item.ItemType, item.Side);
             if (error is not null)
                 return Fail("MARKET_NOT_OFFERED", error);
             legLines.Add(line!.Value);
@@ -144,7 +148,7 @@ public class WagerService(
                 ItemType          = item.ItemType,
                 Side              = item.Side,
                 LineAtTimeOfWager = legLines[index],
-                PointsAtTimeOfWager = WagerPricing.GetPoints(periods[item.GamePeriodId].LineSet!, item.ItemType)
+                PointsAtTimeOfWager = WagerPricing.GetPoints(offeredLines[item.GamePeriodId], item.ItemType)
             }).ToList()
         };
 

@@ -6,7 +6,8 @@ namespace BettingService.Services;
 
 public interface ILineService
 {
-    Task<Result<LineSetResponse>> GetLinesByGamePeriodAsync(int gamePeriodId, CancellationToken ct);
+    /// <summary>The posted lines, or with <paramref name="agentId"/> the lines that agent's customers are offered.</summary>
+    Task<Result<LineSetResponse>> GetLinesByGamePeriodAsync(int gamePeriodId, int? agentId, CancellationToken ct);
     Task<Result<LineSetResponse>> SetSpreadAsync(int gamePeriodId, SetSpreadRequest request, CancellationToken ct);
     Task<Result<LineSetResponse>> SetMoneyLineAsync(int gamePeriodId, SetMoneyLineRequest request, CancellationToken ct);
     Task<Result<LineSetResponse>> SetTotalAsync(int gamePeriodId, SetTotalRequest request, CancellationToken ct);
