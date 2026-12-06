@@ -65,14 +65,14 @@ public class WagerService(
         var priced = await PriceAsync(request, customer, ct);
         if (!priced.IsSuccess)
             return Fail(priced.ErrorCode!, priced.Error!);
-        var (periods, legs, winAmount, teaserTerms) = priced.Value!;
+        var (periods, legs, winAmount, holdAmount, teaserTerms) = priced.Value!;
 
         var ticketNumber = CreateTicketNumber(customer.Id, request.IdempotencyKey);
         var reference    = LedgerReference(ticketNumber);
 
         // 1) Reserve the money. accounts-service performs the authoritative credit check.
         var hold = await ledger.HoldAsync(reference, LedgerCustomer.ById(customer.Id),
-            request.RiskAmount, $"Wager {ticketNumber}", ct);
+            holdAmount, $"Wager {ticketNumber}", ct);
         if (!hold.IsSuccess)
         {
             return hold.Outcome switch
@@ -90,12 +90,12 @@ public class WagerService(
             AgentId           = customer.AgentId,      // the customer's agent at placement
             CustomerLoginName = customer.LoginName,
             WagerType      = request.WagerType,
-            RiskAmount     = request.RiskAmount,
+            RiskAmount     = holdAmount,               // a reverse risks the stake on each of its if-bets
             WinAmount      = winAmount,
             IdempotencyKey = request.IdempotencyKey,
             TicketNumber   = ticketNumber,
             Teaser         = teaserTerms,
-            ContinueOnPush = request.WagerType == WagerType.IfBet && request.ContinueOnPush,
+            ContinueOnPush = ContinuesOnPush(request),
             Items = request.Items.Select((item, index) => new WagerItem
             {
                 GamePeriodId        = item.GamePeriodId,
@@ -151,16 +151,16 @@ public class WagerService(
         var priced = await PriceAsync(request, found.Value!, ct);
         if (!priced.IsSuccess)
             return Result<WagerQuoteResponse>.Failure(priced.Error!, priced.ErrorCode);
-        var (_, legs, winAmount, teaserTerms) = priced.Value!;
+        var (_, legs, winAmount, holdAmount, teaserTerms) = priced.Value!;
 
         return Result<WagerQuoteResponse>.Success(new WagerQuoteResponse
         {
             CustomerId     = request.CustomerId,
             WagerType      = request.WagerType,
-            RiskAmount     = request.RiskAmount,
+            RiskAmount     = holdAmount,
             WinAmount      = winAmount,
             Teaser         = teaserTerms is null ? null : mapper.Map<TeaserTermsResponse>(teaserTerms),
-            ContinueOnPush = request.WagerType == WagerType.IfBet && request.ContinueOnPush,
+            ContinueOnPush = ContinuesOnPush(request),
             Items = request.Items.Select((item, index) => new WagerQuoteItemResponse
             {
                 GamePeriodId        = item.GamePeriodId,
@@ -200,8 +200,17 @@ public class WagerService(
     /// <param name="Line">Null only for a teaser leg on a market with no posted price.</param>
     private sealed record PricedLeg(decimal? Line, decimal? Points, decimal? RiskAmount, decimal? WinAmount);
 
+    /// <param name="HoldAmount">What placement holds and the wager risks: the stake, or for a reverse the stake on each of its if-bets.</param>
     private sealed record PricedWager(
-        Dictionary<int, GamePeriod> Periods, List<PricedLeg> Legs, decimal WinAmount, TeaserTerms? Teaser);
+        Dictionary<int, GamePeriod> Periods, List<PricedLeg> Legs, decimal WinAmount, decimal HoldAmount, TeaserTerms? Teaser);
+
+    /// <summary>An action reverse always continues on a push or no action; an if-bet and a win reverse choose.</summary>
+    private static bool ContinuesOnPush(CreateWagerRequest request) => request.WagerType switch
+    {
+        WagerType.ActionReverse                 => true,
+        WagerType.IfBet or WagerType.Reverse    => request.ContinueOnPush,
+        _                                       => false
+    };
 
     /// <summary>
     /// Every check placement makes before money moves, and the price: each leg at the lines the
@@ -214,6 +223,8 @@ public class WagerService(
     ///   <item>If-bet: every leg risks the stake and wins its straight price. The stake is also
     ///         the most the chain can lose (a loss ends it; a win before a loss only offsets it),
     ///         so it is what placement holds.</item>
+    ///   <item>Reverse: every ordered pair of legs is a two-leg if-bet risking the stake, so the
+    ///         wager risks and holds the stake times n·(n−1); each leg records its straight amounts.</item>
     /// </list>
     /// </summary>
     private async Task<Result<PricedWager>> PriceAsync(CreateWagerRequest request, DirectoryCustomer customer, CancellationToken ct)
@@ -246,6 +257,10 @@ public class WagerService(
             return Refuse("GAME_OFFLINE", "One or more games are not available for wagering");
         if (periods.Values.Any(p => p.Game.GameDate <= now))
             return Refuse("GAME_STARTED", "One or more games have already started.");
+
+        // Legacy refused reverse plays that rely on the same event (two periods of one game).
+        if (WagerPricing.IsReverse(request.WagerType) && periods.Values.GroupBy(p => p.GameId).Any(g => g.Count() > 1))
+            return Refuse("SAME_GAME", "A reverse cannot have two plays on the same game.");
 
         TeaserSpec? teaser = null;
         if (request.WagerType == WagerType.Teaser)
@@ -282,7 +297,7 @@ public class WagerService(
                 points = WagerPricing.TeasePoints(points.Value, item.Side, rule.Points);
             }
 
-            legs.Add(request.WagerType == WagerType.IfBet
+            legs.Add(request.WagerType == WagerType.IfBet || WagerPricing.IsReverse(request.WagerType)
                 ? new PricedLeg(line!.Value, points, request.RiskAmount, WagerPricing.StraightWinAmount(request.RiskAmount, line.Value))
                 : new PricedLeg(line, points, null, null));
         }
@@ -301,12 +316,20 @@ public class WagerService(
 
             var terms = new TeaserTerms { TeaserSpecId = teaser.Id, Name = teaser.Name, Ties = teaser.Ties, PayCard = payCard };
             return Result<PricedWager>.Success(new PricedWager(periods, legs,
-                WagerPricing.CalculateTeaserWinAmount(request.RiskAmount, allWin.Price), terms));
+                WagerPricing.CalculateTeaserWinAmount(request.RiskAmount, allWin.Price), request.RiskAmount, terms));
+        }
+
+        if (WagerPricing.IsReverse(request.WagerType))
+        {
+            var ifBets = WagerPricing.ReverseIfBetCount(legs.Count);
+            return Result<PricedWager>.Success(new PricedWager(periods, legs,
+                WagerPricing.CalculateReverseWinAmount(request.RiskAmount, legs.Select(l => l.Line!.Value).ToList()),
+                request.RiskAmount * ifBets, null));
         }
 
         var winAmount = CapParlayWin(customer.WagerLimits, request.WagerType,
             WagerPricing.CalculateWinAmount(request.WagerType, request.RiskAmount, legs.Select(l => l.Line!.Value).ToList()));
-        return Result<PricedWager>.Success(new PricedWager(periods, legs, winAmount, null));
+        return Result<PricedWager>.Success(new PricedWager(periods, legs, winAmount, request.RiskAmount, null));
     }
 
     public async Task<Result<WagerResponse>> GetWagerByIdAsync(int id, CancellationToken ct)
@@ -665,7 +688,8 @@ public class WagerService(
     /// <summary>
     /// accounts-service limits, with betting's long-standing meaning: no limits configured
     /// (<c>null</c>) means no restriction, and a maximum of 0 means no limit for that type.
-    /// accounts-service has no reverse limit, so reverses are limited only by the minimum.
+    /// The amounts are the stake: for a reverse, the stake on each of its if-bets, so a reverse is
+    /// held to the if-bet maximum (accounts-service has no reverse limit of its own).
     /// </summary>
     internal static Result<WagerResponse> ValidateWagerLimits(DirectoryWagerLimits? limits, CreateWagerRequest request)
     {
@@ -676,7 +700,7 @@ public class WagerService(
             WagerType.Straight => limits.MaxStraight,
             WagerType.Parlay   => limits.MaxParlay,
             WagerType.Teaser   => limits.MaxTeaser,
-            WagerType.IfBet    => limits.MaxIfBet,
+            WagerType.IfBet or WagerType.Reverse or WagerType.ActionReverse => limits.MaxIfBet,
             _                  => 0m
         };
 

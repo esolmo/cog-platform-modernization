@@ -104,6 +104,87 @@ public partial class WagerServiceTests
         stored.Teaser.PayCard.Select(p => (p.Legs, p.Price)).Should().Equal([(2, -110m)], "only the card for 2 legs picked");
     }
 
+    // ── Reverses ──────────────────────────────────────────────────────────────
+
+    /// <summary>Away moneyline on game 1 (+130) and home spread −2 on game 3 (−110), 110 on each if-bet.</summary>
+    private static CreateWagerRequest Reverse(WagerType type = WagerType.Reverse, bool continueOnPush = false)
+    {
+        var request = IfBet(continueOnPush);
+        request.WagerType = type;
+        return request;
+    }
+
+    [Theory]
+    [InlineData(WagerType.Reverse, false)]
+    [InlineData(WagerType.ActionReverse, true)]
+    public async Task CreateWager_Reverse_RisksTheStakeOnEachIfBet_AndHoldsAllOfThem(WagerType type, bool continues)
+    {
+        var quote = await _sut.QuoteWagerAsync(Reverse(type), CancellationToken.None);
+        quote.Value!.RiskAmount.Should().Be(220m);
+        quote.Value.WinAmount.Should().Be(486m);
+        _ledger.Holds.Should().BeEmpty("a quote holds nothing");
+
+        var result = await _sut.CreateWagerAsync(Reverse(type), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.Error);
+        result.Value!.RiskAmount.Should().Be(220m, "two if-bets of 110");
+        result.Value.WinAmount.Should().Be(486m);
+        result.Value.ContinueOnPush.Should().Be(continues, "an action reverse always continues");
+        result.Value.Items.OrderBy(i => i.LegNumber).Select(i => (i.RiskAmount, i.WinAmount))
+            .Should().Equal((110m, 143m), (110m, 100m));
+        _ledger.Holds.Should().ContainSingle().Which.Amount.Should().Be(220m);
+    }
+
+    [Fact]
+    public async Task CreateWager_Reverse_IsHeldToTheIfBetMaximum_ForEachIfBetsStake()
+    {
+        _directory.AddCustomer(6, "capped", agentId: 2,
+            limits: FakeAccountsDirectory.DefaultLimits with { MaxIfBet = 150m });
+
+        var withinLimit = Reverse();
+        withinLimit.CustomerId = 6;
+        (await _sut.CreateWagerAsync(withinLimit, CancellationToken.None)).IsSuccess.Should().BeTrue("110 per if-bet, 220 in all");
+
+        var overLimit = Reverse();
+        overLimit.CustomerId = 6;
+        overLimit.RiskAmount = 160m;
+        (await _sut.CreateWagerAsync(overLimit, CancellationToken.None)).ErrorCode.Should().Be("LIMIT_EXCEEDED");
+    }
+
+    [Fact]
+    public async Task CreateWager_Reverse_WithTwoPlaysOnOneGame_IsRefused()
+    {
+        _db.GamePeriods.Add(new GamePeriod { Id = 11, GameId = 1, PeriodDescription = "1st Half" });
+        _db.LineSets.Add(new LineSet { Id = 11, GamePeriodId = 11, HomeMoneyLine = -120m, AwayMoneyLine = 100m, OfferingMoneyLine = true });
+        await _db.SaveChangesAsync();
+        var request = Reverse(WagerType.ActionReverse);
+        request.Items[1] = new WagerItemRequest { GamePeriodId = 11, ItemType = WagerItemType.MoneyLine, Side = WagerSide.Home };
+
+        (await _sut.CreateWagerAsync(request, CancellationToken.None)).ErrorCode.Should().Be("SAME_GAME");
+        _ledger.Holds.Should().BeEmpty();
+
+        request.WagerType = WagerType.IfBet;
+        (await _sut.CreateWagerAsync(request, CancellationToken.None)).IsSuccess.Should().BeTrue("only reverses had the legacy rule");
+    }
+
+    [Fact]
+    public async Task Reverse_PlacedAndGraded_NetsItsIfBets()
+    {
+        var placed = (await _sut.CreateWagerAsync(Reverse(), CancellationToken.None)).Value!;
+
+        // Game 1: away wins (ML +130 wins 143). Game 3: home −2 loses by 1 point margin (home wins by 1).
+        await _sut.GradeGameAsync(1, Scores(Score(1, 20, 24)), CancellationToken.None);
+        (await _db.Wagers.AsNoTracking().SingleAsync()).Status.Should().Be(WagerStatus.Pending, "every leg starts an if-bet");
+        await _sut.GradeGameAsync(3, Scores(Score(3, 21, 20)), CancellationToken.None);
+
+        // A→B: +143 − 110 = +33; B→A: −110. Net −77 of 220 held.
+        var graded = await _db.Wagers.AsNoTracking().Include(w => w.Items).SingleAsync();
+        graded.Status.Should().Be(WagerStatus.Lost);
+        graded.ActualPayout.Should().Be(143m);
+        graded.Items.Select(i => i.Status).Should().BeEquivalentTo([WagerItemStatus.Won, WagerItemStatus.Lost]);
+        _ledger.Settled[WagerService.LedgerReference(placed.TicketNumber!)].Should().Be(-77m);
+    }
+
     [Fact]
     public async Task CreateWager_TeaserLeg_OnASpreadWithNoPostedPrice_IsAccepted_AndGraded()
     {

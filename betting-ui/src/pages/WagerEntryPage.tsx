@@ -8,8 +8,8 @@ import { useQuery } from '@tanstack/react-query'
 import { bettingApi } from '@/api/bettingApi'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 
-/** The wager types that can be placed (reverses are not priced yet). */
-const PLACEABLE_WAGER_TYPES = ['Straight', 'Parlay', 'Teaser', 'IfBet'] as const
+/** The wager types that can be placed. */
+const PLACEABLE_WAGER_TYPES = ['Straight', 'Parlay', 'Teaser', 'IfBet', 'Reverse', 'ActionReverse'] as const
 
 const schema = z
   .object({
@@ -28,6 +28,12 @@ const schema = z
   })
 
 type FormValues = z.infer<typeof schema>
+
+/** A reverse of n plays is every ordered pair played as an if-bet: n·(n−1) bets. */
+function reverseHelp(plays: number): string {
+  const bets = plays * (plays - 1)
+  return `Every pair of plays runs both ways as an if-bet: ${bets} ${bets === 1 ? 'bet' : 'bets'}, each risking the amount below.`
+}
 
 export function WagerEntryPage(): React.ReactElement {
   const navigate = useNavigate()
@@ -72,7 +78,8 @@ export function WagerEntryPage(): React.ReactElement {
     setRiskAmount(String(values.riskAmount))
     setWagerType(values.wagerType)
     setTeaserId(values.wagerType === 'Teaser' ? (values.teaserId ?? null) : null)
-    setContinueOnPush(values.wagerType === 'IfBet' && values.continueOnPush === true)
+    // An action reverse always continues; the server records it so.
+    setContinueOnPush((values.wagerType === 'IfBet' || values.wagerType === 'Reverse') && values.continueOnPush === true)
     navigate('/wager/confirm')
   }
 
@@ -134,6 +141,8 @@ export function WagerEntryPage(): React.ReactElement {
             <option value="Parlay">Parlay</option>
             <option value="Teaser">Teaser</option>
             <option value="IfBet">If Bet</option>
+            <option value="Reverse">Reverse</option>
+            <option value="ActionReverse">Action Reverse</option>
           </select>
           {errors.wagerType && <p className="mt-1 text-xs text-red-600">{errors.wagerType.message}</p>}
         </div>
@@ -158,16 +167,24 @@ export function WagerEntryPage(): React.ReactElement {
           </div>
         )}
 
-        {wagerType === 'IfBet' && (
+        {(wagerType === 'IfBet' || wagerType === 'Reverse') && (
           <div className="space-y-1">
             <label className="flex items-center gap-2 text-sm text-gray-700">
               <input type="checkbox" {...register('continueOnPush')} className="rounded border-gray-300" />
               Continue on push
             </label>
             <p className="text-xs text-gray-500">
-              The plays run in the order listed; each risks the amount below. A loss ends the chain.
+              {wagerType === 'IfBet'
+                ? 'The plays run in the order listed; each risks the amount below. A loss ends the chain.'
+                : reverseHelp(items.length)}
             </p>
           </div>
+        )}
+
+        {wagerType === 'ActionReverse' && (
+          <p className="text-xs text-gray-500">
+            {reverseHelp(items.length)} A push or no action always goes on to the other play.
+          </p>
         )}
 
         <div>

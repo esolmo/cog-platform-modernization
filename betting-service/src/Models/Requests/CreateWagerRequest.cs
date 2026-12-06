@@ -40,6 +40,12 @@ public class CreateWagerRequestValidator : AbstractValidator<CreateWagerRequest>
     /// <summary>No if-bet leg limit was found in the legacy system; eight keeps a chain readable.</summary>
     public const int MaxIfBetLegs = 8;
 
+    /// <summary>
+    /// A reverse of n legs is n·(n−1) if-bets: six legs are 30. Legacy offered reverses by chart
+    /// (<c>CustActionReverse</c>), rarely past a few teams.
+    /// </summary>
+    public const int MaxReverseLegs = 6;
+
     public CreateWagerRequestValidator()
     {
         RuleFor(x => x.CustomerId).GreaterThan(0);
@@ -71,8 +77,15 @@ public class CreateWagerRequestValidator : AbstractValidator<CreateWagerRequest>
 
         When(x => x.WagerType == WagerType.IfBet, () =>
             RuleFor(x => x.Items).Must(i => i.Count is >= 2 and <= MaxIfBetLegs)
-                .WithMessage($"If-bet wager must have 2–{MaxIfBetLegs} items."))
-        .Otherwise(() =>
-            RuleFor(x => x.ContinueOnPush).Equal(false).WithMessage("Only an if-bet takes continueOnPush."));
+                .WithMessage($"If-bet wager must have 2–{MaxIfBetLegs} items."));
+
+        When(x => x.WagerType is WagerType.Reverse or WagerType.ActionReverse, () =>
+            RuleFor(x => x.Items).Must(i => i.Count is >= 2 and <= MaxReverseLegs)
+                .WithMessage($"A reverse must have 2–{MaxReverseLegs} items."));
+
+        // An action reverse always continues on a push or no action; a win reverse and an if-bet choose.
+        When(x => x.WagerType is not (WagerType.IfBet or WagerType.Reverse), () =>
+            RuleFor(x => x.ContinueOnPush).Equal(false)
+                .WithMessage("Only an if-bet or a reverse takes continueOnPush (an action reverse always continues)."));
     }
 }

@@ -72,18 +72,19 @@ internal static class WagerGradingEngine
             WagerType.Parlay   => GradeParlay(wager),
             WagerType.Teaser   => GradeTeaser(wager),
             WagerType.IfBet    => GradeIfBet(wager),
+            WagerType.Reverse or WagerType.ActionReverse => GradeReverse(wager),
             _ => throw new NotSupportedException($"{wager.WagerType} wagers have no grading rules.")
         };
 
     /// <summary>
     /// Whether the wager's result is known. Most wagers need every leg graded; an if-bet is decided
     /// as soon as its chain stops (a loss, or a push without <see cref="Wager.ContinueOnPush"/>),
-    /// even while later legs are pending. Reverses cannot be placed and are never decided.
+    /// even while later legs are pending. A reverse needs every leg: each one starts an if-bet.
     /// </summary>
     internal static bool IsDecided(Wager wager) => wager.WagerType switch
     {
         WagerType.IfBet => WalkIfBet(wager).Decided,
-        WagerType.Straight or WagerType.Parlay or WagerType.Teaser =>
+        WagerType.Straight or WagerType.Parlay or WagerType.Teaser or WagerType.Reverse or WagerType.ActionReverse =>
             wager.Items.All(i => i.Status != WagerItemStatus.Pending),
         _ => false
     };
@@ -200,11 +201,44 @@ internal static class WagerGradingEngine
         return (status, Math.Max(0m, wager.RiskAmount + net));
     }
 
-    private sealed record IfBetChain(bool Decided, decimal? Net, IReadOnlyList<WagerItem> Unreached);
-
-    private static IfBetChain WalkIfBet(Wager wager)
+    /// <summary>
+    /// A reverse (legacy action reverse): every ordered pair of legs is a two-leg if-bet, each
+    /// risking its first leg's stake (<see cref="WagerItem.RiskAmount"/>) and graded like
+    /// <see cref="GradeIfBet"/>. An action reverse continues on a push or no action; a win reverse
+    /// only with <see cref="Wager.ContinueOnPush"/>. The result is the sum of the if-bets' nets:
+    /// won if positive, lost if negative, push if zero. Every leg starts an if-bet, so every leg has
+    /// action and keeps its result. A reverse whose legs have no amounts is no action.
+    /// </summary>
+    internal static (WagerStatus, decimal?) GradeReverse(Wager wager)
     {
         var legs = wager.Items.OrderBy(i => i.LegNumber).ThenBy(i => i.Id).ToList();
+        if (legs.Count < 2 || legs.Any(l => l.Status == WagerItemStatus.Pending))
+            return (WagerStatus.NoAction, null);
+
+        var continueOnPush = wager.WagerType == WagerType.ActionReverse || wager.ContinueOnPush;
+        var net = 0m;
+        foreach (var first in legs)
+        foreach (var second in legs)
+        {
+            if (ReferenceEquals(first, second)) continue;
+            var chain = WalkChain([first, second], continueOnPush);
+            if (chain.Net is not { } chainNet)
+                return (WagerStatus.NoAction, null);
+            net += chainNet;
+        }
+
+        var status = net > 0 ? WagerStatus.Won : net < 0 ? WagerStatus.Lost : WagerStatus.Push;
+        return (status, Math.Max(0m, wager.RiskAmount + net));
+    }
+
+    private sealed record IfBetChain(bool Decided, decimal? Net, IReadOnlyList<WagerItem> Unreached);
+
+    private static IfBetChain WalkIfBet(Wager wager) =>
+        WalkChain(wager.Items.OrderBy(i => i.LegNumber).ThenBy(i => i.Id).ToList(), wager.ContinueOnPush);
+
+    /// <summary>Plays <paramref name="legs"/> in order as one if-bet chain.</summary>
+    private static IfBetChain WalkChain(IReadOnlyList<WagerItem> legs, bool continueOnPush)
+    {
         if (legs.Any(l => l.RiskAmount is null || l.WinAmount is null))
             return new IfBetChain(legs.All(l => l.Status != WagerItemStatus.Pending), null, []);
 
@@ -217,7 +251,7 @@ internal static class WagerGradingEngine
                 WagerItemStatus.Pending  => (bool?)null,
                 WagerItemStatus.Won      => true,
                 WagerItemStatus.Lost     => false,
-                _                        => wager.ContinueOnPush   // Push, NoAction
+                _                        => continueOnPush   // Push, NoAction
             };
             if (continues is null)
                 return new IfBetChain(false, null, []);
