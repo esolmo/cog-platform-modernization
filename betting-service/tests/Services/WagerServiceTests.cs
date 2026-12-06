@@ -679,6 +679,51 @@ public class WagerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GradeGame_WagerSpanningGamesGradedAtTheSameTime_IsGradedByTheLastToSave()
+    {
+        // A parlay on game 1 (period 1) and game 3 (period 3).
+        var parlay = await _sut.CreateWagerAsync(new CreateWagerRequest
+        {
+            CustomerId = 1, WagerType = WagerType.Parlay, RiskAmount = 100m,
+            Items =
+            [
+                new WagerItemRequest { GamePeriodId = 1, ItemType = WagerItemType.Spread, Side = WagerSide.Home },
+                new WagerItemRequest { GamePeriodId = 3, ItemType = WagerItemType.Spread, Side = WagerSide.Home }
+            ]
+        }, CancellationToken.None);
+        // This request has read the parlay with both legs pending ...
+        (await _db.WagerItems.Where(i => i.WagerId == parlay.Value!.Id).ToListAsync())
+            .Should().OnlyContain(i => i.Status == WagerItemStatus.Pending);
+
+        // ... when another request grades game 3, sees game 1's leg pending, and skips the parlay.
+        await using (var otherRequest = new BettingDbContext(_options))
+        {
+            var other = await CreateService(otherRequest).GradeGameAsync(3, Scores(Score(3, 30, 20)), CancellationToken.None);
+            other.Value!.WagersGraded.Should().Be(0);
+        }
+
+        // This request still reads game 3's leg as pending, but its second pass re-reads it.
+        var result = await _sut.GradeGameAsync(1, Scores(Score(1, 30, 20)), CancellationToken.None);
+
+        result.Value!.WagersWon.Should().Be(1);
+        _ledger.Settled[WagerService.LedgerReference(parlay.Value!.TicketNumber!)].Should().Be(parlay.Value.WinAmount);
+    }
+
+    [Fact]
+    public async Task GradeGame_NoActionWagers_AreCountedAsNoAction_NotLost()
+    {
+        await _sut.CreateWagerAsync(Straight(), CancellationToken.None);
+        (await _db.WagerItems.SingleAsync()).PointsAtTimeOfWager = null;
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GradeGameAsync(1, Scores(Score(1, 30, 20)), CancellationToken.None);
+
+        result.Value!.WagersNoAction.Should().Be(1);
+        result.Value.WagersLost.Should().Be(0);
+        result.Value.WagersGraded.Should().Be(1);
+    }
+
+    [Fact]
     public async Task GradeGame_LedgerDown_ReportsFailures_AndRetrySettles()
     {
         var wager = await _sut.CreateWagerAsync(Straight(), CancellationToken.None);

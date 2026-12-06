@@ -380,25 +380,38 @@ public class WagerService(
 
         var gradedBy = Caller.AuditName;
         var gradedAt = DateTime.UtcNow;
-        int won = 0, lost = 0, pushed = 0;
+        int won = 0, lost = 0, pushed = 0, noAction = 0;
         decimal totalPayout = 0;
 
-        foreach (var wager in wagers)
+        // Grades the wagers whose result is known; wagers still waiting on another game (a parlay
+        // leg, an if-bet leg the chain reaches) are left pending. Returns how many were graded.
+        int GradeDecided(IEnumerable<Wager> candidates)
         {
-            // Skip wagers still waiting on another game (a parlay leg, an if-bet leg the chain reaches).
-            if (!WagerGradingEngine.IsDecided(wager)) continue;
+            var graded = 0;
+            foreach (var wager in candidates)
+            {
+                if (wager.Status != WagerStatus.Pending || !WagerGradingEngine.IsDecided(wager)) continue;
 
-            var (status, payout) = WagerGradingEngine.GradeWager(wager);
-            wager.Status      = status;
-            wager.ActualPayout = payout;
-            wager.GradedAt    = gradedAt;
-            wager.GradedBy    = gradedBy;
+                var (status, payout) = WagerGradingEngine.GradeWager(wager);
+                wager.Status       = status;
+                wager.ActualPayout = payout;
+                wager.GradedAt     = gradedAt;
+                wager.GradedBy     = gradedBy;
+                graded++;
 
-            totalPayout += payout ?? 0;
-            if      (status == WagerStatus.Won)  won++;
-            else if (status == WagerStatus.Push) pushed++;
-            else                                 lost++;
+                totalPayout += payout ?? 0;
+                switch (status)
+                {
+                    case WagerStatus.Won:  won++;      break;
+                    case WagerStatus.Push: pushed++;   break;
+                    case WagerStatus.Lost: lost++;     break;
+                    default:               noAction++; break;
+                }
+            }
+            return graded;
         }
+
+        GradeDecided(wagers);
 
         game.Status    = GameStatus.Final;
         game.UpdatedAt = DateTime.UtcNow;
@@ -417,6 +430,24 @@ public class WagerService(
                 "The game was graded or changed by another request; reload it before grading again", "CONFLICT");
         }
 
+        // Second pass. When two games of one wager are graded at the same time, each request can
+        // read the other game's leg as still pending and skip the wager, which would then stay
+        // pending for ever. Re-read the wagers still waiting now that this grading is saved: the
+        // request that saved last sees every leg. If both grade a wager they compute the same
+        // result, and settlement is idempotent by the wager's ledger reference.
+        var waiting = wagers.Where(w => w.Status == WagerStatus.Pending).ToList();
+        if (waiting.Count > 0)
+        {
+            foreach (var wager in waiting)
+            {
+                await db.Entry(wager).ReloadAsync(ct);
+                foreach (var item in wager.Items)
+                    await db.Entry(item).ReloadAsync(ct);
+            }
+            if (GradeDecided(waiting) > 0)
+                await db.SaveChangesAsync(ct);
+        }
+
         // Move the money. Each settlement is idempotent by the wager's ledger reference, so a
         // failure here can be retried (POST /api/wagers/{id}/settle) without double-paying.
         var settlementFailures = 0;
@@ -427,16 +458,17 @@ public class WagerService(
         }
 
         logger.LogInformation(
-            "Game {GameId} graded by {GradedBy}: {Won} won, {Lost} lost, {Pushed} pushed, payout {Payout:F2}, {Failures} ledger settlement failure(s)",
-            gameId, gradedBy, won, lost, pushed, totalPayout, settlementFailures);
+            "Game {GameId} graded by {GradedBy}: {Won} won, {Lost} lost, {Pushed} pushed, {NoAction} no action, payout {Payout:F2}, {Failures} ledger settlement failure(s)",
+            gameId, gradedBy, won, lost, pushed, noAction, totalPayout, settlementFailures);
 
         return Result<GradeGameResponse>.Success(new GradeGameResponse
         {
             GameId       = gameId,
-            WagersGraded = won + lost + pushed,
-            WagersWon    = won,
-            WagersLost   = lost,
-            WagersPushed = pushed,
+            WagersGraded   = won + lost + pushed + noAction,
+            WagersWon      = won,
+            WagersLost     = lost,
+            WagersPushed   = pushed,
+            WagersNoAction = noAction,
             TotalPayout  = totalPayout,
             LedgerSettlementFailures = settlementFailures
         });
