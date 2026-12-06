@@ -100,18 +100,26 @@ public static class WagerPricing
 
     public static bool IsValidAmericanOdds(decimal line) => line <= -100 || line >= 100;
 
+    /// <summary>The lines a customer of <paramref name="agentId"/> is offered, from that agent's own shade only.</summary>
+    public static LineSet ForAgent(LineSet lineSet, int agentId) => ForAgent(lineSet, [agentId]);
+
     /// <summary>
-    /// The lines a customer of <paramref name="agentId"/> is offered: the posted line set with that
-    /// agent's <see cref="LineShade"/> applied (legacy LinesManager shades). The spread adjustment
-    /// moves the home team's spread, the total adjustment the total, and the moneyline adjustments
-    /// move each price by cents (<see cref="ShiftAmericanOdds"/>). Juice is not shaded. Without a
-    /// shade for the agent the posted values are returned unchanged. The result is a detached copy:
-    /// never add it to the context.
+    /// The lines a customer is offered: the posted line set with the shade (legacy LinesManager
+    /// shades) of the nearest agent in <paramref name="agentChain"/> that has one. The chain is the
+    /// customer's agent, then its parent, up to the master agent, so an agent without a shade
+    /// inherits its parent's (legacy copied an agent's shade setup down to its customers). The
+    /// nearest shade applies whole; shades are not added up. The spread adjustment moves the home
+    /// team's spread, the total adjustment the total, and the moneyline adjustments move each price
+    /// by cents (<see cref="ShiftAmericanOdds"/>). Juice is not shaded. Without a shade in the chain
+    /// the posted values are returned unchanged. The result is a detached copy: never add it to the context.
     /// </summary>
-    /// <param name="lineSet">The posted line set, with <see cref="LineSet.Shades"/> loaded (at least the agent's).</param>
-    public static LineSet ForAgent(LineSet lineSet, int agentId)
+    /// <param name="lineSet">The posted line set, with <see cref="LineSet.Shades"/> loaded (at least the chain's).</param>
+    /// <param name="agentChain">The customer's agent first, then each agent above it.</param>
+    public static LineSet ForAgent(LineSet lineSet, IReadOnlyList<int> agentChain)
     {
-        var shade = lineSet.Shades.FirstOrDefault(s => s.AgentId == agentId);
+        var shade = agentChain
+            .Select(agentId => lineSet.Shades.FirstOrDefault(s => s.AgentId == agentId))
+            .FirstOrDefault(s => s is not null);
         return new LineSet
         {
             Id                = lineSet.Id,

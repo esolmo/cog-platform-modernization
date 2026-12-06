@@ -241,10 +241,15 @@ public class WagerService(
         if (request.Items.Select(i => i.GamePeriodId).Distinct().Count() != request.Items.Count)
             return Refuse("DUPLICATE_LEG", "A wager cannot contain the same game period twice.");
 
+        // The customer's agent and the agents above it: the nearest one's shade prices the customer.
+        var agentChain = await AgentChainAsync(directory, customer.AgentId, ct);
+        if (agentChain is null)
+            return Refuse("ACCOUNTS_UNAVAILABLE", "accounts-service is unavailable; please retry.");
+
         var periodIds = request.Items.Select(i => i.GamePeriodId).ToList();
         var periods = await db.GamePeriods
             .Include(gp => gp.LineSet)
-                .ThenInclude(l => l!.Shades.Where(s => s.AgentId == customer.AgentId))
+                .ThenInclude(l => l!.Shades.Where(s => agentChain.Contains(s.AgentId)))
             .Include(gp => gp.Game)
             .Where(gp => periodIds.Contains(gp.Id))
             .ToDictionaryAsync(gp => gp.Id, ct);
@@ -277,7 +282,7 @@ public class WagerService(
                 return Refuse("TEASER_LEG_COUNT", $"The {teaser.Name} teaser takes {teaser.MinPicks}–{teaser.MaxPicks} legs.");
         }
 
-        var offeredLines = periods.ToDictionary(p => p.Key, p => WagerPricing.ForAgent(p.Value.LineSet!, customer.AgentId));
+        var offeredLines = periods.ToDictionary(p => p.Key, p => WagerPricing.ForAgent(p.Value.LineSet!, agentChain));
         var legs = new List<PricedLeg>(request.Items.Count);
         foreach (var item in request.Items)
         {
@@ -681,6 +686,21 @@ public class WagerService(
         ex.InnerException is SqlException { Number: 2601 or 2627 };
 
     private static Result<WagerResponse> Fail(string code, string message) => Result<WagerResponse>.Failure(message, code);
+
+    /// <summary>
+    /// The agent and the agents above it, nearest first (null: accounts-service could not answer).
+    /// An agent accounts-service does not know is priced from its own shade only.
+    /// </summary>
+    internal static async Task<List<int>?> AgentChainAsync(IAccountsDirectoryClient directory, int agentId, CancellationToken ct)
+    {
+        var ancestry = await directory.GetAgentAncestryAsync(agentId, ct);
+        return ancestry.Outcome switch
+        {
+            DirectoryOutcome.Found       => [.. ancestry.Value!.AgentIds],
+            DirectoryOutcome.NotFound    => [agentId],
+            _                            => null
+        };
+    }
 
     private static Result<T> AccountsUnavailable<T>() =>
         Result<T>.Failure("accounts-service is unavailable; please retry.", "ACCOUNTS_UNAVAILABLE");

@@ -114,6 +114,44 @@ public class DirectoryServiceTests
     }
 
     [Fact]
+    public async Task GetAgentAncestry_IsTheAgentThenEachParent_NearestFirst()
+    {
+        (await _sut.GetAgentAncestryAsync(3, default))!.AgentIds.Should().Equal(3, 2, 1);
+        (await _sut.GetAgentAncestryAsync(1, default))!.AgentIds.Should().Equal(1);
+        (await _sut.GetAgentAncestryAsync(999, default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetAgentAncestry_CycleOrMissingParentInBadData_Terminates()
+    {
+        _db.Agents.AddRange(
+            new Agent { Id = 20, LoginName = "c20", AgentType = AgentType.Agent, CreatedBy = "seed", ParentAgentId = 22 },
+            new Agent { Id = 21, LoginName = "c21", AgentType = AgentType.Agent, CreatedBy = "seed", ParentAgentId = 20 },
+            new Agent { Id = 22, LoginName = "c22", AgentType = AgentType.Agent, CreatedBy = "seed", ParentAgentId = 21 },
+            new Agent { Id = 30, LoginName = "orphan", AgentType = AgentType.Agent, CreatedBy = "seed", ParentAgentId = 777 });
+        await _db.SaveChangesAsync();
+
+        (await _sut.GetAgentAncestryAsync(20, default))!.AgentIds.Should().Equal(20, 22, 21);
+        (await _sut.GetAgentAncestryAsync(30, default))!.AgentIds.Should().Equal(30);
+    }
+
+    [Fact]
+    public async Task GetAgentAncestry_ChainDeeperThanCap_StopsAtCap()
+    {
+        const int firstId = 300;
+        for (var i = 0; i <= DirectoryService.MaxDepth + 5; i++)
+            _db.Agents.Add(new Agent
+            {
+                Id = firstId + i, LoginName = $"up{i}", AgentType = AgentType.SubAgent, CreatedBy = "seed",
+                ParentAgentId = i == 0 ? null : firstId + i - 1
+            });
+        await _db.SaveChangesAsync();
+
+        (await _sut.GetAgentAncestryAsync(firstId + DirectoryService.MaxDepth + 5, default))!.AgentIds
+            .Should().HaveCount(DirectoryService.MaxDepth + 1);
+    }
+
+    [Fact]
     public async Task GetAgentSubtree_ChainDeeperThanCap_StopsAtCap()
     {
         const int firstId = 100;

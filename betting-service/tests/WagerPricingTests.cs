@@ -237,6 +237,24 @@ public class WagerPricingTests
     }
 
     [Fact]
+    public void ForAgent_TheNearestShadeInTheChain_AppliesWhole()
+    {
+        var lines = FullLines();
+        lines.Shades.Add(new LineShade { AgentId = 1, SpreadAdjustment = -1m, TotalAdjustment = 2m });   // master
+        lines.Shades.Add(new LineShade { AgentId = 2, SpreadAdjustment = 0.5m });                        // agent
+
+        // Sub-agent 3 has no shade: its agent's applies, whole (the master's total is not added).
+        var offered = WagerPricing.ForAgent(lines, [3, 2, 1]);
+        offered.Spread.Should().Be(-3m);
+        offered.Total.Should().Be(47.5m);
+
+        // Without the agent's, the master's.
+        WagerPricing.ForAgent(lines, [4, 1]).Total.Should().Be(49.5m);
+        // Agent 9's chain has no shade.
+        WagerPricing.ForAgent(lines, [9]).Spread.Should().Be(-3.5m);
+    }
+
+    [Fact]
     public void ForAgent_WithoutAShade_OffersThePostedLines()
     {
         var lines = FullLines();

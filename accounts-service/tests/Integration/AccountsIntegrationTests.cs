@@ -187,6 +187,9 @@ public class AccountsIntegrationTests : IAsyncLifetime
 
         (await _client.GetAsync($"/api/directory/customers/{customerId}"))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden, "an Admin user token is not a service token");
+        var agentId = await _factory.SeedAgentAsync();
+        (await _client.GetAsync($"/api/directory/agents/{agentId}/ancestry"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden, "an agent tree is for services only");
     }
 
     [Fact]
@@ -227,6 +230,11 @@ public class AccountsIntegrationTests : IAsyncLifetime
         subtree!.AgentIds.Should().BeEquivalentTo([master, child, grandchild]);
         subtree.AgentIds.Should().NotContain(unrelated);
         (await service.GetAsync("/api/directory/agents/987654/subtree")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var ancestry = await service.GetFromJsonAsync<Cog.ServiceDefaults.Directory.DirectoryAgentAncestry>(
+            $"/api/directory/agents/{grandchild}/ancestry");
+        ancestry!.AgentIds.Should().Equal(grandchild, child, master);
+        (await service.GetAsync("/api/directory/agents/987654/ancestry")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     // ── Ledger (review finding #4) ───────────────────────────────────────────────

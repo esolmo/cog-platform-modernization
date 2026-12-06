@@ -17,6 +17,9 @@ internal sealed class FakeAccountsDirectory : IAccountsDirectoryClient
 
     public bool Available { get; set; } = true;
 
+    /// <summary>False: only ancestry lookups are unavailable (customers still answer).</summary>
+    public bool AncestryAvailable { get; set; } = true;
+
     public FakeAccountsDirectory AddAgent(int agentId, int? parentAgentId = null)
     {
         _agentParents[agentId] = parentAgentId;
@@ -40,6 +43,7 @@ internal sealed class FakeAccountsDirectory : IAccountsDirectoryClient
         _customers.Clear();
         _agentParents.Clear();
         Available = true;
+        AncestryAvailable = true;
     }
 
     public Task<DirectoryLookup<DirectoryCustomer>> GetCustomerAsync(int customerId, CancellationToken ct) =>
@@ -68,5 +72,16 @@ internal sealed class FakeAccountsDirectory : IAccountsDirectoryClient
             foreach (var child in _agentParents.Where(p => p.Value == id).Select(p => p.Key)) queue.Enqueue(child);
         }
         return Task.FromResult(DirectoryLookup<DirectoryAgentSubtree>.Found(new DirectoryAgentSubtree(agentId, subtree)));
+    }
+
+    public Task<DirectoryLookup<DirectoryAgentAncestry>> GetAgentAncestryAsync(int agentId, CancellationToken ct)
+    {
+        if (!Available || !AncestryAvailable) return Task.FromResult(DirectoryLookup<DirectoryAgentAncestry>.Unavailable);
+        if (!_agentParents.ContainsKey(agentId)) return Task.FromResult(DirectoryLookup<DirectoryAgentAncestry>.NotFound);
+
+        var chain = new List<int> { agentId };
+        while (_agentParents.TryGetValue(chain[^1], out var parent) && parent is { } id && !chain.Contains(id))
+            chain.Add(id);
+        return Task.FromResult(DirectoryLookup<DirectoryAgentAncestry>.Found(new DirectoryAgentAncestry(agentId, chain)));
     }
 }

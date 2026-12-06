@@ -16,6 +16,9 @@ public interface IDirectoryService
 
     /// <summary>The agent and all agents below it, or null when the agent does not exist.</summary>
     Task<DirectoryAgentSubtree?> GetAgentSubtreeAsync(int agentId, CancellationToken ct);
+
+    /// <summary>The agent and the agents above it, nearest first, or null when the agent does not exist.</summary>
+    Task<DirectoryAgentAncestry?> GetAgentAncestryAsync(int agentId, CancellationToken ct);
 }
 
 public sealed class DirectoryService(AccountsDbContext db) : IDirectoryService
@@ -57,6 +60,35 @@ public sealed class DirectoryService(AccountsDbContext db) : IDirectoryService
             subtree.AddRange(frontier);
         }
         return new DirectoryAgentSubtree(agentId, subtree);
+    }
+
+    /// <summary>
+    /// Walks up one parent per query, at most <see cref="MaxDepth"/> levels. A cycle in bad data
+    /// stops at the first agent seen twice; a parent id with no agent row ends the chain.
+    /// </summary>
+    public async Task<DirectoryAgentAncestry?> GetAgentAncestryAsync(int agentId, CancellationToken ct)
+    {
+        var start = await db.Agents.AsNoTracking()
+            .Where(a => a.Id == agentId)
+            .Select(a => new { a.ParentAgentId })
+            .FirstOrDefaultAsync(ct);
+        if (start is null)
+            return null;
+
+        var chain = new List<int> { agentId };
+        var seen = new HashSet<int> { agentId };
+        var parent = start.ParentAgentId;
+        for (var depth = 0; parent is { } parentId && depth < MaxDepth && seen.Add(parentId); depth++)
+        {
+            var row = await db.Agents.AsNoTracking()
+                .Where(a => a.Id == parentId)
+                .Select(a => new { a.ParentAgentId })
+                .FirstOrDefaultAsync(ct);
+            if (row is null) break;
+            chain.Add(parentId);
+            parent = row.ParentAgentId;
+        }
+        return new DirectoryAgentAncestry(agentId, chain);
     }
 
     private static IQueryable<DirectoryCustomer> Project(IQueryable<Customer> customers) =>

@@ -183,6 +183,17 @@ public class AccountsDirectoryClientTests
     }
 
     [Fact]
+    public async Task GetAgentAncestry_ReadsIdsNearestFirst_AndIsCached()
+    {
+        var (client, handler) = Create(_ => Json("""{"agentId":3,"agentIds":[3,2,1]}"""));
+
+        (await client.GetAgentAncestryAsync(3, default)).Value!.AgentIds.Should().Equal(3, 2, 1);
+        (await client.GetAgentAncestryAsync(3, default)).Outcome.Should().Be(DirectoryOutcome.Found);
+
+        handler.Paths.Should().Equal("/api/directory/agents/3/ancestry");
+    }
+
+    [Fact]
     public async Task CallerCancellation_IsNotSwallowed()
     {
         using var cts = new CancellationTokenSource();

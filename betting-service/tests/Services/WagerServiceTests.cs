@@ -525,6 +525,37 @@ public partial class WagerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateWager_AgentWithoutAShade_InheritsTheNearestAgentAboveIt()
+    {
+        // cust1 belongs to agent 2, under master 1. Only the master has a shade.
+        _db.LineShades.Add(new LineShade { LineSetId = 1, AgentId = 1, SpreadAdjustment = -1m, HomeMoneyLineAdjustment = -20m });
+        await _db.SaveChangesAsync();
+
+        var inherited = await _sut.QuoteWagerAsync(Straight(risk: 170m, type: WagerItemType.MoneyLine), CancellationToken.None);
+        inherited.Value!.Items.Single().LineAtTimeOfWager.Should().Be(-170m, "the master's −20 cents");
+
+        // The agent's own shade beats its master's, whole: no spread move from the master either.
+        _db.LineShades.Add(new LineShade { LineSetId = 1, AgentId = 2, HomeMoneyLineAdjustment = -5m });
+        await _db.SaveChangesAsync();
+        var own = await _sut.QuoteWagerAsync(Straight(), CancellationToken.None);
+        own.Value!.Items.Single().PointsAtTimeOfWager.Should().Be(-3.5m);
+        (await _sut.QuoteWagerAsync(Straight(type: WagerItemType.MoneyLine), CancellationToken.None))
+            .Value!.Items.Single().LineAtTimeOfWager.Should().Be(-155m);
+    }
+
+    [Fact]
+    public async Task CreateWager_WhenTheAgentTreeCannotBeRead_IsRefused_NotPricedWithoutItsShade()
+    {
+        _db.LineShades.Add(new LineShade { LineSetId = 1, AgentId = 1, HomeMoneyLineAdjustment = -20m });
+        await _db.SaveChangesAsync();
+        _directory.AncestryAvailable = false;
+
+        (await _sut.QuoteWagerAsync(Straight(), CancellationToken.None)).ErrorCode.Should().Be("ACCOUNTS_UNAVAILABLE");
+        (await _sut.CreateWagerAsync(Straight(), CancellationToken.None)).ErrorCode.Should().Be("ACCOUNTS_UNAVAILABLE");
+        _ledger.Holds.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task CreateWager_CustomerOfAnotherAgent_GetsThePostedLines()
     {
         _db.LineShades.Add(new LineShade { LineSetId = 1, AgentId = 9, SpreadAdjustment = -0.5m, HomeMoneyLineAdjustment = -10m });

@@ -23,6 +23,9 @@ public interface IAccountsDirectoryClient
     Task<DirectoryLookup<DirectoryCustomer>> GetCustomerAsync(int customerId, CancellationToken ct);
     Task<DirectoryLookup<DirectoryCustomer>> GetCustomerByLoginAsync(string loginName, CancellationToken ct);
     Task<DirectoryLookup<DirectoryAgentSubtree>> GetAgentSubtreeAsync(int agentId, CancellationToken ct);
+
+    /// <summary>The agent and the agents above it, nearest first.</summary>
+    Task<DirectoryLookup<DirectoryAgentAncestry>> GetAgentAncestryAsync(int agentId, CancellationToken ct);
 }
 
 public enum DirectoryOutcome
@@ -47,7 +50,7 @@ public sealed class AccountsDirectoryOptions
     /// <summary>How long a customer lookup is reused. Status and limit changes take this long to apply.</summary>
     public TimeSpan CustomerCacheDuration { get; set; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>How long an agent subtree is reused. Agent moves take this long to apply.</summary>
+    /// <summary>How long an agent subtree or ancestry is reused. Agent moves take this long to apply.</summary>
     public TimeSpan SubtreeCacheDuration { get; set; } = TimeSpan.FromSeconds(60);
 }
 
@@ -120,6 +123,10 @@ public sealed class AccountsDirectoryClient(
     public Task<DirectoryLookup<DirectoryAgentSubtree>> GetAgentSubtreeAsync(int agentId, CancellationToken ct) =>
         GetCachedAsync<DirectoryAgentSubtree>($"directory:subtree:{agentId}",
             $"api/directory/agents/{agentId}/subtree", options.SubtreeCacheDuration, ct);
+
+    public Task<DirectoryLookup<DirectoryAgentAncestry>> GetAgentAncestryAsync(int agentId, CancellationToken ct) =>
+        GetCachedAsync<DirectoryAgentAncestry>($"directory:ancestry:{agentId}",
+            $"api/directory/agents/{agentId}/ancestry", options.SubtreeCacheDuration, ct);
 
     private async Task<DirectoryLookup<T>> GetCachedAsync<T>(string cacheKey, string path, TimeSpan ttl, CancellationToken ct)
         where T : class
