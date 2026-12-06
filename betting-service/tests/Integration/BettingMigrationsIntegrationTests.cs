@@ -1,6 +1,7 @@
 using BettingService.Data;
 using BettingService.Entities;
 using BettingService.Migrations;
+using BettingService.Services;
 using FluentAssertions;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -290,6 +291,47 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
         await db.GetService<IMigrator>().MigrateAsync(AddTeaserAndIfBetTerms.Id);
         (await db.Database.SqlQueryRaw<int>(
             "SELECT COUNT(*) AS [Value] FROM sys.tables WHERE name IN ('TeaserSpecs', 'TeaserSportRules', 'TeaserPayCards')").SingleAsync())
+            .Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AddCustomerTeasers_Completes_WhenTheSqlScriptRanFirst_KeepsTeasersInTheBaseOffering_AndRollsBack()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.GetService<IMigrator>().MigrateAsync(AddTeaserSpecs.Id);
+        var sport = new SportType { Name = "Listed sport", Code = "LS" };
+        db.SportTypes.Add(sport);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO TeaserSpecs (Name, Ties, MinPicks, MaxPicks, IsSuspended, CreatedAt) VALUES ('Existing', 0, 2, 2, 0, SYSUTCDATETIME())");
+        await db.Database.ExecuteSqlRawAsync(AddCustomerTeasers.CreateTablesSql);
+
+        await db.Database.MigrateAsync();
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AddCustomerTeasers.Id);
+        db.ChangeTracker.Clear();
+        (await db.TeaserSpecs.SingleAsync(t => t.Name == "Existing")).IsBaseOffering.Should().BeTrue("existing teasers stay offered to everyone");
+
+        // An explicit false is stored despite the column default of 1, and a list round-trips.
+        var special = new TeaserSpec { Name = "Special", MinPicks = 2, MaxPicks = 2, IsBaseOffering = false };
+        db.TeaserSpecs.Add(special);
+        await db.SaveChangesAsync();
+        db.CustomerTeaserLists.Add(new CustomerTeaserList
+        {
+            CustomerId = 7, UpdatedBy = "agent", Teasers = [new CustomerTeaser { CustomerId = 7, TeaserSpecId = special.Id }]
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        (await db.TeaserSpecs.SingleAsync(t => t.Name == "Special")).IsBaseOffering.Should().BeFalse();
+        (await db.OfferedTo(7).Select(t => t.Name).ToListAsync()).Should().Equal("Special");
+        (await db.OfferedTo(8).Select(t => t.Name).ToListAsync()).Should().Equal("Existing");
+
+        await db.GetService<IMigrator>().MigrateAsync(AddTeaserSpecs.Id);
+        (await db.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS [Value] FROM sys.tables WHERE name IN ('CustomerTeaserLists', 'CustomerTeasers')").SingleAsync())
+            .Should().Be(0);
+        (await db.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS [Value] FROM sys.columns WHERE object_id = OBJECT_ID('TeaserSpecs') AND name = 'IsBaseOffering'").SingleAsync())
             .Should().Be(0);
     }
 

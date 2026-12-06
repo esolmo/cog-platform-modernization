@@ -225,6 +225,54 @@ public class WagersIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CustomerTeasers_AreSetByTheCustomersAgent_SeenByTheCustomer_AndLimitWhatItPlaces()
+    {
+        var (_, period1) = await _factory.SeedGameAsync();
+        var (_, period2) = await _factory.SeedGameAsync();
+        await _factory.SeedCustomerAsync(7);
+        var teaserId = await CreateSixPointTeaserAsync();
+        var placeTeaser = new
+        {
+            CustomerId = 7, WagerType = "Teaser", TeaserId = teaserId, RiskAmount = 110m,
+            Items = new[]
+            {
+                new { GamePeriodId = period1, ItemType = "Spread", Side = "Home" },
+                new { GamePeriodId = period2, ItemType = "Spread", Side = "Away" }
+            }
+        };
+
+        using var agent = _factory.CreateClient();
+        agent.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateAgentJwt("agent1", BettingApiFactory.BaseAgentId));
+        var emptied = await agent.PutAsJsonAsync("/api/customers/7/teasers", new { TeaserIds = Array.Empty<int>() });
+        emptied.StatusCode.Should().Be(HttpStatusCode.OK, await emptied.Content.ReadAsStringAsync());
+
+        using var customer = _factory.CreateClient();
+        customer.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateCustomerJwt("cust7", 7));
+        var seen = await customer.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/customers/7/teasers");
+        seen.GetProperty("hasOwnList").GetBoolean().Should().BeTrue();
+        seen.GetProperty("offered").GetArrayLength().Should().Be(0);
+        (await customer.PutAsJsonAsync("/api/customers/7/teasers", new { TeaserIds = new[] { teaserId } }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await customer.DeleteAsync("/api/customers/7/teasers")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var refused = await _client.PostAsJsonAsync("/api/wagers", placeTeaser);
+        refused.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("TEASER_NOT_OFFERED");
+
+        (await agent.DeleteAsync("/api/customers/7/teasers")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _client.PostAsJsonAsync("/api/wagers", placeTeaser)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await agent.PutAsJsonAsync("/api/customers/7/teasers", new { TeaserIds = new[] { teaserId, teaserId } }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await agent.PutAsJsonAsync("/api/customers/7/teasers", new { TeaserIds = new[] { 999_999 } }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await agent.PutAsJsonAsync($"/api/teasers/{teaserId}/base-offering", new { BaseOffering = false }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task IfBet_IsPlacedWithEachLegsAmounts()
     {
         var (_, period1) = await _factory.SeedGameAsync();
@@ -510,6 +558,10 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>An agent token; <paramref name="agentId"/> is its accounts-service id (domain_id).</summary>
     public string GenerateAgentJwt(string loginName, int agentId) => GenerateJwt(loginName, "Agent", agentId, "Agent");
+
+    /// <summary>A customer token; <paramref name="customerId"/> is its accounts-service id (domain_id).</summary>
+    public string GenerateCustomerJwt(string loginName, int customerId) =>
+        GenerateJwt(loginName, "Customer", customerId, "CustomerWeb");
 
     private static string GenerateJwt(string loginName, string userType, params string[] roles) =>
         GenerateJwt(loginName, userType, 1, roles);

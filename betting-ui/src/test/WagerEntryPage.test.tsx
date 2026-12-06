@@ -9,7 +9,7 @@ import { bettingApi } from '@/api/bettingApi'
 import { useWagerDraftStore, type WagerDraftItem } from '@/stores/wagerDraftStore'
 
 vi.mock('@/api/bettingApi', () => ({
-  bettingApi: { getTeasers: vi.fn() },
+  bettingApi: { getCustomerTeasers: vi.fn() },
 }))
 
 const navigate = vi.fn()
@@ -51,20 +51,52 @@ describe('WagerEntryPage', () => {
     navigate.mockReset()
     useWagerDraftStore.getState().clearDraft()
     useWagerDraftStore.setState({ items: [play(1, 'Spread'), play(2, 'Total')] })
-    vi.mocked(bettingApi.getTeasers).mockReset()
-    vi.mocked(bettingApi.getTeasers).mockResolvedValue([
-      {
-        id: 4,
-        name: '6pt Football',
-        description: null,
-        ties: 'Push',
-        minPicks: 2,
-        maxPicks: 3,
-        isSuspended: false,
-        sportRules: [],
-        payCard: [],
-      },
-    ])
+    vi.mocked(bettingApi.getCustomerTeasers).mockReset()
+    vi.mocked(bettingApi.getCustomerTeasers).mockResolvedValue({
+      customerId: 1,
+      hasOwnList: false,
+      listedTeaserIds: [],
+      offered: [
+        {
+          id: 4,
+          name: '6pt Football',
+          description: null,
+          ties: 'Push',
+          minPicks: 2,
+          maxPicks: 3,
+          isSuspended: false,
+          isBaseOffering: true,
+          sportRules: [],
+          payCard: [],
+        },
+      ],
+    })
+  })
+
+  it('lists only the teasers offered to the customer entered', async () => {
+    renderPage()
+    await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'Teaser')
+
+    expect(screen.getByRole('option', { name: 'Enter the customer first' })).toBeInTheDocument()
+    expect(bettingApi.getCustomerTeasers).not.toHaveBeenCalled()
+
+    await fillCustomerAndAmount()
+    expect(await screen.findByRole('option', { name: '6pt Football (2–3 teams)' })).toBeInTheDocument()
+    expect(bettingApi.getCustomerTeasers).toHaveBeenCalledWith(1)
+  })
+
+  it('says when a customer is offered no teasers', async () => {
+    vi.mocked(bettingApi.getCustomerTeasers).mockResolvedValue({
+      customerId: 1,
+      hasOwnList: true,
+      listedTeaserIds: [],
+      offered: [],
+    })
+    renderPage()
+    await fillCustomerAndAmount()
+    await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'Teaser')
+
+    expect(await screen.findByRole('option', { name: 'No teasers are offered to this customer' })).toBeInTheDocument()
   })
 
   it('does not offer reverses, which cannot be placed', () => {
@@ -114,6 +146,6 @@ describe('WagerEntryPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
 
     expect(useWagerDraftStore.getState()).toMatchObject({ wagerType: 'IfBet', teaserId: null, continueOnPush: true })
-    expect(bettingApi.getTeasers).not.toHaveBeenCalled()
+    expect(bettingApi.getCustomerTeasers).not.toHaveBeenCalled()
   })
 })

@@ -13,6 +13,7 @@ public class TeaserSpecConfiguration : IEntityTypeConfiguration<TeaserSpec>
         builder.Property(t => t.Name).HasMaxLength(50).IsRequired();
         builder.Property(t => t.Description).HasMaxLength(255);
         builder.HasIndex(t => t.Name).IsUnique();
+        builder.Property(t => t.IsBaseOffering).HasDefaultValue(true);
 
         builder.HasMany(t => t.SportRules)
             .WithOne(r => r.TeaserSpec)

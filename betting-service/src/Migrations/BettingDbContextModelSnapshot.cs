@@ -70,6 +70,39 @@ namespace BettingService.Migrations
                     b.ToTable("AuditLogs", (string)null);
                 });
 
+            modelBuilder.Entity("BettingService.Entities.CustomerTeaser", b =>
+                {
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TeaserSpecId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CustomerId", "TeaserSpecId");
+
+                    b.HasIndex("TeaserSpecId");
+
+                    b.ToTable("CustomerTeasers", (string)null);
+                });
+
+            modelBuilder.Entity("BettingService.Entities.CustomerTeaserList", b =>
+                {
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("CustomerId");
+
+                    b.ToTable("CustomerTeaserLists", (string)null);
+                });
+
             modelBuilder.Entity("BettingService.Entities.Game", b =>
                 {
                     b.Property<int>("Id")
@@ -402,6 +435,11 @@ namespace BettingService.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<bool>("IsBaseOffering")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("IsSuspended")
                         .HasColumnType("bit");
 
@@ -584,6 +622,25 @@ namespace BettingService.Migrations
                     b.ToTable("WagerItems", (string)null);
                 });
 
+            modelBuilder.Entity("BettingService.Entities.CustomerTeaser", b =>
+                {
+                    b.HasOne("BettingService.Entities.CustomerTeaserList", "List")
+                        .WithMany("Teasers")
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("BettingService.Entities.TeaserSpec", "TeaserSpec")
+                        .WithMany()
+                        .HasForeignKey("TeaserSpecId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("List");
+
+                    b.Navigation("TeaserSpec");
+                });
+
             modelBuilder.Entity("BettingService.Entities.Game", b =>
                 {
                     b.HasOne("BettingService.Entities.SportType", "SportType")
@@ -723,6 +780,11 @@ namespace BettingService.Migrations
                     b.Navigation("GamePeriod");
 
                     b.Navigation("Wager");
+                });
+
+            modelBuilder.Entity("BettingService.Entities.CustomerTeaserList", b =>
+                {
+                    b.Navigation("Teasers");
                 });
 
             modelBuilder.Entity("BettingService.Entities.Game", b =>

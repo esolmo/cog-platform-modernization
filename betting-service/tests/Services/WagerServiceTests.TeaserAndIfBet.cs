@@ -105,6 +105,61 @@ public partial class WagerServiceTests
     }
 
     [Fact]
+    public async Task CreateWager_Teaser_NotOnTheCustomersOwnList_IsRefused()
+    {
+        await SeedTeasersAsync();
+        _db.CustomerTeaserLists.Add(new CustomerTeaserList
+        {
+            CustomerId = 1, UpdatedBy = "agent", Teasers = [new CustomerTeaser { CustomerId = 1, TeaserSpecId = 3 }]
+        });
+        await _db.SaveChangesAsync();
+
+        var refused = await _sut.CreateWagerAsync(TwoTeamTeaser(), CancellationToken.None);
+        refused.ErrorCode.Should().Be("TEASER_NOT_OFFERED", "teaser 1 is in the base offering but not on the customer's list");
+        (await _sut.QuoteWagerAsync(TwoTeamTeaser(), CancellationToken.None)).ErrorCode.Should().Be("TEASER_NOT_OFFERED");
+        _ledger.Holds.Should().BeEmpty();
+
+        var request = TwoTeamTeaser();
+        request.TeaserId = 3;
+        (await _sut.CreateWagerAsync(request, CancellationToken.None)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CreateWager_TeaserOutsideTheBaseOffering_NeedsTheCustomersList()
+    {
+        await SeedTeasersAsync();
+        var special = await _db.TeaserSpecs.SingleAsync(t => t.Id == 3);
+        special.IsBaseOffering = false;
+        await _db.SaveChangesAsync();
+        var request = TwoTeamTeaser();
+        request.TeaserId = 3;
+
+        (await _sut.CreateWagerAsync(request, CancellationToken.None)).ErrorCode.Should().Be("TEASER_NOT_OFFERED");
+
+        _db.CustomerTeaserLists.Add(new CustomerTeaserList
+        {
+            CustomerId = 1, UpdatedBy = "agent", Teasers = [new CustomerTeaser { CustomerId = 1, TeaserSpecId = 3 }]
+        });
+        await _db.SaveChangesAsync();
+        (await _sut.CreateWagerAsync(request, CancellationToken.None)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CreateWager_SuspendedTeaser_OnTheCustomersList_IsStillRefused()
+    {
+        await SeedTeasersAsync();
+        _db.CustomerTeaserLists.Add(new CustomerTeaserList
+        {
+            CustomerId = 1, UpdatedBy = "agent", Teasers = [new CustomerTeaser { CustomerId = 1, TeaserSpecId = 2 }]
+        });
+        await _db.SaveChangesAsync();
+        var request = TwoTeamTeaser();
+        request.TeaserId = 2;
+
+        (await _sut.CreateWagerAsync(request, CancellationToken.None)).ErrorCode.Should().Be("TEASER_NOT_OFFERED");
+    }
+
+    [Fact]
     public async Task CreateWager_ThreeTeamTeaser_RecordsTheThreeLegCard_ByLegsWon()
     {
         await SeedTeasersAsync();
