@@ -5,12 +5,15 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using AdminService.Data;
+using AdminService.Migrations;
 using AdminService.Services.AuthService;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Testcontainers.MsSql;
@@ -187,6 +190,99 @@ public class AdminIntegrationTests : IAsyncLifetime
 
         foreignKeys.Should().BeEmpty();
     }
+
+    // ── Retired user and role tables (finding #20, phase 4b step 4) ──────────────
+
+    [Fact]
+    public async Task Migrations_MoveTheUserAndRoleTablesToTheBackupSchema()
+    {
+        (await TablesInSchemaAsync("dbo")).Should().BeEquivalentTo(["AuditLogs", "SystemConfigurations", "__EFMigrationsHistory"]);
+        (await TablesInSchemaAsync(RetireUserAndRoleTables.BackupSchema)).Should().BeEquivalentTo(RetireUserAndRoleTables.Tables);
+    }
+
+    [Fact]
+    public async Task RetireUserAndRoleTables_KeepsTheRows_DropsForeignKeysFromKeptTables_AndRollsBack()
+    {
+        await _factory.InDbAsync(async db =>
+        {
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync(AuditLogUsesAuthIds.Id);
+
+            // A user with a role, and the foreign key the SQL scripts give SystemConfigurations.
+            await db.Database.ExecuteSqlRawAsync("""
+                SET IDENTITY_INSERT ApplicationUsers ON;
+                INSERT INTO ApplicationUsers (Id, Username, Email, PasswordHash, FirstName, LastName, IsActive, MaxAccessLevel, CreatedAt)
+                VALUES (41, 'oldclerk', 'oldclerk@cog.test', 'x', 'Old', 'Clerk', 1, '', SYSUTCDATETIME());
+                SET IDENTITY_INSERT ApplicationUsers OFF;
+                INSERT INTO UserRoles (UserId, RoleId, AssignedAt, AssignedByUserId) VALUES (41, 5, SYSUTCDATETIME(), 1);
+                ALTER TABLE SystemConfigurations ADD UpdatedByUserId int NULL
+                    CONSTRAINT FK_SystemConfigurations_User REFERENCES ApplicationUsers (Id);
+                """);
+
+            await migrator.MigrateAsync(RetireUserAndRoleTables.Id);
+
+            (await ScalarAsync(db, "SELECT COUNT(*) AS [Value] FROM admin_backup.UserRoles WHERE UserId = 41 AND RoleId = 5")).Should().Be(1);
+            (await ScalarAsync(db, "SELECT COUNT(*) AS [Value] FROM sys.foreign_keys WHERE name = 'FK_SystemConfigurations_User'")).Should().Be(0);
+            (await ScalarAsync(db, "SELECT COUNT(*) AS [Value] FROM sys.foreign_keys WHERE name = 'FK_UserRoles_ApplicationUsers_UserId'"))
+                .Should().Be(1, "keys between the retired tables move with them");
+
+            await migrator.MigrateAsync(AuditLogUsesAuthIds.Id);
+
+            (await ScalarAsync(db, "SELECT COUNT(*) AS [Value] FROM dbo.ApplicationUsers WHERE Username = 'oldclerk'")).Should().Be(1);
+            (await ScalarAsync(db, "SELECT COUNT(*) AS [Value] FROM sys.schemas WHERE name = 'admin_backup'")).Should().Be(0);
+
+            await migrator.MigrateAsync();
+            return true;
+        });
+        (await TablesInSchemaAsync(RetireUserAndRoleTables.BackupSchema)).Should().BeEquivalentTo(RetireUserAndRoleTables.Tables);
+    }
+
+    [Theory]
+    [InlineData("DROP TABLE admin_backup.UserRoles;")]
+    [InlineData("""
+        DROP TABLE admin_backup.UserRoles; DROP TABLE admin_backup.RolePermissions;
+        DROP TABLE admin_backup.ApplicationUsers; DROP TABLE admin_backup.Roles; DROP TABLE admin_backup.Permissions;
+        """)]
+    public async Task RetireUserAndRoleTables_Rollback_RefusesOnceBackupsAreDropped(string dropBackups)
+    {
+        var act = () => _factory.InDbAsync(async db =>
+        {
+            await db.Database.ExecuteSqlRawAsync(dropBackups);
+            await db.GetService<IMigrator>().MigrateAsync(AuditLogUsesAuthIds.Id);
+            return true;
+        });
+
+        (await act.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(50031);
+        (await TablesInSchemaAsync("dbo")).Should().NotContain("ApplicationUsers", "the refused rollback changes nothing");
+    }
+
+    [Fact]
+    public async Task RetireUserAndRoleTables_Completes_WhenTheSqlScriptMovedTheTablesFirst()
+    {
+        await _factory.InDbAsync(async db =>
+        {
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync(AuditLogUsesAuthIds.Id);
+
+            // What database/migrations/admin-service/002_RetireUserAndRoleTables.sql leaves behind.
+            await db.Database.ExecuteSqlRawAsync("EXEC(N'CREATE SCHEMA [admin_backup]');");
+            foreach (var table in RetireUserAndRoleTables.Tables)
+                await db.Database.ExecuteSqlRawAsync($"ALTER SCHEMA [admin_backup] TRANSFER [dbo].[{table}];");
+
+            await migrator.MigrateAsync();
+            return true;
+        });
+
+        (await _factory.InDbAsync(db => db.Database.GetAppliedMigrationsAsync())).Should().Contain(RetireUserAndRoleTables.Id);
+        (await TablesInSchemaAsync(RetireUserAndRoleTables.BackupSchema)).Should().BeEquivalentTo(RetireUserAndRoleTables.Tables);
+    }
+
+    private Task<List<string>> TablesInSchemaAsync(string schema) =>
+        _factory.InDbAsync(db => db.Database.SqlQueryRaw<string>(
+            "SELECT name AS [Value] FROM sys.tables WHERE schema_id = SCHEMA_ID({0})", schema).ToListAsync());
+
+    private static Task<int> ScalarAsync(AdminDbContext db, string sql) =>
+        db.Database.SqlQueryRaw<int>(sql).SingleAsync();
 
     // ── GET /api/config ────────────────────────────────────────────────────────────
 

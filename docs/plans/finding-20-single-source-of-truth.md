@@ -236,6 +236,24 @@ What the code showed when phase 4 started:
 
 4. **Drop admin-service's tables** (4b): `Users`, `Roles`, `Permissions`, `UserRoles`,
    `RolePermissions`, with backup tables for one release.
+   **Done (4b, step 4):**
+
+   - admin-service migration `20261207090000_RetireUserAndRoleTables` (and the equivalent
+     `database/migrations/admin-service/002_RetireUserAndRoleTables.sql`) moves `ApplicationUsers`,
+     `Roles`, `Permissions`, `UserRoles` and `RolePermissions`, with rows, keys and indexes, to the
+     `admin_backup` schema. Foreign keys from tables that stay are dropped first (the SQL scripts
+     gave `SystemConfigurations` one). Rollback moves them back, and refuses (50031) if any backup
+     has been dropped. Both directions skip tables already moved, so the EF migration still
+     completes on a database that ran the `002` script first.
+   - `001_InitialCreate.sql` no longer creates the five tables, their indexes or the
+     `SystemConfigurations` foreign key, so re-running it never brings them back.
+   - The entities, their `DbSet`s and seed data are gone from `AdminDbContext`; the seeds
+     `02_admin_permissions.sql` and `03_admin_roles.sql` are deleted (auth-service seeds roles and
+     permissions); `05_system_config_defaults.sql` no longer looks up a `system` user.
+   - The reconciliation script takes `AdminSchema` (`dbo`, or `admin_backup` after this step), so
+     it still runs if this ships in the same release as step 3. Run it before either ships.
+   - **Next release:** drop the `admin_backup` schema and its five tables (a migration
+     `DropAdminBackupTables`).
 
 **Checkpoint:**
 
@@ -264,11 +282,17 @@ Phase 0 should ship on its own and soon, because it fixes an authorization bug.
 3. **No real betting data yet.** Phases 2 and 3 drop and reseed instead of migrating; the
    migration refuses to run against a non-empty `Wagers` table outside Development/Testing.
 4. **admin-only roles: create them in auth-service** (all seven, with auth permissions).
+5. **Supervisor is read-only** (wagers, lines, accounts, agents, reports view and export).
+6. **SuperAdmin is not an administrator.** It holds every permission but is not the `Admin`
+   role: it can grant any role except `Admin`, and endpoints that require the `Admin` role still
+   need it.
 
 ## Also related, not in scope
 
 - `database/migrations/` hand-written DDL duplicates the EF migrations. Generate it from EF in CI
-  (`dotnet ef migrations script`) or delete it.
+  (`dotnet ef migrations script`) or delete it. It has already drifted: admin-service's `001`
+  makes `ApplicationUsers.MaxAccessLevel` an `INT` (EF: `nvarchar(50)`) and gives
+  `SystemConfigurations` an `UpdatedByUserId` (EF: `UpdatedBy` text).
 
 - Refresh tokens should move to an `HttpOnly` cookie set by auth-service.
 

@@ -1,78 +1,14 @@
 -- =============================================================================
 -- admin-service: Initial Schema
 -- Replaces: Admin/ Delphi desktop + LoginsRoles/ Delphi desktop
--- Permissions map LegacyBitValue → named permission for migration
 -- Run order: 001
 -- =============================================================================
 SET NOCOUNT ON;
 GO
 
--- ─── Application Users ────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'ApplicationUsers')
-CREATE TABLE ApplicationUsers (
-    Id              INT            NOT NULL IDENTITY PRIMARY KEY,
-    Username        NVARCHAR(100)  NOT NULL,
-    Email           NVARCHAR(200)  NOT NULL,
-    PasswordHash    NVARCHAR(256)  NOT NULL,
-    FirstName       NVARCHAR(100)  NULL,
-    LastName        NVARCHAR(100)  NULL,
-    MaxAccessLevel  INT            NOT NULL DEFAULT 0,
-    IsActive        BIT            NOT NULL DEFAULT 1,
-    CreatedAt       DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME(),
-    UpdatedAt       DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME(),
-    LastLoginAt     DATETIME2      NULL
-);
-GO
-
--- ─── Roles ────────────────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'Roles')
-CREATE TABLE Roles (
-    Id          INT            NOT NULL IDENTITY PRIMARY KEY,
-    Name        NVARCHAR(100)  NOT NULL,
-    Description NVARCHAR(500)  NULL,
-    IsSystemRole BIT           NOT NULL DEFAULT 0,  -- SuperAdmin / Admin cannot be deleted
-    IsActive    BIT            NOT NULL DEFAULT 1,
-    CreatedAt   DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME()
-);
-GO
-
--- ─── Permissions ─────────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'Permissions')
-CREATE TABLE Permissions (
-    Id              INT            NOT NULL IDENTITY PRIMARY KEY,
-    Name            NVARCHAR(100)  NOT NULL,  -- e.g. 'users.view'
-    Category        NVARCHAR(50)   NOT NULL,  -- e.g. 'Users', 'Wagers'
-    Description     NVARCHAR(500)  NULL,
-    LegacyBitValue  INT            NULL       -- Maps to legacy SecurityLevel enum value
-);
-GO
-
--- ─── User Roles (join) ────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'UserRoles')
-CREATE TABLE UserRoles (
-    UserId  INT NOT NULL,
-    RoleId  INT NOT NULL,
-    PRIMARY KEY (UserId, RoleId),
-    CONSTRAINT FK_UserRoles_User FOREIGN KEY (UserId) REFERENCES ApplicationUsers(Id) ON DELETE CASCADE,
-    CONSTRAINT FK_UserRoles_Role FOREIGN KEY (RoleId) REFERENCES Roles(Id) ON DELETE CASCADE
-);
-GO
-
--- ─── Role Permissions (join) ─────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'RolePermissions')
-CREATE TABLE RolePermissions (
-    RoleId       INT NOT NULL,
-    PermissionId INT NOT NULL,
-    PRIMARY KEY (RoleId, PermissionId),
-    CONSTRAINT FK_RolePermissions_Role       FOREIGN KEY (RoleId)       REFERENCES Roles(Id)       ON DELETE CASCADE,
-    CONSTRAINT FK_RolePermissions_Permission FOREIGN KEY (PermissionId) REFERENCES Permissions(Id) ON DELETE CASCADE
-);
-GO
+-- admin-service's ApplicationUsers, Roles, Permissions, UserRoles and RolePermissions are
+-- no longer created: users, roles and permissions live in auth-service (finding #20, phase 4b).
+-- Existing databases move theirs to admin_backup with 002_RetireUserAndRoleTables.sql.
 
 -- ─── System Configuration ────────────────────────────────────────────────────
 
@@ -85,8 +21,7 @@ CREATE TABLE SystemConfigurations (
     Description       NVARCHAR(500)  NULL,
     IsEncrypted       BIT            NOT NULL DEFAULT 0,
     UpdatedAt         DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME(),
-    UpdatedByUserId   INT            NULL,
-    CONSTRAINT FK_SystemConfigurations_User FOREIGN KEY (UpdatedByUserId) REFERENCES ApplicationUsers(Id)
+    UpdatedByUserId   INT            NULL
 );
 GO
 
@@ -109,17 +44,9 @@ GO
 
 -- ─── Indexes ─────────────────────────────────────────────────────────────────
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ApplicationUsers_Username')
-    CREATE UNIQUE INDEX IX_ApplicationUsers_Username ON ApplicationUsers(Username);
 GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ApplicationUsers_Email')
-    CREATE UNIQUE INDEX IX_ApplicationUsers_Email ON ApplicationUsers(Email);
 GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Roles_Name')
-    CREATE UNIQUE INDEX IX_Roles_Name ON Roles(Name);
 GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Permissions_Name')
-    CREATE UNIQUE INDEX IX_Permissions_Name ON Permissions(Name);
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_SystemConfigurations_Key')
     CREATE UNIQUE INDEX IX_SystemConfigurations_Key ON SystemConfigurations([Key]);
