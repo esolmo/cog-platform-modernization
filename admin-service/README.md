@@ -1,31 +1,61 @@
 # admin-service
 
-System administration API for the COG platform. Manages application users, roles, permissions, system configuration, and audit logs. Replaces the Admin Delphi desktop and the LoginsRoles Delphi desktop.
+System administration API for the COG platform: the backend of admin-ui. Users, roles and permissions are **stored in auth-service** (finding #20, phase 4b); admin-service fronts them for admin-ui and keeps system configuration and its own audit log. Replaces the Admin Delphi desktop and the LoginsRoles Delphi desktop.
 
 **Port:** `5030` (http) / `5031` (https)  
-**Database:** `COGDB_Admin` (SQL Server)
+**Database:** `COGDB_Admin` (SQL Server): system configuration and audit log. Its old `ApplicationUsers`, `Roles`, `Permissions`, `UserRoles` and `RolePermissions` tables are no longer read or written; phase 4 step 4 drops them.
 
 ---
 
 ## API Endpoints
 
-### Users
+### Users (facade over auth-service)
 
-| Method | Route | Auth | Description |
+Staff logins: auth-service users of type `Employee`. Ids and role ids are auth-service's.
+
+| Method | Route | Policy | auth-service call |
 |---|---|---|---|
-| `GET` | `/api/users` | Bearer | List all users (paginated) |
-| `POST` | `/api/users` | Bearer | Create a new application user |
-| `GET` | `/api/users/{id}` | Bearer | Get user by ID |
-| `PATCH` | `/api/users/{id}` | Bearer | Update user (partial) |
-| `DELETE` | `/api/users/{id}` | Bearer | Deactivate user (soft delete) |
+| `GET` | `/api/users?page=&pageSize=&search=` | CanViewUsers | `GET /api/users?userType=Employee` |
+| `GET` | `/api/users/{id}` | CanViewUsers | `GET /api/users/{id}` |
+| `POST` | `/api/users` | CanManageUsers | `POST /api/users` (`userType: Employee`) |
+| `PUT` | `/api/users/{id}` | CanManageUsers | `PUT /api/users/{id}` (full profile and roles) |
+| `POST` | `/api/users/{id}/reset-password` | CanManageUsers | `POST /api/users/{id}/reset-password` |
+| `DELETE` | `/api/users/{id}` | CanManageUsers | `DELETE /api/users/{id}` (deactivate) |
+| `PUT` | `/api/users/{id}/roles` | CanManageRoles | `PUT /api/users/{id}/roles` (roles only; the profile is kept) |
 
-### Roles
+Users change their own password at auth-service (`PUT /api/users/{id}/password`); admin-service no longer has a `change-password` endpoint.
 
-| Method | Route | Auth | Description |
+The facade translates the shape (`username` ↔ `loginName`, `maxAccessLevel` ↔ `maxLevel`, missing profile fields ↔ `""`) and adds two rules of its own:
+
+- **Staff only.** Agent and customer logins answer `404` on every user endpoint here, so admin-ui cannot reset or deactivate them.
+- **No granting beyond your own access** (`GrantGuard`). auth-service lets only the Admin role manage users and roles, but it trusts admin-service, whose policies check permissions. So a caller who is not an administrator may add only roles and permissions whose permissions they hold themselves, and never the `Admin` role (`403 ESCALATION`). Roles and permissions already present may stay. Administrators may grant anything.
+
+auth-service enforces the rest (unique login, last administrator, system roles, roles in use).
+
+### Roles (facade over auth-service)
+
+| Method | Route | Policy | auth-service call |
 |---|---|---|---|
-| `GET` | `/api/roles` | Bearer | List all roles with permissions |
-| `POST` | `/api/roles` | Bearer | Create a new role |
-| `PUT` | `/api/roles/{id}/permissions` | Bearer | Update role permissions |
+| `GET` | `/api/roles`, `/api/roles/{id}` | CanManageRoles | same routes |
+| `GET` | `/api/roles/permissions` | CanManageRoles | `GET /api/permissions` |
+| `POST` | `/api/roles` | CanManageRoles | `POST /api/roles` |
+| `PUT` | `/api/roles/{id}` | CanManageRoles | `PUT /api/roles/{id}` |
+| `DELETE` | `/api/roles/{id}` | CanManageRoles | `DELETE /api/roles/{id}` |
+
+Permission names are auth-service's (`Users.Manage`, `Wagers.Read`, ...): the names tokens carry.
+
+### Errors from the facade
+
+| Code | Status | Meaning |
+|---|---|---|
+| `NOT_FOUND` | 404 | No such user (or not a staff login) or role in auth-service |
+| `ESCALATION` | 403 | Granting a role or permission beyond the caller's own access |
+| `INVALID_REQUEST`, `PERMISSION_NOT_FOUND`, `ROLE_NOT_FOUND` | 400 | auth-service rejected the content (messages included) |
+| `DUPLICATE_LOGIN`, `LAST_ADMIN`, `DUPLICATE_ROLE`, `SYSTEM_ROLE`, `ROLE_IN_USE` | 409 | auth-service's rules |
+| `AUTH_REJECTED` | 502 | auth-service refused admin-service itself: check the signing key and `TrustedServices` |
+| `AUTH_UNAVAILABLE` | 503 | auth-service unreachable, timed out or failed |
+
+Bodies are `{ "error": "...", "code": "..." }`.
 
 ### System Configuration
 
@@ -49,16 +79,11 @@ System administration API for the COG platform. Manages application users, roles
 
 ---
 
-## Seeded Roles
+## Roles
 
-| Role | Description | Legacy Equivalent |
-|---|---|---|
-| SuperAdmin | Full system access | SuperAdmin |
-| Admin | User + config management | Admin |
-| LinesManager | Game and line management | LinesManager |
-| TicketWriter | Wager entry | Agent |
-| AgentManager | Agent hierarchy management | AgentManager |
-| ReportsViewer | Read-only reports access | ReportsViewer |
+Roles live in auth-service: see its README (seeded system roles, and the staff roles
+`SuperAdmin`, `Supervisor`, `TicketWriter`, `AgentManager`, `Cashier`, `LinesMaker`, `ReadOnly`
+created by its `StaffRoles` migration).
 
 ---
 
@@ -169,6 +194,9 @@ docker run -p 5030:8080 \
 ## Architecture Notes
 
 - **Immutable audit log** — `AuditLogs` records `OldValues` and `NewValues` as JSON snapshots. Records are never updated or deleted. The `bigint` PK accommodates high-volume write scenarios.
-- **Soft deletes** — `ApplicationUser.IsActive = false` blocks login in `auth-service` without losing historical data.
-- **`LegacyBitValue`** — each `Permission` row stores the original bitmask integer from `Constants.asp` to facilitate parallel-run validation against the legacy system.
+- **Calls to auth-service** — the `auth-service` HttpClient (`Services:AuthService:BaseUrl`, 15 s timeout) carries admin-service's own short-lived service token (`ServiceTokenHandler`) and the signed-in administrator's login in `X-Cog-Acting-User` (`ActingUserHandler`), so auth-service audits "alice via AdminService". auth-service accepts these calls because `AdminService` is in its `Security:UserAdministration:TrustedServices`.
+- **Readiness** — `/health/ready` checks only admin-service's database, not auth-service: an auth-service outage leaves configuration and audit pages working, while user and role calls answer `503 AUTH_UNAVAILABLE`.
+- **Audit after a remote change** — the change is applied in auth-service first; if admin-service's audit write then fails, the error is logged with the entry and the request still succeeds (auth-service's audit columns record who made the change).
+- **Audit log** — `AuditLogs.UserId` is the acting user's auth-service id and `Username` comes from the same token; migration `20261206100000_AuditLogUsesAuthIds` dropped the foreign key to `ApplicationUsers`. Rows written before it hold admin-service ids.
+- **Soft deletes** — deleting a user deactivates it in auth-service, which blocks login and revokes its refresh tokens without losing history.
 - **System configuration** — key/value pairs in `SystemConfigurations` replace the hard-coded constants in `Constants.asp` and the Delphi server config file. Changes are applied without a service restart.

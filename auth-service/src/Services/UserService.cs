@@ -118,7 +118,7 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
 
     /// <param name="createdBy">When set, only users created by this login (a master agent's view).</param>
     public async Task<PagedResult<UserInfoResponse>> GetUsersAsync(
-        int page, int pageSize, string? search, string? createdBy, CancellationToken ct)
+        int page, int pageSize, string? search, string? createdBy, CancellationToken ct, UserType? userType = null)
     {
         var paging = PageRequest.Normalize(page, pageSize);
         (page, pageSize) = (paging.Page, paging.PageSize);
@@ -126,6 +126,8 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
         IQueryable<ApplicationUser> users = db.Users;
         if (createdBy is not null)
             users = users.Where(u => u.CreatedBy == createdBy);
+        if (userType is not null)
+            users = users.Where(u => u.UserType == userType);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
@@ -184,6 +186,21 @@ public class UserService(AuthDbContext db, ILogger<UserService> logger) : IUserS
     public Task<Result<UserInfoResponse>> UpdateUserAsync(
         int userId, UpdateUserRequest request, string updatedBy, CancellationToken ct) =>
         WithAdminMembershipLockAsync(() => UpdateUserCoreAsync(userId, request, updatedBy, ct), ct);
+
+    public Task<Result<UserInfoResponse>> SetRolesAsync(
+        int userId, IReadOnlyList<int> roleIds, string updatedBy, CancellationToken ct) =>
+        WithAdminMembershipLockAsync(async () =>
+        {
+            // Every update takes this lock, so the profile read here cannot be stale when written back.
+            var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
+            if (user is null) return Result<UserInfoResponse>.Failure("User not found", "NOT_FOUND");
+
+            return await UpdateUserCoreAsync(userId, new UpdateUserRequest
+            {
+                Email = user.Email, FirstName = user.FirstName, LastName = user.LastName,
+                MaxLevel = user.MaxLevel, IsActive = user.IsActive, RoleIds = [.. roleIds]
+            }, updatedBy, ct);
+        }, ct);
 
     private async Task<Result> RemoveRoleCoreAsync(int userId, int roleId, CancellationToken ct)
     {

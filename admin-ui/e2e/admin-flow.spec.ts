@@ -88,10 +88,7 @@ test.describe('Users page', () => {
   })
 
   test('renders the users table with the expected columns', async ({ page }) => {
-    // NOTE: the seeded "admin" login used to sign in here lives only in auth-service's
-    // own Users table (via its SeedAdminUser migration) — it is deliberately *not* also
-    // an admin-service ApplicationUsers record unless someone provisions one through this
-    // very page, so it correctly never appears in this table on its own.
+    // Users come from auth-service (staff logins only), so the seeded "admin" is listed.
     await expect(page.getByRole('columnheader', { name: 'Username' })).toBeVisible()
     await expect(page.getByRole('columnheader', { name: 'Email' })).toBeVisible()
     await expect(page.getByRole('columnheader', { name: 'Roles' })).toBeVisible()
@@ -170,6 +167,33 @@ test.describe('Users page', () => {
     await expect(page.getByRole('heading', { name: 'Edit User' })).not.toBeVisible({ timeout: 5000 })
     await expect(page.getByRole('row').filter({ hasText: username })).toContainText('After')
   })
+
+  test('a role given in admin-ui reaches the user token', async ({ page }) => {
+    const username = `e2erole${uniqueSuffix()}`
+    const password = 'P@ssw0rd123!'
+
+    await page.getByRole('button', { name: '+ New User' }).click()
+    await page.getByLabel('Username').fill(username)
+    await page.getByLabel('Password').fill(password)
+    await page.getByLabel('First name').fill('Role')
+    await page.getByLabel('Last name').fill('Change')
+    await page.getByLabel('Email').fill(`${username}@cog.local`)
+    await page.getByRole('button', { name: 'Create user' }).click()
+    const row = page.getByRole('row').filter({ hasText: username })
+    await expect(row).toBeVisible({ timeout: 5000 })
+
+    await row.getByRole('button', { name: 'Edit' }).click()
+    await page.locator('label').filter({ hasText: 'ReportsViewer' }).locator('input[type="checkbox"]').check()
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(row).toContainText('ReportsViewer', { timeout: 5000 })
+
+    // Log in as that user at auth-service (through the dev proxy) and read the token.
+    const login = await page.request.post('/api/auth/login', { data: { loginName: username, password } })
+    expect(login.ok()).toBeTruthy()
+    const { accessToken } = await login.json()
+    const claims = JSON.parse(Buffer.from(accessToken.split('.')[1], 'base64url').toString())
+    expect([claims.permission].flat()).toContain('Reports.View')
+  })
 })
 
 // ── Roles page ─────────────────────────────────────────────────────────────────
@@ -186,8 +210,14 @@ test.describe('Roles page', () => {
   })
 
   test('expanding a role shows its permissions', async ({ page }) => {
+    // Roles and permissions are auth-service's: the names tokens carry.
     await page.getByText('Admin', { exact: true }).click()
-    await expect(page.getByText('Administrative access', { exact: true })).toBeVisible()
+    await expect(page.getByText('Users.Manage', { exact: true })).toBeVisible()
+  })
+
+  test('lists the staff roles created in auth-service', async ({ page }) => {
+    for (const role of ['SuperAdmin', 'Supervisor', 'TicketWriter', 'AgentManager', 'Cashier', 'LinesMaker', 'ReadOnly'])
+      await expect(page.getByText(role, { exact: true })).toBeVisible()
   })
 
   test('creates a new role with selected permissions', async ({ page }) => {

@@ -32,6 +32,7 @@ are built from it. admin-service will front these endpoints for admin-ui.
 | `PUT` | `/api/users/{id}` | Admin, trusted service | Replace profile, active flag and, when `roleIds` is given, the roles |
 | `POST` | `/api/users/{id}/reset-password` | Admin, trusted service | Set a new password without the current one; ends all sessions |
 | `PUT` | `/api/users/{id}/password` | self, Admin | Change own password (needs the current one) |
+| `PUT` | `/api/users/{id}/roles` | Admin, trusted service | Replace the roles only (`roleIds`, `[]` removes all); the profile is kept |
 | `POST` / `DELETE` | `/api/users/{id}/roles/{roleId}` | Admin | Add or remove one role |
 | `DELETE` | `/api/users/{id}` | Admin, trusted service | Deactivate (soft delete) and revoke refresh tokens |
 | `GET` | `/api/roles`, `/api/roles/{id}` | Admin, trusted service | Roles with permissions and user counts |
@@ -42,6 +43,26 @@ are built from it. admin-service will front these endpoints for admin-ui.
 
 ¹ A master agent sees and reads only the logins it created, and may create only Agent,
 SubAgent and CustomerWeb logins without a domain link.
+
+**Staff roles.** Migration `20261206090000_StaffRoles` adds the roles only admin-service used to
+have (owner's decision, finding #20 phase 4b), with auth-service permissions:
+
+| Role | Permissions |
+|---|---|
+| `SuperAdmin` | all 20 permissions |
+| `Supervisor` | `Wagers.Read`, `Lines.Read`, `Accounts.Read`, `Agents.Read`, `Reports.View`, `Reports.Export` |
+| `TicketWriter` | `Wagers.Create`, `Wagers.Read`, `Lines.Read`, `Accounts.Read` |
+| `AgentManager` | `Accounts.Read/Write/Deposit/Withdraw`, `Agents.Read/Manage`, `Wagers.Read` |
+| `Cashier` | `Accounts.Read`, `Accounts.Deposit`, `Accounts.Withdraw` |
+| `LinesMaker` | `Lines.Read`, `Lines.Write`, `Lines.Shade`, `Wagers.Read` |
+| `ReadOnly` | `Wagers.Read`, `Lines.Read`, `Accounts.Read`, `Agents.Read`, `Reports.View` |
+
+They are not system roles (no code refers to them): administrators may edit, deactivate or delete
+them. A role that already exists by name is left as it is. `SuperAdmin` carries every permission
+but is not the `Admin` role, so endpoints that require the role itself (`[Authorize(Roles = "Admin")]`)
+still need `Admin`. Rolling the migration back refuses (`THROW 50030`) while users hold these roles.
+
+`GET /api/users?userType=Employee` narrows the list to staff logins (admin-ui uses it).
 
 **Trusted services.** Every service can mint a service token (they share the signing key), so a
 service token is accepted here only from the services listed in

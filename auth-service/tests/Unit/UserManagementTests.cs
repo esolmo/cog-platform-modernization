@@ -262,6 +262,40 @@ public class UserManagementTests : IDisposable
     }
 
     [Fact]
+    public async Task SetRoles_replaces_roles_and_keeps_the_profile()
+    {
+        var user = SeedUser("carol", isActive: false, AgentRoleId);
+        user.FirstName = "Carol";
+        user.MaxLevel = "Manager";
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.SetRolesAsync(user.Id, [ReportsRoleId], "alice", CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var stored = await _db.Users.Include(u => u.UserRoles).SingleAsync(u => u.Id == user.Id);
+        stored.UserRoles.Select(ur => ur.RoleId).Should().Equal(ReportsRoleId);
+        (stored.FirstName, stored.MaxLevel, stored.IsActive).Should().Be(("Carol", "Manager", false));
+    }
+
+    [Fact]
+    public async Task SetRoles_unknown_user_is_not_found()
+    {
+        (await _sut.SetRolesAsync(9999, [], "alice", CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task List_filtered_by_user_type_shows_only_that_type()
+    {
+        SeedUser("staff");
+        SeedUser("agent").UserType = UserType.Agent;
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetUsersAsync(1, 25, search: null, createdBy: null, CancellationToken.None, UserType.Employee);
+
+        result.Items.Select(u => u.LoginName).Should().Contain("staff").And.NotContain("agent");
+    }
+
+    [Fact]
     public async Task List_includes_each_users_permissions()
     {
         SeedUser("reporter", true, ReportsRoleId);

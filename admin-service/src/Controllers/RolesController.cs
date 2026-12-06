@@ -14,22 +14,22 @@ public class RolesController(IRoleService roleService) : ControllerBase
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<RoleDto>>> GetRoles(CancellationToken ct = default)
     {
-        var roles = await roleService.GetRolesAsync(ct);
-        return Ok(roles);
+        var result = await roleService.GetRolesAsync(ct);
+        return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<RoleDto>> GetRole(int id, CancellationToken ct = default)
     {
-        var role = await roleService.GetRoleAsync(id, ct);
-        return role is null ? NotFound() : Ok(role);
+        var result = await roleService.GetRoleAsync(id, ct);
+        return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpGet("permissions")]
     public async Task<ActionResult<IReadOnlyList<PermissionDto>>> GetPermissions(CancellationToken ct = default)
     {
-        var permissions = await roleService.GetPermissionsAsync(ct);
-        return Ok(permissions);
+        var result = await roleService.GetPermissionsAsync(ct);
+        return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpPost]
@@ -38,7 +38,7 @@ public class RolesController(IRoleService roleService) : ControllerBase
     {
         var result = await roleService.CreateRoleAsync(request, GetCurrentUserId(), ct);
         if (!result.IsSuccess)
-            return Conflict(new { error = result.Error, code = result.ErrorCode });
+            return this.ErrorResult(result.Error, result.ErrorCode);
 
         return CreatedAtAction(nameof(GetRole), new { id = result.Value!.Id }, result.Value);
     }
@@ -48,20 +48,14 @@ public class RolesController(IRoleService roleService) : ControllerBase
         int id, [FromBody] UpdateRoleRequest request, CancellationToken ct = default)
     {
         var result = await roleService.UpdateRoleAsync(id, request, GetCurrentUserId(), ct);
-        if (!result.IsSuccess)
-            return result.ErrorCode == "NOT_FOUND" ? NotFound() : BadRequest(new { error = result.Error });
-
-        return Ok(result.Value);
+        return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteRole(int id, CancellationToken ct = default)
     {
         var result = await roleService.DeleteRoleAsync(id, GetCurrentUserId(), ct);
-        if (!result.IsSuccess)
-            return result.ErrorCode == "NOT_FOUND" ? NotFound() : BadRequest(new { error = result.Error });
-
-        return NoContent();
+        return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     private int GetCurrentUserId()

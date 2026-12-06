@@ -1,235 +1,168 @@
+using System.Text.Json;
 using AdminService.Common;
-using AdminService.Data;
-using AdminService.Entities;
 using AdminService.Models;
-using Microsoft.EntityFrameworkCore;
+using AdminService.Services.AuthService;
 
 namespace AdminService.Services;
 
 public interface IUserService
 {
-    Task<UserPagedResult> GetUsersAsync(int page, int pageSize, string? search, CancellationToken ct = default);
-    Task<UserDto?> GetUserAsync(int userId, CancellationToken ct = default);
+    Task<Result<UserPagedResult>> GetUsersAsync(int page, int pageSize, string? search, CancellationToken ct = default);
+    Task<Result<UserDto>> GetUserAsync(int userId, CancellationToken ct = default);
     Task<Result<UserDto>> CreateUserAsync(CreateUserRequest request, int createdByUserId, CancellationToken ct = default);
     Task<Result<UserDto>> UpdateUserAsync(int userId, UpdateUserRequest request, int updatedByUserId, CancellationToken ct = default);
-    Task<Result<bool>> ChangePasswordAsync(int userId, ChangePasswordRequest request, CancellationToken ct = default);
     Task<Result<bool>> ResetPasswordAsync(int userId, ResetPasswordRequest request, int resetByUserId, CancellationToken ct = default);
     Task<Result<bool>> DeleteUserAsync(int userId, int deletedByUserId, CancellationToken ct = default);
     Task<Result<bool>> AssignRolesAsync(int userId, AssignRoleRequest request, int assignedByUserId, CancellationToken ct = default);
 }
 
+/// <summary>
+/// Staff users for admin-ui, stored in auth-service (finding #20, phase 4b). Ids, roles and
+/// role ids are auth-service's. admin-service translates the shape
+/// (<c>username</c> ↔ <c>loginName</c>, <c>maxAccessLevel</c> ↔ <c>maxLevel</c>), keeps its own
+/// audit log and adds two rules auth-service cannot know about:
+/// <list type="bullet">
+/// <item>Staff only: agent and customer logins are not reachable here (<c>NOT_FOUND</c>).</item>
+/// <item>No granting beyond your own access (<see cref="GrantGuard"/>).</item>
+/// </list>
+/// auth-service enforces the rest (unique login, last administrator, ...).
+/// </summary>
 public class UserService(
-    AdminDbContext db,
+    IAuthServiceClient authService,
+    GrantGuard grantGuard,
     IAuditService auditService,
-    IAuthProvisioningService authProvisioning,
     ILogger<UserService> logger) : IUserService
 {
-    public async Task<UserPagedResult> GetUsersAsync(
+    public async Task<Result<UserPagedResult>> GetUsersAsync(
         int page, int pageSize, string? search, CancellationToken ct = default)
     {
-        var query = db.Users
-            .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
-            .AsQueryable();
+        var result = await authService.GetStaffUsersAsync(page, pageSize, search, ct);
+        if (!result.IsSuccess)
+            return Result<UserPagedResult>.Failure(result.Error!, result.ErrorCode);
 
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.ToLower();
-            query = query.Where(u =>
-                u.Username.ToLower().Contains(term) ||
-                u.Email.ToLower().Contains(term) ||
-                u.FirstName.ToLower().Contains(term) ||
-                u.LastName.ToLower().Contains(term));
-        }
-
-        var totalCount = await query.CountAsync(ct);
-        var items = await query
-            .OrderBy(u => u.Username)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(ct);
-
-        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
-        return new UserPagedResult(
-            items.Select(MapToDto).ToList().AsReadOnly(),
-            totalCount, page, pageSize, totalPages,
-            page < totalPages, page > 1);
+        var users = result.Value!;
+        var totalPages = users.PageSize == 0 ? 0 : (int)Math.Ceiling(users.TotalCount / (double)users.PageSize);
+        return Result<UserPagedResult>.Success(new UserPagedResult(
+            users.Items.Select(ToDto).ToList().AsReadOnly(),
+            users.TotalCount, users.Page, users.PageSize, totalPages,
+            users.Page < totalPages, users.Page > 1));
     }
 
-    public async Task<UserDto?> GetUserAsync(int userId, CancellationToken ct = default)
-    {
-        var user = await db.Users
-            .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
-            .FirstOrDefaultAsync(u => u.Id == userId, ct);
-
-        return user is null ? null : MapToDto(user);
-    }
+    public async Task<Result<UserDto>> GetUserAsync(int userId, CancellationToken ct = default) =>
+        Map(await GetStaffUserAsync(userId, ct));
 
     public async Task<Result<UserDto>> CreateUserAsync(
         CreateUserRequest request, int createdByUserId, CancellationToken ct = default)
     {
-        if (await db.Users.AnyAsync(u => u.Username == request.Username, ct))
-            return Result<UserDto>.Failure($"Username '{request.Username}' is already taken.", "USERNAME_TAKEN");
+        var grant = await grantGuard.CheckRoleGrantAsync(request.RoleIds, [], ct);
+        if (!grant.IsSuccess)
+            return Result<UserDto>.Failure(grant.Error!, grant.ErrorCode);
 
-        if (await db.Users.AnyAsync(u => u.Email == request.Email, ct))
-            return Result<UserDto>.Failure($"Email '{request.Email}' is already in use.", "EMAIL_TAKEN");
+        var result = await authService.CreateUserAsync(new AuthCreateUser(
+            request.Username, request.Password, request.Email, request.FirstName, request.LastName,
+            request.MaxAccessLevel, request.RoleIds), ct);
+        if (!result.IsSuccess)
+            return Map(result);
 
-        var user = new ApplicationUser
-        {
-            Username = request.Username,
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
-            Email = request.Email,
-            FirstName = request.FirstName,
-            LastName = request.LastName,
-            MaxAccessLevel = request.MaxAccessLevel,
-            IsActive = true
-        };
-
-        db.Users.Add(user);
-        await db.SaveChangesAsync(ct);
-
-        if (request.RoleIds.Count > 0)
-        {
-            var roleAssignment = new AssignRoleRequest(request.RoleIds);
-            await AssignRolesAsync(user.Id, roleAssignment, createdByUserId, ct);
-        }
-
-        await auditService.LogAsync(createdByUserId, "user.create", "ApplicationUser", user.Id.ToString(),
-            newValues: System.Text.Json.JsonSerializer.Serialize(new { user.Username, user.Email }), ct: ct);
-
-        // Resolve local role names and sync the user to auth-service so they can log in
-        var roleNames = request.RoleIds.Count > 0
-            ? await db.Roles
-                .Where(r => request.RoleIds.Contains(r.Id))
-                .Select(r => r.Name)
-                .ToListAsync(ct)
-            : new List<string>();
-
-        await authProvisioning.ProvisionUserAsync(
-            request.Username, request.Password, request.Email,
-            request.MaxAccessLevel, roleNames, ct);
-
-        logger.LogInformation("User {Username} created by user {CreatedBy}", request.Username, createdByUserId);
-        var created = await GetUserAsync(user.Id, ct);
-        return Result<UserDto>.Success(created!);
+        var user = result.Value!;
+        await auditService.LogAppliedAsync(logger, createdByUserId, "user.create", "User", user.Id.ToString(),
+            newValues: JsonSerializer.Serialize(new { user.LoginName, user.Email, user.Roles }), ct: ct);
+        logger.LogInformation("Staff user {LoginName} ({UserId}) created by user {CreatedBy}",
+            user.LoginName, user.Id, createdByUserId);
+        return Map(result);
     }
 
     public async Task<Result<UserDto>> UpdateUserAsync(
         int userId, UpdateUserRequest request, int updatedByUserId, CancellationToken ct = default)
     {
-        var user = await db.Users
-            .Include(u => u.UserRoles)
-            .FirstOrDefaultAsync(u => u.Id == userId, ct);
+        var before = await GetStaffUserAsync(userId, ct);
+        if (!before.IsSuccess)
+            return Map(before);
 
-        if (user is null)
-            return Result<UserDto>.Failure("User not found.", "NOT_FOUND");
+        var grant = await grantGuard.CheckRoleGrantAsync(request.RoleIds, before.Value!.Roles, ct);
+        if (!grant.IsSuccess)
+            return Result<UserDto>.Failure(grant.Error!, grant.ErrorCode);
 
-        var oldValues = System.Text.Json.JsonSerializer.Serialize(new { user.Email, user.IsActive });
+        var result = await authService.UpdateUserAsync(userId, new AuthUpdateUser(
+            request.Email, request.FirstName, request.LastName, request.MaxAccessLevel,
+            request.IsActive, request.RoleIds), ct);
+        if (!result.IsSuccess)
+            return Map(result);
 
-        user.Email = request.Email;
-        user.FirstName = request.FirstName;
-        user.LastName = request.LastName;
-        user.MaxAccessLevel = request.MaxAccessLevel;
-        user.IsActive = request.IsActive;
-        user.UpdatedAt = DateTime.UtcNow;
-
-        // Replace role assignments
-        db.UserRoles.RemoveRange(user.UserRoles);
-        foreach (var roleId in request.RoleIds)
-        {
-            db.UserRoles.Add(new UserRole
-            {
-                UserId = userId,
-                RoleId = roleId,
-                AssignedByUserId = updatedByUserId
-            });
-        }
-
-        await db.SaveChangesAsync(ct);
-        await auditService.LogAsync(updatedByUserId, "user.update", "ApplicationUser", userId.ToString(),
-            oldValues: oldValues,
-            newValues: System.Text.Json.JsonSerializer.Serialize(new { request.Email, request.IsActive }),
+        await auditService.LogAppliedAsync(logger, updatedByUserId, "user.update", "User", userId.ToString(),
+            oldValues: JsonSerializer.Serialize(new { before.Value.Email, before.Value.IsActive, before.Value.Roles }),
+            newValues: JsonSerializer.Serialize(new { result.Value!.Email, result.Value.IsActive, result.Value.Roles }),
             ct: ct);
-
-        var updated = await GetUserAsync(userId, ct);
-        return Result<UserDto>.Success(updated!);
-    }
-
-    public async Task<Result<bool>> ChangePasswordAsync(
-        int userId, ChangePasswordRequest request, CancellationToken ct = default)
-    {
-        var user = await db.Users.FindAsync([userId], ct);
-        if (user is null)
-            return Result<bool>.Failure("User not found.", "NOT_FOUND");
-
-        if (!BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.PasswordHash))
-            return Result<bool>.Failure("Current password is incorrect.", "INVALID_PASSWORD");
-
-        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
-        user.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-        return Result<bool>.Success(true);
+        return Map(result);
     }
 
     public async Task<Result<bool>> ResetPasswordAsync(
         int userId, ResetPasswordRequest request, int resetByUserId, CancellationToken ct = default)
     {
-        var user = await db.Users.FindAsync([userId], ct);
-        if (user is null)
-            return Result<bool>.Failure("User not found.", "NOT_FOUND");
+        var user = await GetStaffUserAsync(userId, ct);
+        if (!user.IsSuccess)
+            return Result<bool>.Failure(user.Error!, user.ErrorCode);
 
-        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
-        user.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-
-        await auditService.LogAsync(resetByUserId, "user.password_reset", "ApplicationUser", userId.ToString(), ct: ct);
-        return Result<bool>.Success(true);
+        var result = await authService.ResetPasswordAsync(userId, request.NewPassword, ct);
+        if (result.IsSuccess)
+            await auditService.LogAppliedAsync(logger, resetByUserId, "user.password_reset", "User", userId.ToString(), ct: ct);
+        return result;
     }
 
-    public async Task<Result<bool>> DeleteUserAsync(
-        int userId, int deletedByUserId, CancellationToken ct = default)
+    /// <summary>Deactivates: auth-service keeps the user for the audit trail.</summary>
+    public async Task<Result<bool>> DeleteUserAsync(int userId, int deletedByUserId, CancellationToken ct = default)
     {
-        var user = await db.Users.FindAsync([userId], ct);
-        if (user is null)
-            return Result<bool>.Failure("User not found.", "NOT_FOUND");
+        var user = await GetStaffUserAsync(userId, ct);
+        if (!user.IsSuccess)
+            return Result<bool>.Failure(user.Error!, user.ErrorCode);
 
-        // Soft delete — preserve for audit trail
-        user.IsActive = false;
-        user.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-
-        await auditService.LogAsync(deletedByUserId, "user.delete", "ApplicationUser", userId.ToString(),
-            oldValues: System.Text.Json.JsonSerializer.Serialize(new { user.Username }), ct: ct);
-
-        logger.LogInformation("User {UserId} deactivated by {DeletedBy}", userId, deletedByUserId);
-        return Result<bool>.Success(true);
+        var result = await authService.DeactivateUserAsync(userId, ct);
+        if (result.IsSuccess)
+        {
+            await auditService.LogAppliedAsync(logger, deletedByUserId, "user.delete", "User", userId.ToString(), ct: ct);
+            logger.LogInformation("User {UserId} deactivated by {DeletedBy}", userId, deletedByUserId);
+        }
+        return result;
     }
 
+    /// <summary>Replaces the roles only: auth-service keeps the profile, so a concurrent edit is not undone.</summary>
     public async Task<Result<bool>> AssignRolesAsync(
         int userId, AssignRoleRequest request, int assignedByUserId, CancellationToken ct = default)
     {
-        var user = await db.Users.FindAsync([userId], ct);
-        if (user is null)
-            return Result<bool>.Failure("User not found.", "NOT_FOUND");
+        var current = await GetStaffUserAsync(userId, ct);
+        if (!current.IsSuccess)
+            return Result<bool>.Failure(current.Error!, current.ErrorCode);
 
-        var existingRoles = await db.UserRoles.Where(ur => ur.UserId == userId).ToListAsync(ct);
-        db.UserRoles.RemoveRange(existingRoles);
+        var grant = await grantGuard.CheckRoleGrantAsync(request.RoleIds, current.Value!.Roles, ct);
+        if (!grant.IsSuccess)
+            return grant;
 
-        foreach (var roleId in request.RoleIds)
-        {
-            db.UserRoles.Add(new UserRole
-            {
-                UserId = userId,
-                RoleId = roleId,
-                AssignedByUserId = assignedByUserId
-            });
-        }
+        var result = await authService.SetRolesAsync(userId, request.RoleIds, ct);
+        if (!result.IsSuccess)
+            return Result<bool>.Failure(result.Error!, result.ErrorCode);
 
-        await db.SaveChangesAsync(ct);
+        await auditService.LogAppliedAsync(logger, assignedByUserId, "user.roles", "User", userId.ToString(),
+            oldValues: JsonSerializer.Serialize(new { current.Value.Roles }),
+            newValues: JsonSerializer.Serialize(new { result.Value!.Roles }), ct: ct);
         return Result<bool>.Success(true);
     }
 
-    private static UserDto MapToDto(ApplicationUser user) =>
-        new(user.Id, user.Username, user.Email, user.FirstName, user.LastName,
-            user.IsActive, user.MaxAccessLevel, user.CreatedAt, user.LastLoginAt,
-            user.UserRoles.Select(ur => ur.Role.Name).ToList().AsReadOnly());
+    /// <summary>admin-ui manages staff (Employee) logins only; agents and customers look unknown here.</summary>
+    private async Task<Result<AuthUser>> GetStaffUserAsync(int userId, CancellationToken ct)
+    {
+        var result = await authService.GetUserAsync(userId, ct);
+        return result.IsSuccess && result.Value!.UserType != AuthUserTypes.Employee
+            ? Result<AuthUser>.Failure("User not found.", AuthErrorCodes.NotFound)
+            : result;
+    }
+
+    private static Result<UserDto> Map(Result<AuthUser> result) =>
+        result.IsSuccess
+            ? Result<UserDto>.Success(ToDto(result.Value!))
+            : Result<UserDto>.Failure(result.Error!, result.ErrorCode);
+
+    internal static UserDto ToDto(AuthUser user) =>
+        new(user.Id, user.LoginName, user.Email ?? string.Empty, user.FirstName ?? string.Empty,
+            user.LastName ?? string.Empty, user.IsActive, user.MaxLevel ?? string.Empty,
+            user.CreatedAt, user.LastLoginAt, user.Roles);
 }

@@ -7,7 +7,10 @@ using AuthService.Data;
 using AuthService.Entities;
 using Cog.ServiceDefaults.Security;
 using FluentAssertions;
+using AuthService.Migrations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -227,6 +230,96 @@ public class UserAndRoleManagementIntegrationTests(AuthApiFactory factory) : IAs
         responses.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
         (await InDbAsync(db => db.UserRoles.CountAsync(ur => ur.Role.Name == RoleNames.Admin && ur.User.IsActive)))
             .Should().Be(1);
+    }
+
+    // ── Phase 4b: staff roles that only admin-service had ────────────────────────
+
+    [Fact]
+    public async Task StaffRoles_exist_with_their_permissions_and_reach_the_token()
+    {
+        var roles = await InDbAsync(db => db.Roles.Where(r => r.CreatedBy == StaffRoles.CreatedBy)
+            .Select(r => new { r.Name, r.IsActive, r.IsSystemRole, Permissions = r.RolePermissions.Select(rp => rp.Permission.Name).ToList() })
+            .ToListAsync());
+
+        roles.Select(r => r.Name).Should().BeEquivalentTo(StaffRoles.Roles.Select(r => r.Name));
+        roles.Should().OnlyContain(r => r.IsActive && !r.IsSystemRole);
+        foreach (var (name, _, permissions) in StaffRoles.Roles)
+            roles.Single(r => r.Name == name).Permissions.Should().BeEquivalentTo(permissions, name);
+
+        await factory.SeedUserAsync("writer", Password, UserType.Employee, roleName: "TicketWriter");
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(await LoginAsync("writer"));
+        token.Claims.Where(c => c.Type == "permission").Select(c => c.Value)
+            .Should().BeEquivalentTo(["Wagers.Create", "Wagers.Read", "Lines.Read", "Accounts.Read"]);
+    }
+
+    [Fact]
+    public async Task StaffRoles_keeps_a_role_that_already_exists()
+    {
+        await InDbAsync(async db =>
+        {
+            await db.GetService<IMigrator>().MigrateAsync("20261205045554_UserProfileAndSystemRoles");
+            db.Roles.Add(new Role { Name = "Cashier", Description = "made by an administrator", CreatedBy = "alice" });
+            await db.SaveChangesAsync();
+            await db.Database.MigrateAsync();
+            return 0;
+        });
+
+        var cashier = await InDbAsync(db => db.Roles.Include(r => r.RolePermissions).SingleAsync(r => r.Name == "Cashier"));
+        cashier.CreatedBy.Should().Be("alice");
+        cashier.RolePermissions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task StaffRoles_rollback_refuses_while_users_hold_them()
+    {
+        await factory.SeedUserAsync("cashier1", Password, UserType.Employee, roleName: "Cashier");
+
+        var act = () => InDbAsync(async db =>
+        {
+            await db.GetService<IMigrator>().MigrateAsync("20261205045554_UserProfileAndSystemRoles");
+            return 0;
+        });
+
+        (await act.Should().ThrowAsync<Microsoft.Data.SqlClient.SqlException>()).Which.Number.Should().Be(50030);
+        (await InDbAsync(db => db.Roles.AnyAsync(r => r.Name == "Cashier"))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Trusted_service_sets_roles_only_and_the_profile_stays()
+    {
+        await factory.SeedUserAsync("dana", Password, UserType.Employee, roleName: "Cashier");
+        var id = await InDbAsync(db => db.Users.Where(u => u.LoginName == "dana").Select(u => u.Id).SingleAsync());
+        await InDbAsync(db => db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.FirstName, "Dana")));
+        var readOnlyId = await InDbAsync(db => db.Roles.Where(r => r.Name == "ReadOnly").Select(r => r.Id).SingleAsync());
+        var service = ClientWithToken(ServiceToken("AdminService"));
+
+        var response = await service.PutAsJsonAsync($"/api/users/{id}/roles", new { roleIds = new[] { readOnlyId } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var user = await InDbAsync(db => db.Users.Include(u => u.UserRoles).ThenInclude(ur => ur.Role).SingleAsync(u => u.Id == id));
+        user.UserRoles.Select(ur => ur.Role.Name).Should().Equal("ReadOnly");
+        user.FirstName.Should().Be("Dana");
+    }
+
+    [Fact]
+    public async Task Set_roles_without_a_role_list_is_rejected()
+    {
+        var admin = await AdminClientAsync();
+
+        var response = await admin.PutAsJsonAsync("/api/users/1/roles", new { });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task User_list_filtered_to_staff_leaves_out_agents()
+    {
+        var admin = await AdminClientAsync();
+        await factory.SeedUserAsync("some-agent", Password, UserType.Agent);
+
+        var list = await admin.GetFromJsonAsync<Page>("/api/users?userType=Employee&pageSize=100");
+
+        list!.Items.Select(u => u.LoginName).Should().Contain("root").And.NotContain("some-agent");
     }
 
     private sealed record Tokens(string AccessToken, string RefreshToken);

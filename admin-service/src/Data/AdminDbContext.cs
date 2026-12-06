@@ -79,7 +79,7 @@ public class AdminDbContext(DbContextOptions<AdminDbContext> options) : DbContex
             b.Property(a => a.EntityType).HasMaxLength(100);
             b.Property(a => a.EntityId).HasMaxLength(50);
             b.Property(a => a.IpAddress).HasMaxLength(50);
-            b.HasOne(a => a.User).WithMany(u => u.AuditLogs).HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Restrict);
+            // UserId is an auth-service user id (finding #20, phase 4b): no foreign key.
         });
 
         SeedData(modelBuilder);

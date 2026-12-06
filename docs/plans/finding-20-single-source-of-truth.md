@@ -176,7 +176,8 @@ What the code showed when phase 4 started:
   `Cashier`, `LinesMaker`, `ReadOnly`, `Supervisor`). Once admin-ui shows auth-service's roles,
   these disappear from it. Before 4b, the owner decides per role: create it in auth-service
   (with auth permissions), map it to an existing role, or drop it. The reconciliation report
-  (sections 2, 4 and 6) lists who holds them.
+  (sections 2, 4 and 6) lists who holds them. **Decided (decision 4): create all seven in
+  auth-service.**
 
 1. **Fill the gaps in auth-service's API** (4a, done):
    - `PUT /api/users/{id}`: e-mail, first/last name, max level, active flag, and the full role
@@ -209,6 +210,30 @@ What the code showed when phase 4 started:
    - Drop `AuthProvisioningService`.
    - admin-ui role ids become auth-service role ids; the facade maps `username` ↔ `loginName`
      and `maxAccessLevel` ↔ `maxLevel`.
+   **Done (4b, step 3):**
+
+   - auth-service migration `20261206090000_StaffRoles` creates the seven roles, not as system
+     roles, with auth permissions translated from admin-service's (table in auth-service's
+     README). A role that already exists by name is left alone; rollback refuses (50030) while
+     the roles are held. `GET /api/users?userType=Employee` lists staff only.
+   - admin-service: `AuthServiceClient` (service token + `X-Cog-Acting-User`) behind
+     `UserService` and `RoleService`; auth-service's error codes pass through (404/400/409), plus
+     `AUTH_UNAVAILABLE` (503) and `AUTH_REJECTED` (502). `AuthProvisioningService` and the
+     `change-password` endpoint are gone (users change passwords at auth-service).
+   - Review fixes: the facade refuses to grant roles or permissions beyond the caller's own
+     (`403 ESCALATION`; administrators exempt), reaches staff logins only, assigns roles through
+     auth-service's new roles-only `PUT /api/users/{id}/roles` (no lost update), and does not
+     turn a failed audit write into a 500 after the change was applied.
+   - admin-service's `AuditLogs.UserId` is now the auth-service id and `Username` comes from the
+     token; migration `20261206100000_AuditLogUsesAuthIds` drops its foreign key to
+     `ApplicationUsers`.
+   - admin E2E: the user list includes the seeded `admin`; roles show auth permission names; new
+     tests list the staff roles and check that a role given in admin-ui reaches the user's token.
+   - The users that exist only in admin-service are not moved by this step: run the
+     reconciliation script (`database/repair/2026-12_auth-user-reconciliation.sql`) and review it
+     before this ships, or they disappear from admin-ui. Run it after auth-service's `StaffRoles` migration:
+     it assigns roles by name, so admin users holding the seven staff roles then keep them.
+
 4. **Drop admin-service's tables** (4b): `Users`, `Roles`, `Permissions`, `UserRoles`,
    `RolePermissions`, with backup tables for one release.
 
@@ -238,6 +263,7 @@ Phase 0 should ship on its own and soon, because it fixes an authorization bug.
    reconciliation report is reviewed by the project owner before `Apply`.
 3. **No real betting data yet.** Phases 2 and 3 drop and reseed instead of migrating; the
    migration refuses to run against a non-empty `Wagers` table outside Development/Testing.
+4. **admin-only roles: create them in auth-service** (all seven, with auth permissions).
 
 ## Also related, not in scope
 

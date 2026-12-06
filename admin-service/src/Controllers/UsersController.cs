@@ -20,15 +20,15 @@ public class UsersController(IUserService userService) : ControllerBase
         CancellationToken ct = default)
     {
         var result = await userService.GetUsersAsync(page, pageSize, search, ct);
-        return Ok(result);
+        return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpGet("{id:int}")]
     [Authorize(Policy = "CanViewUsers")]
     public async Task<ActionResult<UserDto>> GetUser(int id, CancellationToken ct = default)
     {
-        var user = await userService.GetUserAsync(id, ct);
-        return user is null ? NotFound() : Ok(user);
+        var result = await userService.GetUserAsync(id, ct);
+        return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpPost]
@@ -38,7 +38,7 @@ public class UsersController(IUserService userService) : ControllerBase
     {
         var result = await userService.CreateUserAsync(request, GetCurrentUserId(), ct);
         if (!result.IsSuccess)
-            return Conflict(new { error = result.Error, code = result.ErrorCode });
+            return this.ErrorResult(result.Error, result.ErrorCode);
 
         return CreatedAtAction(nameof(GetUser), new { id = result.Value!.Id }, result.Value);
     }
@@ -49,26 +49,10 @@ public class UsersController(IUserService userService) : ControllerBase
         int id, [FromBody] UpdateUserRequest request, CancellationToken ct = default)
     {
         var result = await userService.UpdateUserAsync(id, request, GetCurrentUserId(), ct);
-        if (!result.IsSuccess)
-            return result.ErrorCode == "NOT_FOUND" ? NotFound() : Conflict(new { error = result.Error });
-
-        return Ok(result.Value);
+        return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
-    [HttpPost("{id:int}/change-password")]
-    public async Task<IActionResult> ChangePassword(
-        int id, [FromBody] ChangePasswordRequest request, CancellationToken ct = default)
-    {
-        // Users can only change their own password unless they're admin
-        if (id != GetCurrentUserId() && !User.IsInRole("SuperAdmin") && !User.IsInRole("Admin"))
-            return Forbid();
-
-        var result = await userService.ChangePasswordAsync(id, request, ct);
-        if (!result.IsSuccess)
-            return result.ErrorCode == "NOT_FOUND" ? NotFound() : BadRequest(new { error = result.Error });
-
-        return NoContent();
-    }
+    // Users change their own password at auth-service (PUT /api/users/{id}/password).
 
     [HttpPost("{id:int}/reset-password")]
     [Authorize(Policy = "CanManageUsers")]
@@ -76,10 +60,7 @@ public class UsersController(IUserService userService) : ControllerBase
         int id, [FromBody] ResetPasswordRequest request, CancellationToken ct = default)
     {
         var result = await userService.ResetPasswordAsync(id, request, GetCurrentUserId(), ct);
-        if (!result.IsSuccess)
-            return NotFound();
-
-        return NoContent();
+        return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpDelete("{id:int}")]
@@ -87,10 +68,7 @@ public class UsersController(IUserService userService) : ControllerBase
     public async Task<IActionResult> DeleteUser(int id, CancellationToken ct = default)
     {
         var result = await userService.DeleteUserAsync(id, GetCurrentUserId(), ct);
-        if (!result.IsSuccess)
-            return NotFound();
-
-        return NoContent();
+        return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpPut("{id:int}/roles")]
@@ -99,10 +77,7 @@ public class UsersController(IUserService userService) : ControllerBase
         int id, [FromBody] AssignRoleRequest request, CancellationToken ct = default)
     {
         var result = await userService.AssignRolesAsync(id, request, GetCurrentUserId(), ct);
-        if (!result.IsSuccess)
-            return NotFound();
-
-        return NoContent();
+        return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     private int GetCurrentUserId()
