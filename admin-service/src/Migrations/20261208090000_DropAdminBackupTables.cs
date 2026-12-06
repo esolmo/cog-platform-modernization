@@ -30,6 +30,9 @@ namespace AdminService.Migrations
     {
         public const string Id = "20261208090000_DropAdminBackupTables";
 
+        /// <summary>The error the drop refuses with while the backups are kept.</summary>
+        public const int KeptForOneReleaseError = 50034;
+
         /// <summary>How long the backups are kept after the move: one release.</summary>
         public const int MinimumDaysKept = 7;
 
@@ -52,7 +55,7 @@ namespace AdminService.Migrations
                    AND EXISTS (SELECT 1 FROM sys.tables
                                WHERE schema_id = SCHEMA_ID(N'{schema}') AND name IN ({TableNames})
                                  AND modify_date > DATEADD(day, -{MinimumDaysKept}, GETDATE()))
-                    THROW 50034, 'The {schema} tables still hold users and were moved less than {MinimumDaysKept} days ago: they are kept for one release. Apply DropAdminBackupTables in the next release, or, to drop them now, run CREATE TABLE {schema}.{EarlyDropMarker} (Id int) and migrate again.', 1;
+                    THROW {KeptForOneReleaseError}, 'The {schema} tables still hold users and were moved less than {MinimumDaysKept} days ago: they are kept for one release. Apply DropAdminBackupTables in the next release, or, to drop them now, run CREATE TABLE {schema}.{EarlyDropMarker} (Id int) and apply the migrations again.', 1;
                 """);
 
             // Keys from any other table into the backups would block the drop.

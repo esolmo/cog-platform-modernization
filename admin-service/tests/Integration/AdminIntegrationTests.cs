@@ -298,7 +298,7 @@ public class AdminIntegrationTests : IAsyncLifetime
             return true;
         });
 
-        (await act.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(50034);
+        (await act.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(DropAdminBackupTables.KeptForOneReleaseError);
         (await TablesInSchemaAsync(RetireUserAndRoleTables.BackupSchema)).Should().BeEquivalentTo(RetireUserAndRoleTables.Tables);
         (await ScalarInDbAsync("SELECT COUNT(*) AS [Value] FROM admin_backup.ApplicationUsers WHERE Id = 41")).Should().Be(1);
         (await _factory.InDbAsync(db => db.Database.GetAppliedMigrationsAsync())).Should().NotContain(DropAdminBackupTables.Id);
