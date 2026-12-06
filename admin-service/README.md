@@ -3,7 +3,7 @@
 System administration API for the COG platform: the backend of admin-ui. Users, roles and permissions are **stored in auth-service** (finding #20, phase 4b); admin-service fronts them for admin-ui and keeps system configuration and its own audit log. Replaces the Admin Delphi desktop and the LoginsRoles Delphi desktop.
 
 **Port:** `5030` (http) / `5031` (https)  
-**Database:** `COGDB_Admin` (SQL Server): system configuration and audit log. Users, roles and permissions live in auth-service. Migration `20261207090000_RetireUserAndRoleTables` (finding #20, phase 4b step 4) moved the old `ApplicationUsers`, `Roles`, `Permissions`, `UserRoles` and `RolePermissions` tables, with their rows, to the `admin_backup` schema. They were kept for one release; migration `20261208090000_DropAdminBackupTables` drops them, and the schema if it holds nothing else. That drop has no undo (take a database backup first): rolling back past it is refused with error 50031. Outside Development the migrations are not applied at startup; apply them with the release runbook (`dotnet ef database update`, or `database/migrations/admin-service/003_DropAdminBackupTables.sql -v ConfirmDrop=YES`).
+**Database:** `COGDB_Admin` (SQL Server): system configuration and audit log. Users, roles and permissions live in auth-service. Migration `20261207090000_RetireUserAndRoleTables` (finding #20, phase 4b step 4) moved the old `ApplicationUsers`, `Roles`, `Permissions`, `UserRoles` and `RolePermissions` tables, with their rows, to the `admin_backup` schema. They are kept for one release; migration `20261208090000_DropAdminBackupTables` drops them, and the schema if it holds nothing else. That drop has no undo (take a database backup first): rolling back past it is refused with error 50031. While the backups still hold users and were moved less than 7 days ago, the drop refuses with error 50034, so a database that skipped a release keeps them until the next deployment (see [Deploying migrations](#deploying-migrations)). Outside Development the migrations are not applied at startup.
 
 ---
 
@@ -168,6 +168,21 @@ Coverage:
 - `GET /api/audit-logs` — returns 200
 
 ---
+
+## Deploying migrations
+
+Outside Development, apply the EF migrations as one reviewed SQL script, generated from the release's source in CI or on a build machine. The deploy target then needs only `sqlcmd`, not the source code or the EF tool:
+
+```bash
+dotnet ef migrations script --idempotent -p admin-service/src -o admin-migrations.sql
+# Review admin-migrations.sql and keep it with the release, then:
+sqlcmd -S <server> -U <user> -P <password> -d COGDB_Admin -b -I -i admin-migrations.sql
+```
+
+- `--idempotent` checks `__EFMigrationsHistory` before each migration, so the same script runs on a database at any earlier migration, and running it twice changes nothing.
+- `-b` stops at the first error. Each migration runs in its own transaction, so a refused one leaves the database at the migration before it.
+- **DropAdminBackupTables (error 50034).** The drop refuses while `admin_backup` still holds users and was moved less than 7 days ago. This is expected when one deployment applies both `RetireUserAndRoleTables` and the drop: the database stays at `RetireUserAndRoleTables`, and the next release's script drops the backups. To drop them now on purpose, take a backup, run `CREATE TABLE admin_backup.ConfirmEarlyDrop (Id int);` and run the script again. The marker is dropped with the backups.
+- The hand-written `database/migrations/admin-service/003_DropAdminBackupTables.sql` does the same drop for databases managed without EF. It is gated by `-v ConfirmDrop=YES` instead of the 7-day check.
 
 ## Docker
 

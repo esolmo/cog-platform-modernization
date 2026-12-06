@@ -48,6 +48,8 @@ DROP TABLE IF EXISTS [admin_backup].[RolePermissions];
 DROP TABLE IF EXISTS [admin_backup].[ApplicationUsers];
 DROP TABLE IF EXISTS [admin_backup].[Roles];
 DROP TABLE IF EXISTS [admin_backup].[Permissions];
+-- The marker that lets the EF migration drop early (DropAdminBackupTables.EarlyDropMarker).
+DROP TABLE IF EXISTS [admin_backup].[ConfirmEarlyDrop];
 
 DECLARE @dropped int = (SELECT COUNT(*) FROM @backups);
 

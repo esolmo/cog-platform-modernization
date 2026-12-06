@@ -128,6 +128,12 @@ try
             await db.Database.MigrateAsync();
             Log.Information("[STARTUP] Migrations complete.");
         }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == AdminService.Migrations.DropAdminBackupTables.KeptForOneReleaseError)
+        {
+            // Expected for a few days after the user and role tables were moved: the database stays
+            // at RetireUserAndRoleTables, which the service runs on, and the backups are kept.
+            Log.Warning("[STARTUP] {Message} Startup continues.", ex.Message);
+        }
         catch (Exception ex)
         {
             Log.Error(ex, "[STARTUP] Migration failed — continuing startup without migration.");
