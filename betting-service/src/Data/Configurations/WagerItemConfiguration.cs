@@ -12,6 +12,7 @@ public class WagerItemConfiguration : IEntityTypeConfiguration<WagerItem>
         builder.HasKey(i => i.Id);
 
         builder.Property(i => i.LineAtTimeOfWager).HasColumnType("decimal(8,2)");
+        builder.Property(i => i.PointsAtTimeOfWager).HasColumnType("decimal(6,2)"); // as LineSets.Spread / Total
 
         // A period with wagers on it cannot be deleted.
         builder.HasOne(i => i.GamePeriod)

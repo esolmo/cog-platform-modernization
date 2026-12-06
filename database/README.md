@@ -18,7 +18,8 @@ database/
 │   ├── lottery-service/
 │   │   └── 001_InitialCreate.sql   — LotteryGames, DrawingDetails, Tickets, Picks
 │   └── betting-service/
-│       └── 001_InitialCreate.sql   — SportTypes, Agents, Games, Customers, Wagers, Lines
+│       ├── 001_InitialCreate.sql   — SportTypes, Agents, Games, Customers, Wagers, Lines
+│       └── 002_AddPointsAtTimeOfWager.sql — the spread/total each wager leg was accepted at
 └── seed/
     ├── 01_sport_types.sql           — Legacy sport type codes (FB, BB, BL, etc.) — shared/legacy use
     ├── 04_lottery_games.sql         — Pick 3 / Pick 4 games + 7-day rolling drawings

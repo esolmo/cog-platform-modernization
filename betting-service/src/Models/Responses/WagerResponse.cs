@@ -29,5 +29,7 @@ public class WagerItemResponse
     public WagerItemType ItemType { get; set; }
     public WagerSide Side { get; set; }
     public decimal LineAtTimeOfWager { get; set; }
+    /// <summary>Spread (home team's) or total the leg was accepted at; null for a moneyline.</summary>
+    public decimal? PointsAtTimeOfWager { get; set; }
     public WagerItemStatus Status { get; set; }
 }

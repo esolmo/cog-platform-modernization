@@ -304,6 +304,107 @@ public class WagerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateWager_RecordsThePointsOfEachLeg()
+    {
+        var spread = await _sut.CreateWagerAsync(Straight(type: WagerItemType.Spread, side: WagerSide.Away), CancellationToken.None);
+        var total  = await _sut.CreateWagerAsync(Straight(type: WagerItemType.Total, side: WagerSide.Over), CancellationToken.None);
+        var money  = await _sut.CreateWagerAsync(Straight(type: WagerItemType.MoneyLine, side: WagerSide.Home), CancellationToken.None);
+
+        spread.Value!.Items.Single().PointsAtTimeOfWager.Should().Be(-3.5m, "the home team's spread, whichever side is bet");
+        total.Value!.Items.Single().PointsAtTimeOfWager.Should().Be(47.5m);
+        money.Value!.Items.Single().PointsAtTimeOfWager.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GradeGame_UsesThePointsTheWagerWasPlacedAt_NotTheCurrentLine()
+    {
+        var home  = await _sut.CreateWagerAsync(Straight(risk: 110m, side: WagerSide.Home), CancellationToken.None);   // home −3.5
+        var under = await _sut.CreateWagerAsync(Straight(risk: 110m, type: WagerItemType.Total, side: WagerSide.Under), CancellationToken.None); // under 47.5
+
+        // The lines move after the wagers: home −7.5, total 57.5.
+        var line = await _db.LineSets.SingleAsync(l => l.GamePeriodId == 1);
+        line.Spread = -7.5m;
+        line.Total  = 57.5m;
+        await _db.SaveChangesAsync();
+
+        // Home by 6, 54 points: −3.5 covers and 54 is over 47.5 (at the moved lines both would flip).
+        var result = await _sut.GradeGameAsync(1, new GradeGameRequest
+        {
+            PeriodScores = [new PeriodScoreRequest { PeriodId = 1, HomeScore = 30, AwayScore = 24 }]
+        }, CancellationToken.None);
+
+        result.Value!.WagersWon.Should().Be(1);
+        result.Value.WagersLost.Should().Be(1);
+        _ledger.Settled[WagerService.LedgerReference(home.Value!.TicketNumber!)].Should().Be(100m);
+        _ledger.Settled[WagerService.LedgerReference(under.Value!.TicketNumber!)].Should().Be(-110m);
+    }
+
+    [Fact]
+    public async Task GradeGame_MissingScoreForAPeriodWithPendingWagers_IsRefused_AndChangesNothing()
+    {
+        _db.GamePeriods.Add(new GamePeriod { Id = 4, GameId = 1, PeriodDescription = "1st Half", PeriodNumber = 1 });
+        _db.LineSets.Add(new LineSet { Id = 4, GamePeriodId = 4, Spread = -2m, SpreadJuice = -110m, OfferingSpread = true });
+        await _db.SaveChangesAsync();
+        await _sut.CreateWagerAsync(Straight(periodId: 1), CancellationToken.None);
+        var firstHalf = await _sut.CreateWagerAsync(Straight(periodId: 4), CancellationToken.None);
+
+        var result = await _sut.GradeGameAsync(1, new GradeGameRequest
+        {
+            PeriodScores = [new PeriodScoreRequest { PeriodId = 1, HomeScore = 30, AwayScore = 20 }]
+        }, CancellationToken.None);
+
+        result.ErrorCode.Should().Be("MISSING_SCORES");
+        result.Error.Should().Contain("4");
+        _db.ChangeTracker.Clear();
+        (await _db.Games.SingleAsync(g => g.Id == 1)).Status.Should().Be(GameStatus.Upcoming, "the game can still be graded");
+        (await _db.WagerItems.AllAsync(i => i.Status == WagerItemStatus.Pending)).Should().BeTrue();
+        _ledger.Settled.Should().BeEmpty();
+
+        var complete = await _sut.GradeGameAsync(1, new GradeGameRequest
+        {
+            PeriodScores =
+            [
+                new PeriodScoreRequest { PeriodId = 1, HomeScore = 30, AwayScore = 20 },
+                new PeriodScoreRequest { PeriodId = 4, HomeScore = 14, AwayScore = 10 }
+            ]
+        }, CancellationToken.None);
+        complete.Value!.WagersGraded.Should().Be(2);
+        _ledger.Settled.Should().ContainKey(WagerService.LedgerReference(firstHalf.Value!.TicketNumber!));
+    }
+
+    [Fact]
+    public async Task GradeGame_PeriodScoredTwice_IsRefused()
+    {
+        var result = await _sut.GradeGameAsync(1, new GradeGameRequest
+        {
+            PeriodScores =
+            [
+                new PeriodScoreRequest { PeriodId = 1, HomeScore = 30, AwayScore = 20 },
+                new PeriodScoreRequest { PeriodId = 1, HomeScore = 20, AwayScore = 30 }
+            ]
+        }, CancellationToken.None);
+
+        result.ErrorCode.Should().Be("INVALID_PERIOD");
+    }
+
+    [Fact]
+    public async Task GradeGame_LegWithoutRecordedPoints_IsNoAction_AndReleasesTheHold()
+    {
+        // A wager placed before the points were recorded, on a line that had no spread.
+        var wager = await _sut.CreateWagerAsync(Straight(), CancellationToken.None);
+        (await _db.WagerItems.SingleAsync()).PointsAtTimeOfWager = null;
+        await _db.SaveChangesAsync();
+
+        await _sut.GradeGameAsync(1, new GradeGameRequest
+        {
+            PeriodScores = [new PeriodScoreRequest { PeriodId = 1, HomeScore = 30, AwayScore = 20 }]
+        }, CancellationToken.None);
+
+        _ledger.Released.Should().ContainSingle().Which.Should().Be(WagerService.LedgerReference(wager.Value!.TicketNumber!));
+        _ledger.Settled.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task GradeGame_LedgerDown_ReportsFailures_AndRetrySettles()
     {
         var wager = await _sut.CreateWagerAsync(Straight(), CancellationToken.None);

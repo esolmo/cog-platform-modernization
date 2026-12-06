@@ -40,6 +40,39 @@ public class WagerGradingEngineTests
         resultAway.Should().Be(WagerItemStatus.Push);
     }
 
+    // ── GradeItem: the points recorded with the wager ────────────────────────
+
+    [Theory]
+    [InlineData(-3.5, WagerItemStatus.Won)]   // home by 6 covers −3.5
+    [InlineData(-7.5, WagerItemStatus.Lost)]  // but not −7.5
+    [InlineData(-6.0, WagerItemStatus.Push)]
+    public void GradeItem_Spread_UsesThePointsGiven(double spread, WagerItemStatus expected) =>
+        WagerGradingEngine.GradeItem(WagerItemType.Spread, WagerSide.Home, 30, 24, (decimal)spread)
+            .Should().Be(expected);
+
+    [Theory]
+    [InlineData(WagerSide.Over, 53.5, WagerItemStatus.Won)]
+    [InlineData(WagerSide.Over, 54.5, WagerItemStatus.Lost)]
+    [InlineData(WagerSide.Under, 54.0, WagerItemStatus.Push)]
+    public void GradeItem_Total_UsesThePointsGiven(WagerSide side, double total, WagerItemStatus expected) =>
+        WagerGradingEngine.GradeItem(WagerItemType.Total, side, 30, 24, (decimal)total).Should().Be(expected);
+
+    [Theory]
+    [InlineData(WagerItemType.Spread)]
+    [InlineData(WagerItemType.Total)]
+    public void GradeItem_WithoutPoints_IsNoAction_NeverGradedAtZero(WagerItemType type) =>
+        // At 0 the home side of 30–24 would win; without the points the leg cannot be graded fairly.
+        WagerGradingEngine.GradeItem(type, type == WagerItemType.Spread ? WagerSide.Home : WagerSide.Over, 30, 24, null)
+            .Should().Be(WagerItemStatus.NoAction);
+
+    [Fact]
+    public void GradeItem_MoneyLine_NeedsNoPoints() =>
+        WagerGradingEngine.GradeItem(WagerItemType.MoneyLine, WagerSide.Away, 30, 24, null).Should().Be(WagerItemStatus.Lost);
+
+    [Fact]
+    public void GradeItem_TeamTotal_IsNotGradedYet() =>
+        WagerGradingEngine.GradeItem(WagerItemType.TeamTotal, WagerSide.Over, 30, 24, 20m).Should().Be(WagerItemStatus.NoAction);
+
     // ── GradeMoneyLine ───────────────────────────────────────────────────────
 
     [Fact]

@@ -172,6 +172,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     [ProducesResponseType(typeof(GradeGameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> GradeGame(
         int id, [FromBody] GradeGameRequest request, CancellationToken ct)
     {
@@ -182,6 +183,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
             {
                 "NOT_FOUND"      => NotFound(new { result.Error }),
                 "ALREADY_GRADED" => Conflict(new { result.Error }),
+                "MISSING_SCORES" => UnprocessableEntity(new ProblemDetails { Title = result.Error, Detail = result.ErrorCode }),
                 _                => BadRequest(new ProblemDetails { Title = result.Error, Detail = result.ErrorCode })
             };
         }

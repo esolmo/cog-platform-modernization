@@ -7,14 +7,19 @@ namespace BettingService.Services;
 /// </summary>
 internal static class WagerGradingEngine
 {
+    /// <summary>
+    /// Grades one leg. <paramref name="points"/> is the spread or total recorded when the wager was
+    /// placed (<see cref="WagerItem.PointsAtTimeOfWager"/>). A spread or total leg without them
+    /// cannot be graded fairly and is no action (the stake is returned), never graded at 0.
+    /// </summary>
     internal static WagerItemStatus GradeItem(
-        WagerItemType type, WagerSide side, int homeScore, int awayScore, LineSet? lineSet)
-        => type switch
+        WagerItemType type, WagerSide side, int homeScore, int awayScore, decimal? points)
+        => (type, points) switch
         {
-            WagerItemType.Spread    => GradeSpread(side, homeScore, awayScore, lineSet?.Spread ?? 0),
-            WagerItemType.MoneyLine => GradeMoneyLine(side, homeScore, awayScore),
-            WagerItemType.Total     => GradeTotal(side, homeScore, awayScore, lineSet?.Total ?? 0),
-            _                       => WagerItemStatus.NoAction
+            (WagerItemType.Spread, { } spread) => GradeSpread(side, homeScore, awayScore, spread),
+            (WagerItemType.Total,  { } total)  => GradeTotal(side, homeScore, awayScore, total),
+            (WagerItemType.MoneyLine, _)       => GradeMoneyLine(side, homeScore, awayScore),
+            _                                  => WagerItemStatus.NoAction
         };
 
     // coverMargin > 0 → home covered; < 0 → away covered; = 0 → push
