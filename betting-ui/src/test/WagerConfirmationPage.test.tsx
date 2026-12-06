@@ -28,6 +28,8 @@ describe('WagerConfirmationPage', () => {
     useWagerDraftStore.setState({
       customerId: 1,
       wagerType: 'Straight',
+      teaserId: null,
+      continueOnPush: false,
       riskAmount: '160',
       items: [
         {
@@ -49,7 +51,19 @@ describe('WagerConfirmationPage', () => {
       wagerType: 'Straight',
       riskAmount: 160,
       winAmount: 100,
-      items: [{ gamePeriodId: 7, itemType: 'MoneyLine', side: 'Home', lineAtTimeOfWager: -160, pointsAtTimeOfWager: null }],
+      teaser: null,
+      continueOnPush: false,
+      items: [
+        {
+          gamePeriodId: 7,
+          itemType: 'MoneyLine',
+          side: 'Home',
+          lineAtTimeOfWager: -160,
+          pointsAtTimeOfWager: null,
+          riskAmount: null,
+          winAmount: null,
+        },
+      ],
     })
 
     renderPage()
@@ -57,6 +71,71 @@ describe('WagerConfirmationPage', () => {
     expect(await screen.findByText('Team A ML (-160)')).toBeInTheDocument()
     expect(screen.getByTestId('quoted-win')).toHaveTextContent('$100.00')
     expect(screen.getByRole('button', { name: 'Submit Wager' })).toBeEnabled()
+  })
+
+  it('prices a teaser with the teaser picked and shows the teased points', async () => {
+    useWagerDraftStore.setState({
+      wagerType: 'Teaser',
+      teaserId: 4,
+      riskAmount: '110',
+      items: [{ ...useWagerDraftStore.getState().items[0]!, itemType: 'Spread', side: 'Home', line: -110 }],
+    })
+    vi.mocked(bettingApi.quoteWager).mockResolvedValue({
+      customerId: 1,
+      wagerType: 'Teaser',
+      riskAmount: 110,
+      winAmount: 100,
+      teaser: { teaserId: 4, name: '6pt Football', ties: 'Push', payCard: [{ legs: 2, price: -110 }] },
+      continueOnPush: false,
+      items: [
+        {
+          gamePeriodId: 7,
+          itemType: 'Spread',
+          side: 'Home',
+          lineAtTimeOfWager: -110,
+          pointsAtTimeOfWager: 2.5,
+          riskAmount: null,
+          winAmount: null,
+        },
+      ],
+    })
+
+    renderPage()
+
+    expect(await screen.findByText('Team A +2.5 (-110)')).toBeInTheDocument()
+    expect(screen.getByTestId('teaser-name')).toHaveTextContent('6pt Football')
+    expect(vi.mocked(bettingApi.quoteWager).mock.calls[0]![0]).toMatchObject({ wagerType: 'Teaser', teaserId: 4 })
+    expect(vi.mocked(bettingApi.quoteWager).mock.calls[0]![0]).not.toHaveProperty('continueOnPush')
+  })
+
+  it('shows what each play of an if-bet wins and sends continue-on-push', async () => {
+    useWagerDraftStore.setState({ wagerType: 'IfBet', continueOnPush: true, riskAmount: '110' })
+    vi.mocked(bettingApi.quoteWager).mockResolvedValue({
+      customerId: 1,
+      wagerType: 'IfBet',
+      riskAmount: 110,
+      winAmount: 73.33,
+      teaser: null,
+      continueOnPush: true,
+      items: [
+        {
+          gamePeriodId: 7,
+          itemType: 'MoneyLine',
+          side: 'Home',
+          lineAtTimeOfWager: -150,
+          pointsAtTimeOfWager: null,
+          riskAmount: 110,
+          winAmount: 73.33,
+        },
+      ],
+    })
+
+    renderPage()
+
+    expect(await screen.findByTestId('leg-win')).toHaveTextContent('to win $73.33')
+    expect(screen.getByText('Risk Amount (each play)')).toBeInTheDocument()
+    expect(vi.mocked(bettingApi.quoteWager).mock.calls[0]![0]).toMatchObject({ wagerType: 'IfBet', continueOnPush: true })
+    expect(vi.mocked(bettingApi.quoteWager).mock.calls[0]![0]).not.toHaveProperty('teaserId')
   })
 
   it('cannot be submitted when the wager cannot be priced', async () => {

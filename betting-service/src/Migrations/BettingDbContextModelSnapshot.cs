@@ -359,6 +359,104 @@ namespace BettingService.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BettingService.Entities.TeaserPayCardEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("LegsPicked")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LegsWon")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Price")
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<int>("TeaserSpecId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TeaserSpecId", "LegsPicked", "LegsWon")
+                        .IsUnique();
+
+                    b.ToTable("TeaserPayCards", (string)null);
+                });
+
+            modelBuilder.Entity("BettingService.Entities.TeaserSpec", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<bool>("IsSuspended")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("MaxPicks")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MinPicks")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("Ties")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("TeaserSpecs", (string)null);
+                });
+
+            modelBuilder.Entity("BettingService.Entities.TeaserSportRule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ItemType")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Points")
+                        .HasColumnType("decimal(5,1)");
+
+                    b.Property<int>("SportTypeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TeaserSpecId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SportTypeId");
+
+                    b.HasIndex("TeaserSpecId", "SportTypeId", "ItemType")
+                        .IsUnique();
+
+                    b.ToTable("TeaserSportRules", (string)null);
+                });
+
             modelBuilder.Entity("BettingService.Entities.Wager", b =>
                 {
                     b.Property<int>("Id")
@@ -530,11 +628,45 @@ namespace BettingService.Migrations
                     b.Navigation("LineSet");
                 });
 
+            modelBuilder.Entity("BettingService.Entities.TeaserPayCardEntry", b =>
+                {
+                    b.HasOne("BettingService.Entities.TeaserSpec", "TeaserSpec")
+                        .WithMany("PayCard")
+                        .HasForeignKey("TeaserSpecId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("TeaserSpec");
+                });
+
+            modelBuilder.Entity("BettingService.Entities.TeaserSportRule", b =>
+                {
+                    b.HasOne("BettingService.Entities.SportType", "SportType")
+                        .WithMany()
+                        .HasForeignKey("SportTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BettingService.Entities.TeaserSpec", "TeaserSpec")
+                        .WithMany("SportRules")
+                        .HasForeignKey("TeaserSpecId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SportType");
+
+                    b.Navigation("TeaserSpec");
+                });
+
             modelBuilder.Entity("BettingService.Entities.Wager", b =>
                 {
                     b.OwnsOne("BettingService.Entities.TeaserTerms", "Teaser", b1 =>
                         {
                             b1.Property<int>("WagerId");
+
+                            b1.Property<string>("Name");
+
+                            b1.Property<int?>("TeaserSpecId");
 
                             b1.Property<int>("Ties");
 
@@ -611,6 +743,13 @@ namespace BettingService.Migrations
             modelBuilder.Entity("BettingService.Entities.SportType", b =>
                 {
                     b.Navigation("Games");
+                });
+
+            modelBuilder.Entity("BettingService.Entities.TeaserSpec", b =>
+                {
+                    b.Navigation("PayCard");
+
+                    b.Navigation("SportRules");
                 });
 
             modelBuilder.Entity("BettingService.Entities.Wager", b =>

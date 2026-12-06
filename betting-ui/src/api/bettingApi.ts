@@ -14,6 +14,7 @@ import type {
   SetTotalRequest,
   SportType,
   SportTypeDetail,
+  Teaser,
   UpdateGameRequest,
   UpdateGameStatusRequest,
   UpdateSportTypeRequest,
@@ -40,6 +41,12 @@ export const bettingApi = {
 
   getGame: async (id: number): Promise<Game> => {
     const { data } = await apiClient.get<Game>(`/games/${id}`)
+    return data
+  },
+
+  /** The teasers offered (suspended ones are left out). */
+  getTeasers: async (): Promise<Teaser[]> => {
+    const { data } = await apiClient.get<Teaser[]>('/teasers')
     return data
   },
 

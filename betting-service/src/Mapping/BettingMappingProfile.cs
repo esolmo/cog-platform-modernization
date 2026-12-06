@@ -11,6 +11,13 @@ public class BettingMappingProfile : Profile
         CreateMap<Wager, WagerResponse>()
             .ForMember(d => d.CustomerLoginName, o => o.MapFrom(s => s.CustomerLoginName));
 
+        CreateMap<TeaserTerms, TeaserTermsResponse>()
+            .ForMember(d => d.TeaserId, o => o.MapFrom(s => s.TeaserSpecId));
+        CreateMap<TeaserPayout, TeaserPayoutResponse>();
+        CreateMap<TeaserSpec, TeaserResponse>();
+        CreateMap<TeaserSportRule, TeaserSportRuleResponse>();
+        CreateMap<TeaserPayCardEntry, TeaserPayCardEntryResponse>();
+
         CreateMap<WagerItem, WagerItemResponse>()
             .ForMember(d => d.HomeTeam, o => o.MapFrom(s => s.GamePeriod != null && s.GamePeriod.Game != null ? s.GamePeriod.Game.HomeTeam : string.Empty))
             .ForMember(d => d.AwayTeam, o => o.MapFrom(s => s.GamePeriod != null && s.GamePeriod.Game != null ? s.GamePeriod.Game.AwayTeam : string.Empty))

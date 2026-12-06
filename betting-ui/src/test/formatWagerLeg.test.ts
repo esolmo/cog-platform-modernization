@@ -6,6 +6,7 @@ function leg(overrides: Partial<WagerItem>): WagerItem {
   return {
     id: 1,
     gamePeriodId: 1,
+    legNumber: 1,
     homeTeam: 'Team A',
     awayTeam: 'Team B',
     periodDescription: 'Full Game',
@@ -13,6 +14,8 @@ function leg(overrides: Partial<WagerItem>): WagerItem {
     side: 'Home',
     lineAtTimeOfWager: -110,
     pointsAtTimeOfWager: -3.5,
+    riskAmount: null,
+    winAmount: null,
     status: 'Pending',
     ...overrides,
   }
@@ -57,7 +60,7 @@ describe('formatQuotedLeg', () => {
 
   it('uses the quoted price and points', () => {
     expect(
-      formatQuotedLeg(draft, { gamePeriodId: 1, itemType: 'Spread', side: 'Away', lineAtTimeOfWager: -115, pointsAtTimeOfWager: -4 }),
+      formatQuotedLeg(draft, { gamePeriodId: 1, itemType: 'Spread', side: 'Away', lineAtTimeOfWager: -115, pointsAtTimeOfWager: -4, riskAmount: null, winAmount: null }),
     ).toBe('Team B +4 (-115)')
   })
 

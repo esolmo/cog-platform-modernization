@@ -44,6 +44,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IWagerService, WagerService>();
         services.AddScoped<IGameService, GameService>();
         services.AddScoped<ILineService, LineService>();
+        services.AddScoped<ITeaserService, TeaserService>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<BettingDbContext>("database")

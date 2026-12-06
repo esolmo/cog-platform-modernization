@@ -10,8 +10,13 @@ namespace BettingService.Services;
 ///   <item>Straight: win = risk × profit factor of the line.</item>
 ///   <item>Parlay: win = risk × (product of the legs' decimal odds − 1), so the stake is not
 ///         counted as winnings and each leg's own price is used.</item>
-///   <item>Teaser / if-bet / reverse are not priced yet and are refused rather than accepted
-///         with a placeholder win amount.</item>
+///   <item>If-bet: every leg risks the stake and wins its straight price; the to-win is the sum,
+///         what the chain pays when every leg wins.</item>
+///   <item>Teaser: each leg's points move in the bettor's favour by the teaser's points for the
+///         sport (<see cref="TeasePoints"/>), and the price is the teaser's pay card for the number
+///         of legs (<see cref="CalculateTeaserWinAmount"/>), not the legs' odds.</item>
+///   <item>Reverses are not priced yet and are refused rather than accepted with a placeholder
+///         win amount.</item>
 /// </list>
 /// </summary>
 public static class WagerPricing
@@ -22,7 +27,7 @@ public static class WagerPricing
     /// A unit test fails for a supported type that has no maximum.
     /// </remarks>
     public static readonly IReadOnlySet<WagerType> SupportedWagerTypes =
-        new HashSet<WagerType> { WagerType.Straight, WagerType.Parlay };
+        new HashSet<WagerType> { WagerType.Straight, WagerType.Parlay, WagerType.Teaser, WagerType.IfBet };
 
     /// <summary>The price (American odds) for a leg, or an error when the market is not available.</summary>
     public static (decimal? Line, string? Error) GetLine(LineSet lineSet, WagerItemType itemType, WagerSide side)
@@ -112,15 +117,50 @@ public static class WagerPricing
     public static decimal ToDecimalOdds(decimal americanLine) =>
         americanLine < 0 ? 1m + 100m / Math.Abs(americanLine) : 1m + americanLine / 100m;
 
-    /// <summary>Amount won (excluding the returned stake), rounded to cents.</summary>
+    /// <summary>
+    /// Amount won (excluding the returned stake), rounded to cents: a straight or parlay at its
+    /// legs' prices, an if-bet as the sum of its legs' straight wins. A teaser is paid from its pay
+    /// card, not its legs' prices: use <see cref="CalculateTeaserWinAmount"/>.
+    /// </summary>
     public static decimal CalculateWinAmount(WagerType wagerType, decimal riskAmount, IReadOnlyList<decimal> legLines)
     {
+        if (wagerType == WagerType.Teaser)
+            throw new ArgumentException("A teaser is paid from its pay card: use CalculateTeaserWinAmount.", nameof(wagerType));
         if (!SupportedWagerTypes.Contains(wagerType))
             throw new NotSupportedException($"{wagerType} wagers are not supported.");
         if (legLines.Count == 0)
             throw new ArgumentException("At least one leg is required.", nameof(legLines));
 
+        if (wagerType == WagerType.IfBet)
+            return legLines.Sum(line => StraightWinAmount(riskAmount, line));
+
         var decimalOdds = legLines.Aggregate(1m, (product, line) => product * ToDecimalOdds(line));
         return Math.Round(riskAmount * (decimalOdds - 1m), 2, MidpointRounding.ToZero);
     }
+
+    /// <summary>What <paramref name="riskAmount"/> wins at one price, rounded toward zero to cents.</summary>
+    public static decimal StraightWinAmount(decimal riskAmount, decimal americanLine) =>
+        Math.Round(riskAmount * (ToDecimalOdds(americanLine) - 1m), 2, MidpointRounding.ToZero);
+
+    /// <summary>What a teaser wins at its pay card price (American odds) when every leg wins.</summary>
+    public static decimal CalculateTeaserWinAmount(decimal riskAmount, decimal payCardPrice)
+    {
+        if (!IsValidAmericanOdds(payCardPrice))
+            throw new ArgumentOutOfRangeException(nameof(payCardPrice), payCardPrice, "Not American odds.");
+        return StraightWinAmount(riskAmount, payCardPrice);
+    }
+
+    /// <summary>
+    /// A teased leg's points, moved by <paramref name="teaserPoints"/> in the bettor's favour.
+    /// Spreads are the home team's: the home side gets more points (−7 → −1 teased 6), the away
+    /// side gives the home team fewer (−7 → −13, i.e. away +13). An over is teased down, an under up.
+    /// </summary>
+    public static decimal TeasePoints(decimal points, WagerSide side, decimal teaserPoints) => side switch
+    {
+        WagerSide.Home  => points + teaserPoints,
+        WagerSide.Away  => points - teaserPoints,
+        WagerSide.Over  => points - teaserPoints,
+        WagerSide.Under => points + teaserPoints,
+        _ => throw new ArgumentOutOfRangeException(nameof(side), side, null)
+    };
 }

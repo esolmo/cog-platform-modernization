@@ -126,6 +126,16 @@ public class TeaserAndIfBetGradingTests
     }
 
     [Fact]
+    public void IfBet_ALegGradedBeforeTheChainStoppedAtAnEarlierLeg_HadNoAction()
+    {
+        // The second leg's game was graded first (a win), then the first leg lost.
+        var wager = IfBet(false, 110m, (L, 110m, 100m), (W, 110m, 100m));
+
+        WagerGradingEngine.GradeWager(wager).Should().Be((WagerStatus.Lost, 0m), "the second leg's win never counted");
+        wager.Items.OrderBy(i => i.LegNumber).Select(i => i.Status).Should().Equal(L, X);
+    }
+
+    [Fact]
     public void IfBet_FirstWinsSecondLoses_NetsTheWinAgainstTheLoss()
     {
         // +100 − 110 = −10: lost, and 100 of the 110 held comes back.
@@ -175,7 +185,7 @@ public class TeaserAndIfBetGradingTests
         wager.Items.Last().LegNumber = 1;
 
         WagerGradingEngine.GradeWager(wager).Should().Be((WagerStatus.Lost, 0m));
-        wager.Items.First().Status.Should().Be(W, "a leg already graded keeps its result");
+        wager.Items.First().Status.Should().Be(X, "the chain never reached it, so its win never counted");
     }
 
     [Fact]

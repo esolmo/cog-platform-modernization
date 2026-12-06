@@ -5,6 +5,29 @@ export type WagerStatus = 'Pending' | 'Won' | 'Lost' | 'Push' | 'Cancelled' | 'N
 export type WagerItemType = 'Spread' | 'MoneyLine' | 'Total' | 'TeamTotal'
 export type WagerSide = 'Home' | 'Away' | 'Over' | 'Under'
 export type GameStatus = 'Upcoming' | 'InProgress' | 'Final' | 'Postponed' | 'Cancelled'
+/** How a teaser leg landing exactly on its teased number is graded. */
+export type TeaserTieRule = 'Push' | 'Win' | 'Loss'
+
+/** GET /teasers: a teaser customers can be offered. */
+export interface Teaser {
+  id: number
+  name: string
+  description: string | null
+  ties: TeaserTieRule
+  minPicks: number
+  maxPicks: number
+  isSuspended: boolean
+  sportRules: { sportTypeId: number; itemType: WagerItemType; points: number }[]
+  payCard: { legsPicked: number; legsWon: number; price: number }[]
+}
+
+/** A teaser's terms as accepted with a wager: the price by number of legs won. */
+export interface TeaserTerms {
+  teaserId: number | null
+  name: string | null
+  ties: TeaserTieRule
+  payCard: { legs: number; price: number }[]
+}
 
 export interface SportType {
   id: number
@@ -49,6 +72,8 @@ export interface Game {
 export interface WagerItem {
   id: number
   gamePeriodId: number
+  /** Position from 1; an if-bet plays its legs in this order. */
+  legNumber: number
   homeTeam: string
   awayTeam: string
   periodDescription: string
@@ -57,6 +82,9 @@ export interface WagerItem {
   lineAtTimeOfWager: number
   /** Home team's spread or the total when accepted; null for moneylines. Grading uses it. */
   pointsAtTimeOfWager: number | null
+  /** If-bets: what the leg risks and wins; null for other types. */
+  riskAmount: number | null
+  winAmount: number | null
   status: WagerItemStatus
 }
 
@@ -74,6 +102,8 @@ export interface Wager {
   ticketNumber: string | null
   createdAt: string
   gradedAt: string | null
+  teaser: TeaserTerms | null
+  continueOnPush: boolean
   items: WagerItem[]
 }
 
@@ -83,7 +113,11 @@ export interface WagerQuoteItem {
   itemType: WagerItemType
   side: WagerSide
   lineAtTimeOfWager: number
+  /** For a teaser leg, the teased points it is graded at. */
   pointsAtTimeOfWager: number | null
+  /** If-bets: what the leg risks and wins; null for other types. */
+  riskAmount: number | null
+  winAmount: number | null
 }
 
 /** POST /wagers/quote: the prices and to-win, without placing anything. */
@@ -92,6 +126,8 @@ export interface WagerQuote {
   wagerType: WagerType
   riskAmount: number
   winAmount: number
+  teaser: TeaserTerms | null
+  continueOnPush: boolean
   items: WagerQuoteItem[]
 }
 
@@ -100,6 +136,10 @@ export interface CreateWagerRequest {
   wagerType: WagerType
   riskAmount: number
   idempotencyKey?: string
+  /** Teasers only. */
+  teaserId?: number
+  /** If-bets only: a pushed leg still plays the next one. */
+  continueOnPush?: boolean
   items: {
     gamePeriodId: number
     itemType: WagerItemType

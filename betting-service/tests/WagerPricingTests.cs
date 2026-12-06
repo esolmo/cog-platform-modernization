@@ -88,13 +88,65 @@ public class WagerPricingTests
     }
 
     [Theory]
-    [InlineData(WagerType.Teaser)]
-    [InlineData(WagerType.IfBet)]
     [InlineData(WagerType.Reverse)]
     [InlineData(WagerType.ActionReverse)]
     public void UnsupportedTypes_Throw(WagerType type) =>
         FluentActions.Invoking(() => WagerPricing.CalculateWinAmount(type, 100m, [-110m]))
             .Should().Throw<NotSupportedException>();
+
+    // ── If-bets and teasers ──────────────────────────────────────────────────
+
+    [Fact]
+    public void IfBet_WinsTheSumOfItsLegsStraightWins()
+    {
+        // 110 at +130 wins 143; 110 at −110 wins 100.
+        WagerPricing.CalculateWinAmount(WagerType.IfBet, 110m, [130m, -110m]).Should().Be(243m);
+    }
+
+    [Fact]
+    public void IfBet_RoundsEachLegTowardZero()
+    {
+        // 100 at −110 wins 90.909… → 90.90 per leg, not 181.81 rounded once.
+        WagerPricing.CalculateWinAmount(WagerType.IfBet, 100m, [-110m, -110m]).Should().Be(181.80m);
+    }
+
+    [Fact]
+    public void Teaser_IsNotPricedFromItsLegs() =>
+        FluentActions.Invoking(() => WagerPricing.CalculateWinAmount(WagerType.Teaser, 100m, [-110m, -110m]))
+            .Should().Throw<ArgumentException>().WithMessage("*pay card*");
+
+    [Theory]
+    [InlineData(110,  -110, 100)]
+    [InlineData(100,   160, 160)]
+    [InlineData(100,  -120, 83.33)]
+    public void Teaser_PaysItsPayCardPrice(double risk, int price, double expectedWin) =>
+        WagerPricing.CalculateTeaserWinAmount((decimal)risk, price).Should().Be((decimal)expectedWin);
+
+    [Fact]
+    public void Teaser_PayCardPriceMustBeAmericanOdds() =>
+        FluentActions.Invoking(() => WagerPricing.CalculateTeaserWinAmount(100m, 50m))
+            .Should().Throw<ArgumentOutOfRangeException>();
+
+    [Theory]
+    [InlineData(-7,   WagerSide.Home,  6, -1)]     // home −7 → −1
+    [InlineData(-7,   WagerSide.Away,  6, -13)]    // away +7 → +13 (home −13)
+    [InlineData(3.5,  WagerSide.Home,  6, 9.5)]    // home dog +3.5 → +9.5
+    [InlineData(47.5, WagerSide.Over,  6, 41.5)]
+    [InlineData(47.5, WagerSide.Under, 6, 53.5)]
+    public void TeasePoints_MovesTheLineInTheBettorsFavour(double points, WagerSide side, double teaser, double expected) =>
+        WagerPricing.TeasePoints((decimal)points, side, (decimal)teaser).Should().Be((decimal)expected);
+
+    [Fact]
+    public void TeasedLegs_GradeAsTheBettorExpects()
+    {
+        // Home −7 teased 6 → −1: a 3-point home win covers; the untouched −7 would lose.
+        var homeLeg = WagerPricing.TeasePoints(-7m, WagerSide.Home, 6m);
+        WagerGradingEngine.GradeSpread(WagerSide.Home, 20, 17, homeLeg).Should().Be(WagerItemStatus.Won);
+
+        // Away +7 teased 6 → +13: a 10-point home win still covers for the away side.
+        var awayLeg = WagerPricing.TeasePoints(-7m, WagerSide.Away, 6m);
+        WagerGradingEngine.GradeSpread(WagerSide.Away, 27, 17, awayLeg).Should().Be(WagerItemStatus.Won);
+    }
 
     // ── Agent shades ─────────────────────────────────────────────────────────
 
