@@ -14,13 +14,17 @@ Pick3 and Pick4 lottery ticket purchasing single-page application. Replaces the 
 | `/login` | LoginPage | JWT auth |
 | `/games` | GamesPage | Pick3 / Pick4 game selection |
 | `/pick/:drawingId` | PickPage | Number selection + pick type (straight/boxed) + amount |
-| `/history` | HistoryPage | Customer's past tickets |
-| `/tickets/:id` | TicketDetailPage | Ticket detail with picks and status |
+| `/history` | HistoryPage | Customer's past tickets, each with its status: Pending, Won $x or No win |
+| `/tickets/:id` | TicketDetailPage | Ticket detail: picks, status, payout and the drawing's winning numbers; the winning pick is highlighted |
 
 **Play date:** each drawing is one dated draw, and lottery-service lists only those still on sale.
 PickPage sets the play date (UTC) to the selected drawing's own day (`src/lib/playDate.ts`) and shows drawing times
 in UTC. A failed purchase shows lottery-service's reason; when the drawing has closed meanwhile (`SALES_CLOSED`,
 `DRAWING_EXPIRED`, `DRAWING_NOT_FOUND`) the drawing list is reloaded (`src/lib/purchaseError.ts`).
+
+**Ticket outcome:** `src/lib/ticketOutcome.ts` labels the status, formats picks by the ticket's `gameType` (a Pick 4
+pick ending in 0 keeps four numbers) and marks a pick winning when its numbers equal the drawn digits in order.
+Results are posted by a LotteryManager through lottery-service's API; this app only shows them.
 
 ---
 

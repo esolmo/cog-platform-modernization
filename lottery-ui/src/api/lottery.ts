@@ -52,6 +52,9 @@ export interface PickEntryDto {
   prize: number;
 }
 
+/** Pending until the drawing's result is posted (and, for a winner, its payout credited). */
+export type TicketStatus = 'Pending' | 'Won' | 'Lost';
+
 export interface TicketDto {
   id: number;
   drawingDetailId: number;
@@ -62,6 +65,13 @@ export interface TicketDto {
   description: string;
   purchasedAt: string;
   picks: PickEntryDto[];
+  status: TicketStatus;
+  /** Amount credited: 0 when lost, null while pending. */
+  payout: number | null;
+  gradedAt: string | null;
+  /** The drawn digits in order ("123" / "1234"), once posted. */
+  winningNumbers: string | null;
+  gameType: LotteryGame['gameType'];
 }
 
 export const lotteryApi = {

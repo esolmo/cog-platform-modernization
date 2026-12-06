@@ -1,0 +1,70 @@
+using Cog.ServiceDefaults.Security;
+using LotteryService.Common;
+using LotteryService.Models;
+using LotteryService.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LotteryService.Controllers;
+
+/// <summary>
+/// Drawing results and ticket grading. Only Admin, LotteryManager and service tokens: a result
+/// pays customers.
+/// </summary>
+[ApiController]
+[Route("api/lottery/drawings")]
+[Authorize]
+public class DrawingsController(ILotteryGradingService grading) : ControllerBase
+{
+    /// <summary>
+    /// Posts the drawing's result (the drawn digits in order) and grades its tickets. Posting the
+    /// same result again re-runs grading; a different result is refused (409).
+    /// </summary>
+    [HttpPut("{id:long}/result")]
+    [ProducesResponseType<GradingSummaryDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> PostResult(long id, [FromBody] PostResultRequest request, CancellationToken ct)
+    {
+        var caller = User.ToCogPrincipal();
+        if (!CanGrade(caller)) return Forbidden();
+
+        return ToResponse(await grading.PostResultAsync(id, request.WinningNumbers, caller.AuditName, ct));
+    }
+
+    /// <summary>Grades the drawing's pending tickets again, e.g. winners whose payout accounts-service refused.</summary>
+    [HttpPost("{id:long}/grade")]
+    [ProducesResponseType<GradingSummaryDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> Grade(long id, CancellationToken ct)
+    {
+        if (!CanGrade(User.ToCogPrincipal())) return Forbidden();
+
+        return ToResponse(await grading.GradeDrawingAsync(id, ct));
+    }
+
+    private static bool CanGrade(CogPrincipal caller) =>
+        caller.HasUnrestrictedAccess || caller.IsInRole(CogRoles.LotteryManager);
+
+    private ObjectResult Forbidden() =>
+        Problem(title: "Only Admin or LotteryManager can post results and grade tickets.", statusCode: StatusCodes.Status403Forbidden);
+
+    private IActionResult ToResponse(Result<GradingSummaryDto> result)
+    {
+        if (result.IsSuccess) return Ok(result.Value);
+
+        var body = new { error = result.Error, code = result.ErrorCode };
+        return result.ErrorCode switch
+        {
+            "NOT_FOUND"             => NotFound(body),
+            "RESULT_ALREADY_POSTED" => Conflict(body),
+            "DRAWING_NOT_HELD" or "RESULT_NOT_POSTED" => UnprocessableEntity(body),
+            _                       => BadRequest(body)
+        };
+    }
+}

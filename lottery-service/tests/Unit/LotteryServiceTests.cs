@@ -269,7 +269,7 @@ public class LotteryServiceTests : IDisposable
             PickType: PickType.Straight,
             Picks: [new PickRequest(4, 5, 6, 0, 10m)]);
 
-        var picks = _service.ExpandPicks(request, 100m);
+        var picks = _service.ExpandPicks(request, LotteryGameType.Pick3, 100m);
 
         picks.Should().HaveCount(1);
         picks[0].Cost.Should().Be(10m);
@@ -287,11 +287,79 @@ public class LotteryServiceTests : IDisposable
             PickType: PickType.Boxed,
             Picks: [new PickRequest(1, 2, 3, 0, 6m)]);
 
-        var picks = _service.ExpandPicks(request, 100m);
+        var picks = _service.ExpandPicks(request, LotteryGameType.Pick3, 100m);
 
         picks.Should().HaveCount(6);
         picks.Should().AllSatisfy(p => p.PickType.Should().Be(PickType.Boxed));
         picks.Sum(p => p.Cost).Should().Be(6m); // total cost preserved
+    }
+
+    [Fact]
+    public void ExpandPicks_BoxedPick4EndingInZero_KeepsAllFourNumbers()
+    {
+        var request = new PurchaseRequest(1, DateTime.Today, PickType.Boxed, [new PickRequest(1, 2, 3, 0, 24m)]);
+
+        var picks = _service.ExpandPicks(request, LotteryGameType.Pick4, 100m);
+
+        picks.Should().HaveCount(24, "0 is a digit: 1-2-3-0 has 4! orderings");
+        picks.Should().Contain(p => p.Number1 == 0 && p.Number4 == 3);
+    }
+
+    [Fact]
+    public async Task PurchaseTicket_Pick3WithAFourthNumber_IsRefused_AndChargesNothing()
+    {
+        var request = new PurchaseRequest(1, Now.Date, PickType.Straight, [new PickRequest(1, 2, 3, 4, 1m)]);
+
+        (await _service.PurchaseTicketAsync(1, 10, request)).ErrorCode.Should().Be("INVALID_REQUEST");
+        _ledger.Verify(l => l.DebitAsync(It.IsAny<string>(), It.IsAny<LedgerCustomer>(), It.IsAny<decimal>(),
+            It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task PurchaseTicket_BoxedAmountThatDoesNotSplitEvenly_DebitsWhatTheCustomerEntered()
+    {
+        // 1.00 over six permutations is 0.1666...; the unrounded sum has more than 2 decimals,
+        // which accounts-service refuses.
+        var request = new PurchaseRequest(1, Now.Date, PickType.Boxed, [new PickRequest(1, 2, 3, 0, 1m)]);
+
+        var result = await _service.PurchaseTicketAsync(1, 10, request);
+
+        result.IsSuccess.Should().BeTrue(result.Error);
+        result.Value!.Total.Should().Be(1.00m);
+        _ledger.Verify(l => l.DebitAsync(It.IsAny<string>(), LedgerCustomer.ById(1), 1.00m,
+            It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task PreviewPicks_UsesTheDrawingsGame_AndRefusesAnUnknownDrawing()
+    {
+        var preview = await _service.PreviewPicksAsync(
+            new PurchaseRequest(1, Now.Date, PickType.Boxed, [new PickRequest(1, 2, 3, 0, 6m)]));
+        preview.Value.Should().HaveCount(6);
+
+        (await _service.PreviewPicksAsync(new PurchaseRequest(999, Now.Date, PickType.Straight, [new PickRequest(1, 2, 3, 0, 1m)])))
+            .ErrorCode.Should().Be("DRAWING_NOT_FOUND");
+        (await _service.PreviewPicksAsync(new PurchaseRequest(1, Now.Date, PickType.Straight, [new PickRequest(1, 2, 3, 4, 1m)])))
+            .ErrorCode.Should().Be("INVALID_REQUEST");
+    }
+
+    [Fact]
+    public async Task GetTicket_ShowsItsGrading()
+    {
+        var bought = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(1, Now.Date, PickType.Straight, [new PickRequest(1, 2, 3, 0, 1m)]));
+        bought.Value!.Status.Should().Be(TicketStatus.Pending);
+
+        var drawing = await _db.DrawingDetails.SingleAsync(d => d.Id == 1);
+        drawing.WinningNumbers = "123";
+        var ticket = await _db.LotteryTickets.SingleAsync(t => t.Id == bought.Value.Id);
+        (ticket.Status, ticket.Payout, ticket.GradedAt) = (TicketStatus.Won, 100m, Now);
+        await _db.SaveChangesAsync();
+
+        (await _service.GetTicketAsync(ticket.Id, ownerCustomerId: 1)).Should().BeEquivalentTo(new
+        {
+            Status = TicketStatus.Won, Payout = (decimal?)100m, GradedAt = (DateTime?)Now, WinningNumbers = "123"
+        });
     }
 
     [Fact]
@@ -304,7 +372,7 @@ public class LotteryServiceTests : IDisposable
             PickType: PickType.Boxed,
             Picks: [new PickRequest(1, 2, 3, 4, 24m)]);
 
-        var picks = _service.ExpandPicks(request, 100m);
+        var picks = _service.ExpandPicks(request, LotteryGameType.Pick4, 100m);
 
         picks.Should().HaveCount(24);
         picks.Sum(p => p.Cost).Should().BeApproximately(24m, 0.01m);

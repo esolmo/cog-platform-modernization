@@ -10,6 +10,18 @@ public class DrawingDetail
     public int MinutesToDraw { get; set; }
     public bool IsActive { get; set; } = true;
 
+    /// <summary>
+    /// The drawn digits in order ("123" for Pick 3, "1234" for Pick 4), or null until the result
+    /// is posted. Once posted it never changes: tickets are paid from it.
+    /// </summary>
+    public string? WinningNumbers { get; set; }
+
+    /// <summary>When the result was posted (UTC).</summary>
+    public DateTime? ResultPostedAt { get; set; }
+
+    /// <summary>Who posted the result (login name, or "system").</summary>
+    public string? ResultPostedBy { get; set; }
+
     public LotteryGame LotteryGame { get; set; } = null!;
     public ICollection<LotteryTicket> Tickets { get; set; } = new List<LotteryTicket>();
 }

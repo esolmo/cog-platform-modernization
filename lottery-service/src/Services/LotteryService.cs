@@ -88,11 +88,17 @@ public class LotteryGameService(
             return Result<TicketDto>.Failure(
                 $"Sales for this drawing closed {drawing.MinutesToDraw} minutes before the draw.", "SALES_CLOSED");
 
-        var prizeMultiplier = 100m; // Default prize multiplier — should come from parameters
-        var expandedPicks = ExpandPicks(request, prizeMultiplier);
-        var total = expandedPicks.Sum(p => p.Cost);
+        var gameType = drawing.LotteryGame.GameType;
+        if (ValidateForGame(request, gameType) is { } gameError)
+            return Result<TicketDto>.Failure(gameError, "INVALID_REQUEST");
 
-        var descParts = expandedPicks.Select(p => BuildDescription(p, drawing.Name, drawingDay));
+        var expandedPicks = ExpandPicks(request, gameType, PrizeMultiplier);
+        // A boxed pick's amount is split over its permutations (1.00 / 6 = 0.1666...), so the
+        // unrounded sum can carry more than 2 decimals, which the ledger refuses. The customer
+        // pays the amounts they entered: round the sum, not each permutation.
+        var total = decimal.Round(expandedPicks.Sum(p => p.Cost), 2, MidpointRounding.AwayFromZero);
+
+        var descParts = expandedPicks.Select(p => BuildDescription(p, gameType, drawing.Name, drawingDay));
         var description = string.Join("; ", descParts.Distinct());
 
         // 1) Take the money (accounts-service checks available credit).
@@ -157,6 +163,32 @@ public class LotteryGameService(
         return Result<TicketDto>.Success(MapToDto(ticket, drawing));
     }
 
+    /// <summary>Prize per unit staked on a pick (legacy default; not configurable yet).</summary>
+    public const decimal PrizeMultiplier = 100m;
+
+    /// <summary>A Pick 3 pick has three numbers: a fourth is refused rather than ignored.</summary>
+    internal static string? ValidateForGame(PurchaseRequest request, LotteryGameType gameType) =>
+        gameType == LotteryGameType.Pick3 && request.Picks.Any(p => p.Number4 != 0)
+            ? "Pick 3 picks have three numbers; Number4 must be 0."
+            : null;
+
+    public async Task<Result<List<PickEntryDto>>> PreviewPicksAsync(PurchaseRequest request, CancellationToken ct = default)
+    {
+        if (Validate(request) is { } error)
+            return Result<List<PickEntryDto>>.Failure(error, "INVALID_REQUEST");
+
+        var gameType = await db.DrawingDetails
+            .Where(d => d.Id == request.DrawingDetailId && d.IsActive)
+            .Select(d => (LotteryGameType?)d.LotteryGame.GameType)
+            .FirstOrDefaultAsync(ct);
+        if (gameType is not { } type)
+            return Result<List<PickEntryDto>>.Failure("Drawing not found or no longer available.", "DRAWING_NOT_FOUND");
+        if (ValidateForGame(request, type) is { } gameError)
+            return Result<List<PickEntryDto>>.Failure(gameError, "INVALID_REQUEST");
+
+        return Result<List<PickEntryDto>>.Success(ExpandPicks(request, type, PrizeMultiplier));
+    }
+
     /// <summary>Returns an error message, or null when the request is well-formed.</summary>
     internal static string? Validate(PurchaseRequest request)
     {
@@ -210,9 +242,10 @@ public class LotteryGameService(
     /// <summary>
     /// Expands user-selected picks into all permutations for Boxed type.
     /// For Straight picks, one entry per pick is returned unchanged.
-    /// This preserves the original LotteryBusiness combinatorial math.
+    /// This preserves the original LotteryBusiness combinatorial math. The game decides how many
+    /// numbers a pick has: a Pick 4 boxed pick ending in 0 still has four.
     /// </summary>
-    public List<PickEntryDto> ExpandPicks(PurchaseRequest request, decimal prizeMultiplier)
+    public List<PickEntryDto> ExpandPicks(PurchaseRequest request, LotteryGameType gameType, decimal prizeMultiplier)
     {
         var result = new List<PickEntryDto>();
 
@@ -228,7 +261,7 @@ public class LotteryGameService(
             else // Boxed — generate all permutations
             {
                 var numbers = new List<int> { pick.Number1, pick.Number2, pick.Number3 };
-                if (pick.Number4 > 0) numbers.Add(pick.Number4);
+                if (gameType == LotteryGameType.Pick4) numbers.Add(pick.Number4);
 
                 var perms = new Permutations<int>(numbers, GenerateOption.WithoutRepetition);
                 int permCount = (int)perms.Count;
@@ -247,9 +280,9 @@ public class LotteryGameService(
         return result;
     }
 
-    private static string BuildDescription(PickEntryDto pick, string drawingName, DateTime dateToPlay)
+    private static string BuildDescription(PickEntryDto pick, LotteryGameType gameType, string drawingName, DateTime dateToPlay)
     {
-        var pickStr = pick.Number4 > 0
+        var pickStr = gameType == LotteryGameType.Pick4
             ? $"{pick.Number1}-{pick.Number2}-{pick.Number3}-{pick.Number4}"
             : $"{pick.Number1}-{pick.Number2}-{pick.Number3}";
         var typeStr = pick.PickType == PickType.Boxed ? "BOX" : "STR";
@@ -268,5 +301,10 @@ public class LotteryGameService(
             ticket.PurchasedAt,
             ticket.Picks.Select(p => new PickEntryDto(
                 p.Number1, p.Number2, p.Number3, p.Number4,
-                p.PickType, p.PlayCount, p.Amount, p.Cost, p.Prize)).ToList());
+                p.PickType, p.PlayCount, p.Amount, p.Cost, p.Prize)).ToList(),
+            ticket.Status,
+            ticket.Payout,
+            ticket.GradedAt,
+            drawing.WinningNumbers,
+            drawing.LotteryGame.GameType);
 }

@@ -1,6 +1,6 @@
 # lottery-service
 
-Pick3 and Pick4 lottery ticket service for the COG platform. Handles drawing management, ticket purchase, and combinatorial pick expansion (boxed picks). Replaces the `Lottery` ASP.NET WebForms application and its LINQ-to-SQL data layer.
+Pick3 and Pick4 lottery ticket service for the COG platform. Handles drawing management, ticket purchase, combinatorial pick expansion (boxed picks), drawing results and ticket grading. Replaces the `Lottery` ASP.NET WebForms application and its LINQ-to-SQL data layer.
 
 **Port:** `5060` (http) / `5061` (https)  
 **Database:** `COGDB_Lottery` (SQL Server)
@@ -24,6 +24,21 @@ Pick3 and Pick4 lottery ticket service for the COG platform. Handles drawing man
 
 Drawings are created by the database seed (`database/seed/04_lottery_games.sql`); the API has no endpoint to create them.
 
+### Results and grading
+
+| Method | Route | Auth | Description |
+|---|---|---|---|
+| `PUT` | `/api/lottery/drawings/{id}/result` | Admin, LotteryManager, service | Post the drawn digits (`{ "winningNumbers": "123" }`, four digits for Pick 4) and grade the drawing's tickets |
+| `POST` | `/api/lottery/drawings/{id}/grade` | Admin, LotteryManager, service | Grade the drawing's pending tickets again (retries winners whose payout was not accepted) |
+
+Both return a summary: `ticketsGraded`, `winners`, `totalPaid`, `ticketsAwaitingPayout`. Refusals return `{ error, code }`: 403; 404 `NOT_FOUND`; 400 `INVALID_REQUEST` (not the game's digit count, or not 0-9); 422 `DRAWING_NOT_HELD` (before the drawing time), `RESULT_NOT_POSTED` (grade without a result); 409 `RESULT_ALREADY_POSTED`.
+
+- **A posted result never changes.** Posting the same digits again only re-runs grading; other digits are refused (409), because winners have been paid from the first. The drawing records who posted it and when.
+- **A pick wins when its numbers equal the drawn digits in order.** Boxed picks were stored as one straight entry per permutation at purchase, so the same rule grades them. A ticket's payout is the sum of its winning entries' `Prize`, to the cent.
+- **Payouts go through accounts-service's ledger** (`CreditAsync`, type `WagerSettlement`) with the reference `lottery:ticket:{id}:payout`. A ticket is marked `Won` only after the credit is accepted; one that is not accepted stays `Pending` and is counted in `ticketsAwaitingPayout`. Grading again retries it, and the ledger applies a reference once, so a retry or two graders at once never pay twice.
+- Ticket responses carry `status` (`Pending`, `Won`, `Lost`), `payout` (0 when lost, null while pending), `gradedAt`, the drawing's `winningNumbers` and the game's `gameType`.
+- Migration `20261206234942_AddTicketGrading` (or `database/migrations/lottery-service/002_AddTicketGrading.sql`) adds the columns; its rollback refuses (50041) once a result is posted or a ticket graded.
+
 ### Tickets
 
 | Method | Route | Auth | Description |
@@ -33,7 +48,9 @@ Drawings are created by the database seed (`database/seed/04_lottery_games.sql`)
 | `GET` | `/api/lottery/tickets/my` | Bearer (customer) | The caller's tickets |
 | `GET` | `/api/lottery/tickets/{id}` | Bearer | Ticket detail (customers see only their own) |
 
-A refused purchase returns `{ error, code }`: 404 `DRAWING_NOT_FOUND`; 422 `DRAWING_EXPIRED`, `SALES_CLOSED`, `PLAY_DATE_MISMATCH`, `DATE_OUT_OF_RANGE`, `INSUFFICIENT_BALANCE`, `LEDGER_REJECTED`; 503 `ACCOUNTS_UNAVAILABLE`; 400 `INVALID_REQUEST`.
+A refused purchase returns `{ error, code }`: 404 `DRAWING_NOT_FOUND`; 422 `DRAWING_EXPIRED`, `SALES_CLOSED`, `PLAY_DATE_MISMATCH`, `DATE_OUT_OF_RANGE`, `INSUFFICIENT_BALANCE`, `LEDGER_REJECTED`; 503 `ACCOUNTS_UNAVAILABLE`; 400 `INVALID_REQUEST` (including a Pick 3 pick with a non-zero `Number4`).
+
+The preview uses the request's drawing to know the game, so it returns 404 `DRAWING_NOT_FOUND` for an unknown drawing.
 
 ### Health
 
@@ -57,6 +74,8 @@ A refused purchase returns `{ error, code }`: 404 `DRAWING_NOT_FOUND`; 422 `DRAW
 |---|---|---|---|
 | Pick3 | 3 unique digits | 3! = 6 | `amount / 6` per entry |
 | Pick4 | 4 unique digits | 4! = 24 | `amount / 24` per entry |
+
+The game decides how many numbers a pick has: a Pick 4 pick ending in 0 has four. Repeated digits give fewer, distinct permutations (1-1-2 boxed: 3). The ticket total is the sum of the amounts entered, to the cent: a $1 box is charged $1.00, though its six entries are $0.1666… each.
 
 The expansion is handled by the `Permutations<T>` class (ported from `Facet.Combinatorics`) in `src/Combinatorics/`.
 

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { lotteryApi, TicketDto } from '../api/lottery';
+import { ticketOutcome } from '../lib/ticketOutcome';
 
 export default function HistoryPage() {
   const { data: tickets, isLoading, error } = useQuery({
@@ -28,7 +29,9 @@ export default function HistoryPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            {tickets.map((ticket: TicketDto) => (
+            {tickets.map((ticket: TicketDto) => {
+              const outcome = ticketOutcome(ticket);
+              return (
               <Link
                 key={ticket.id}
                 to={`/tickets/${ticket.id}`}
@@ -47,12 +50,21 @@ export default function HistoryPage() {
                       {ticket.description}
                     </p>
                   </div>
-                  <span className="text-lg font-bold text-indigo-700">
-                    ${ticket.total.toFixed(2)}
-                  </span>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="text-lg font-bold text-indigo-700">
+                      ${ticket.total.toFixed(2)}
+                    </span>
+                    <span
+                      data-testid={`ticket-${ticket.id}-status`}
+                      className={`px-2 py-0.5 rounded text-xs font-medium ${outcome.className}`}
+                    >
+                      {outcome.label}
+                    </span>
+                  </div>
                 </div>
               </Link>
-            ))}
+              );
+            })}
           </div>
         )}
       </main>

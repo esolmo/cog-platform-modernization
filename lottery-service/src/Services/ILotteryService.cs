@@ -1,4 +1,5 @@
 using LotteryService.Common;
+using LotteryService.Entities;
 using LotteryService.Models;
 
 namespace LotteryService.Services;
@@ -11,5 +12,8 @@ public interface ILotteryService
 
     /// <summary>A ticket, restricted to <paramref name="ownerCustomerId"/>'s tickets when given.</summary>
     Task<TicketDto?> GetTicketAsync(long ticketId, int? ownerCustomerId, CancellationToken ct = default);
-    List<PickEntryDto> ExpandPicks(PurchaseRequest request, decimal prizeMultiplier);
+    List<PickEntryDto> ExpandPicks(PurchaseRequest request, LotteryGameType gameType, decimal prizeMultiplier);
+
+    /// <summary>The picks a purchase on the request's drawing would store, without buying.</summary>
+    Task<Result<List<PickEntryDto>>> PreviewPicksAsync(PurchaseRequest request, CancellationToken ct = default);
 }

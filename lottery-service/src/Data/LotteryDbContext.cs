@@ -27,6 +27,9 @@ public class LotteryDbContext(DbContextOptions<LotteryDbContext> options) : DbCo
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
             e.Property(x => x.TimeZoneId).HasMaxLength(100);
+            // A concurrency token: two results posted at once cannot both be saved.
+            e.Property(x => x.WinningNumbers).HasMaxLength(4).IsConcurrencyToken();
+            e.Property(x => x.ResultPostedBy).HasMaxLength(100);
             e.HasOne(x => x.LotteryGame)
              .WithMany(x => x.Drawings)
              .HasForeignKey(x => x.LotteryGameId)
@@ -38,6 +41,9 @@ public class LotteryDbContext(DbContextOptions<LotteryDbContext> options) : DbCo
             e.HasKey(x => x.Id);
             e.Property(x => x.Total).HasColumnType("decimal(18,2)");
             e.Property(x => x.Description).HasMaxLength(4000);
+            e.Property(x => x.Payout).HasColumnType("decimal(18,2)");
+            // Grading reads a drawing's pending tickets.
+            e.HasIndex(x => new { x.DrawingDetailId, x.Status });
             e.HasOne(x => x.DrawingDetail)
              .WithMany(x => x.Tickets)
              .HasForeignKey(x => x.DrawingDetailId)
