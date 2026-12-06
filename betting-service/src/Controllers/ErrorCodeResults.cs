@@ -15,7 +15,7 @@ public static class ErrorCodeResults
         "INSUFFICIENT_CREDIT" or "CUSTOMER_INACTIVE" or "LIMIT_EXCEEDED" or "BELOW_MINIMUM"
             or "TEASER_NOT_OFFERED" or "TEASER_LEG_COUNT" or "TEASER_LEG_NOT_ALLOWED"
             or "GAME_STARTED" or "GAME_OFFLINE" or "MARKET_NOT_OFFERED" or "LEDGER_REJECTED"
-            or "AGENT_NOT_FOUND"
+            or "AGENT_NOT_FOUND" or "SAME_GAME"
                                => StatusCodes.Status422UnprocessableEntity,
         "IDEMPOTENCY_KEY_REUSED" or "INVALID_STATE" or "DUPLICATE_NAME" or "CONFLICT" => StatusCodes.Status409Conflict,
         "ACCOUNTS_UNAVAILABLE" => StatusCodes.Status503ServiceUnavailable,

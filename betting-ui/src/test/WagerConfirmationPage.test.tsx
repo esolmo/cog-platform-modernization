@@ -138,6 +138,33 @@ describe('WagerConfirmationPage', () => {
     expect(vi.mocked(bettingApi.quoteWager).mock.calls[0]![0]).not.toHaveProperty('teaserId')
   })
 
+  it('shows a reverse as its if-bets and their total risk', async () => {
+    useWagerDraftStore.setState({
+      wagerType: 'ActionReverse',
+      riskAmount: '110',
+      items: [
+        { gamePeriodId: 7, homeTeam: 'Team A', awayTeam: 'Team B', periodDescription: 'Full Game', itemType: 'MoneyLine', side: 'Home', line: -150 },
+        { gamePeriodId: 8, homeTeam: 'Team C', awayTeam: 'Team D', periodDescription: 'Full Game', itemType: 'MoneyLine', side: 'Away', line: 130 },
+      ],
+    })
+    vi.mocked(bettingApi.quoteWager).mockResolvedValue({
+      customerId: 1,
+      wagerType: 'ActionReverse',
+      riskAmount: 220,
+      winAmount: 432.66,
+      teaser: null,
+      continueOnPush: true,
+      items: [],
+    })
+
+    renderPage()
+
+    await waitFor(() => expect(screen.getByTestId('total-risk')).toHaveTextContent('$220.00'))
+    expect(screen.getByText('Total Risk (2 if-bets)')).toBeInTheDocument()
+    expect(screen.getByText('Risk Amount (each if-bet)')).toBeInTheDocument()
+    expect(vi.mocked(bettingApi.quoteWager).mock.calls[0]![0]).not.toHaveProperty('continueOnPush')
+  })
+
   it('cannot be submitted when the wager cannot be priced', async () => {
     vi.mocked(bettingApi.quoteWager).mockRejectedValue(new Error('422'))
 

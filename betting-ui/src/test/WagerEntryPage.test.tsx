@@ -99,10 +99,27 @@ describe('WagerEntryPage', () => {
     expect(await screen.findByRole('option', { name: 'No teasers are offered to this customer' })).toBeInTheDocument()
   })
 
-  it('does not offer reverses, which cannot be placed', () => {
+  it('offers reverses, and says how many if-bets they are', async () => {
     renderPage()
+    await fillCustomerAndAmount()
+    await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'Reverse')
 
-    expect(screen.queryByRole('option', { name: 'Reverse' })).not.toBeInTheDocument()
+    expect(screen.getByText(/2 bets, each risking the amount below/)).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Continue on push'))
+    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+
+    expect(useWagerDraftStore.getState()).toMatchObject({ wagerType: 'Reverse', continueOnPush: true, teaserId: null })
+  })
+
+  it('records an action reverse, which always continues on push', async () => {
+    renderPage()
+    await fillCustomerAndAmount()
+    await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'ActionReverse')
+
+    expect(screen.queryByLabelText('Continue on push')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+
+    expect(useWagerDraftStore.getState()).toMatchObject({ wagerType: 'ActionReverse', continueOnPush: false })
   })
 
   it('records the teaser picked', async () => {

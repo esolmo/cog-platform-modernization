@@ -104,13 +104,11 @@ public partial class WagerServiceTests : IDisposable
         result.Value!.WinAmount.Should().Be(475m); // 100 × (2.30 × 2.50 − 1)
     }
 
-    [Theory]
-    [InlineData(WagerType.Reverse)]
-    [InlineData(WagerType.ActionReverse)]
-    public async Task CreateWager_UnpricedWagerTypes_AreRefused(WagerType type)
+    [Fact]
+    public async Task CreateWager_AnUndefinedWagerType_IsRefused()
     {
         var request = Straight();
-        request.WagerType = type;
+        request.WagerType = (WagerType)99;
 
         var result = await _sut.CreateWagerAsync(request, CancellationToken.None);
 

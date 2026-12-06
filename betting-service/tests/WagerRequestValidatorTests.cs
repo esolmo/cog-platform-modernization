@@ -48,6 +48,7 @@ public class CreateWagerRequestValidatorTests
     [InlineData(WagerType.Straight, 1)]
     [InlineData(WagerType.Parlay, 2)]
     [InlineData(WagerType.IfBet, 2)]
+    [InlineData(WagerType.Reverse, 2)]
     public void OtherTypes_WithATeaser_AreInvalid(WagerType type, int legs) =>
         IsValid(Wager(type, legs, teaserId: 1)).Should().BeFalse();
 
@@ -64,9 +65,22 @@ public class CreateWagerRequestValidatorTests
         IsValid(Wager(WagerType.IfBet, 2, continueOnPush: true)).Should().BeTrue();
 
     [Theory]
+    [InlineData(WagerType.Reverse, 2, true)]
+    [InlineData(WagerType.ActionReverse, CreateWagerRequestValidator.MaxReverseLegs, true)]
+    [InlineData(WagerType.Reverse, 1, false)]
+    [InlineData(WagerType.ActionReverse, CreateWagerRequestValidator.MaxReverseLegs + 1, false)]
+    public void Reverse_TakesTwoToMaxLegs(WagerType type, int legs, bool valid) =>
+        IsValid(Wager(type, legs, WagerItemType.MoneyLine)).Should().Be(valid);
+
+    [Fact]
+    public void WinReverse_MayContinueOnPush() =>
+        IsValid(Wager(WagerType.Reverse, 2, continueOnPush: true)).Should().BeTrue();
+
+    [Theory]
     [InlineData(WagerType.Straight, 1)]
     [InlineData(WagerType.Parlay, 2)]
     [InlineData(WagerType.Teaser, 2)]
+    [InlineData(WagerType.ActionReverse, 2)]
     public void OtherTypes_ContinuingOnPush_AreInvalid(WagerType type, int legs) =>
         IsValid(Wager(type, legs, teaserId: type == WagerType.Teaser ? 1 : null, continueOnPush: true)).Should().BeFalse();
 }

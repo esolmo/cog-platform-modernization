@@ -103,12 +103,40 @@ public class WagerPricingTests
         WagerPricing.CalculateWinAmount(WagerType.Parlay, 100m, [130m, 150m]).Should().Be(475m);
     }
 
+    [Fact]
+    public void AnUndefinedType_Throws() =>
+        FluentActions.Invoking(() => WagerPricing.CalculateWinAmount((WagerType)99, 100m, [-110m]))
+            .Should().Throw<NotSupportedException>();
+
+    // ── Reverses ─────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(2, 2)]
+    [InlineData(3, 6)]
+    [InlineData(6, 30)]
+    public void Reverse_IsEveryOrderedPairOfIfBets(int legs, int ifBets) =>
+        WagerPricing.ReverseIfBetCount(legs).Should().Be(ifBets);
+
+    [Fact]
+    public void Reverse_WinsWhatEveryIfBetPaysWhenAllLegsWin()
+    {
+        // 110 at +130 wins 143; 110 at −110 wins 100. Two legs: A→B and B→A each win 243.
+        WagerPricing.CalculateReverseWinAmount(110m, [130m, -110m]).Should().Be(486m);
+        // Three legs: six if-bets, each leg in four of them: 4 × (143 + 100 + 100).
+        WagerPricing.CalculateReverseWinAmount(110m, [130m, -110m, -110m]).Should().Be(1372m);
+    }
+
     [Theory]
     [InlineData(WagerType.Reverse)]
     [InlineData(WagerType.ActionReverse)]
-    public void UnsupportedTypes_Throw(WagerType type) =>
-        FluentActions.Invoking(() => WagerPricing.CalculateWinAmount(type, 100m, [-110m]))
-            .Should().Throw<NotSupportedException>();
+    public void Reverse_IsNotPricedAsOneChain(WagerType type) =>
+        FluentActions.Invoking(() => WagerPricing.CalculateWinAmount(type, 100m, [-110m, -110m]))
+            .Should().Throw<ArgumentException>();
+
+    [Fact]
+    public void Reverse_NeedsTwoLegs() =>
+        FluentActions.Invoking(() => WagerPricing.CalculateReverseWinAmount(100m, [-110m]))
+            .Should().Throw<ArgumentException>();
 
     // ── If-bets and teasers ──────────────────────────────────────────────────
 

@@ -17,8 +17,11 @@ namespace BettingService.Services;
 ///   <item>Teaser: each leg's points move in the bettor's favour by the teaser's points for the
 ///         sport (<see cref="TeasePoints"/>), and the price is the teaser's pay card for the number
 ///         of legs (<see cref="CalculateTeaserWinAmount"/>), not the legs' odds.</item>
-///   <item>Reverses are not priced yet and are refused rather than accepted with a placeholder
-///         win amount.</item>
+///   <item>Reverse (and action reverse): n legs are played as every ordered pair, n·(n−1)
+///         two-leg if-bets, each risking the stake (legacy <c>calculateARCombinations*</c>, which
+///         counted the C(n,2) pairs twice). Each leg wins its straight price; the to-win is what every
+///         if-bet pays when all legs win, 2·(n−1)·Σ legs' wins (<see cref="CalculateReverseWinAmount"/>),
+///         and the hold is stake · n·(n−1) (<see cref="ReverseIfBetCount"/>).</item>
 /// </list>
 /// </summary>
 public static class WagerPricing
@@ -28,8 +31,27 @@ public static class WagerPricing
     /// Reverses have none: accounts-service's limits have no reverse field yet (finding #20).
     /// A unit test fails for a supported type that has no maximum.
     /// </remarks>
-    public static readonly IReadOnlySet<WagerType> SupportedWagerTypes =
-        new HashSet<WagerType> { WagerType.Straight, WagerType.Parlay, WagerType.Teaser, WagerType.IfBet };
+    public static readonly IReadOnlySet<WagerType> SupportedWagerTypes = new HashSet<WagerType>
+    {
+        WagerType.Straight, WagerType.Parlay, WagerType.Teaser, WagerType.IfBet, WagerType.Reverse, WagerType.ActionReverse
+    };
+
+    /// <summary>A reverse or action reverse: legs played as every ordered pair of if-bets.</summary>
+    public static bool IsReverse(WagerType type) => type is WagerType.Reverse or WagerType.ActionReverse;
+
+    /// <summary>How many two-leg if-bets a reverse of <paramref name="legs"/> legs is: every ordered pair.</summary>
+    public static int ReverseIfBetCount(int legs) => legs * (legs - 1);
+
+    /// <summary>
+    /// What a reverse wins when every leg wins: each ordered pair's if-bet wins both legs, so each
+    /// leg's straight win counts once per pair it is in, 2·(n−1) times.
+    /// </summary>
+    public static decimal CalculateReverseWinAmount(decimal stakePerIfBet, IReadOnlyList<decimal> legLines)
+    {
+        if (legLines.Count < 2)
+            throw new ArgumentException("A reverse needs at least two legs.", nameof(legLines));
+        return 2 * (legLines.Count - 1) * legLines.Sum(line => StraightWinAmount(stakePerIfBet, line));
+    }
 
     /// <summary>The price (American odds) for a leg, or an error when the market is not available.</summary>
     /// <param name="lineSet">The lines offered.</param>
@@ -136,6 +158,8 @@ public static class WagerPricing
     {
         if (wagerType == WagerType.Teaser)
             throw new ArgumentException("A teaser is paid from its pay card: use CalculateTeaserWinAmount.", nameof(wagerType));
+        if (IsReverse(wagerType))
+            throw new ArgumentException("A reverse is every ordered pair of if-bets: use CalculateReverseWinAmount.", nameof(wagerType));
         if (!SupportedWagerTypes.Contains(wagerType))
             throw new NotSupportedException($"{wagerType} wagers are not supported.");
         if (legLines.Count == 0)

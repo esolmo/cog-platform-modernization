@@ -24,7 +24,7 @@ export function WagerConfirmationPage(): React.ReactElement {
     wagerType,
     riskAmount: parseFloat(riskAmount),
     ...(wagerType === 'Teaser' && teaserId !== null ? { teaserId } : {}),
-    ...(wagerType === 'IfBet' ? { continueOnPush } : {}),
+    ...(wagerType === 'IfBet' || wagerType === 'Reverse' ? { continueOnPush } : {}),
     items: items.map((i) => ({
       gamePeriodId: i.gamePeriodId,
       itemType: i.itemType,
@@ -51,6 +51,7 @@ export function WagerConfirmationPage(): React.ReactElement {
   })
 
   const isEmpty = (!customerId || items.length === 0) && !submittedRef.current
+  const isReverse = wagerType === 'Reverse' || wagerType === 'ActionReverse'
 
   useEffect(() => {
     if (isEmpty) navigate('/sports')
@@ -79,16 +80,26 @@ export function WagerConfirmationPage(): React.ReactElement {
             <span className="font-medium" data-testid="teaser-name">{quote.data?.teaser?.name ?? '…'}</span>
           </div>
         )}
-        {wagerType === 'IfBet' && (
+        {(wagerType === 'IfBet' || isReverse) && (
           <div className="flex justify-between text-sm">
             <span className="text-gray-500">Continue on push</span>
-            <span className="font-medium">{continueOnPush ? 'Yes' : 'No'}</span>
+            <span className="font-medium">{continueOnPush || wagerType === 'ActionReverse' ? 'Yes' : 'No'}</span>
           </div>
         )}
         <div className="flex justify-between text-sm">
-          <span className="text-gray-500">{wagerType === 'IfBet' ? 'Risk Amount (each play)' : 'Risk Amount'}</span>
+          <span className="text-gray-500">
+            {wagerType === 'IfBet' ? 'Risk Amount (each play)' : isReverse ? 'Risk Amount (each if-bet)' : 'Risk Amount'}
+          </span>
           <span className="font-medium">${parseFloat(riskAmount).toFixed(2)}</span>
         </div>
+        {isReverse && (
+          <div className="flex justify-between text-sm">
+            <span className="text-gray-500">Total Risk ({items.length * (items.length - 1)} if-bets)</span>
+            <span className="font-medium" data-testid="total-risk">
+              {quote.data ? `$${quote.data.riskAmount.toFixed(2)}` : '…'}
+            </span>
+          </div>
+        )}
         <div className="flex justify-between text-sm">
           <span className="text-gray-500">To Win</span>
           <span className="font-medium text-green-700" data-testid="quoted-win">
