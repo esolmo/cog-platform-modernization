@@ -115,6 +115,27 @@ public class GameService(BettingDbContext db, IMapper mapper, ILogger<GameServic
         return await GetGameByIdAsync(game.Id, ct);
     }
 
+    private const string GameChangedMessage =
+        "The game was graded or changed by another request; reload it and try again.";
+
+    /// <summary>
+    /// Saves a change to a game. <see cref="Game.Status"/> is a concurrency token, so the save fails
+    /// (false) when another request changed the status since the game was read, e.g. graded it.
+    /// </summary>
+    private async Task<bool> TrySaveGameAsync(int id, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            logger.LogWarning("Game {Id} changed while it was being updated; the update was discarded", id);
+            return false;
+        }
+    }
+
     public async Task<Result<GameResponse>> UpdateGameAsync(
         int id, UpdateGameRequest request, CancellationToken ct)
     {
@@ -132,7 +153,8 @@ public class GameService(BettingDbContext db, IMapper mapper, ILogger<GameServic
         game.RotationNumber = request.RotationNumber;
         game.UpdatedAt      = DateTime.UtcNow;
 
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveGameAsync(id, ct))
+            return Result<GameResponse>.Failure(GameChangedMessage, "CONFLICT");
 
         logger.LogInformation("Game {Id} updated", id);
 
@@ -150,7 +172,8 @@ public class GameService(BettingDbContext db, IMapper mapper, ILogger<GameServic
         game.Status    = request.Status;
         game.UpdatedAt = DateTime.UtcNow;
 
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveGameAsync(id, ct))
+            return Result<GameResponse>.Failure(GameChangedMessage, "CONFLICT");
 
         logger.LogInformation("Game {Id} status {Prev} → {New}", id, prev, request.Status);
 

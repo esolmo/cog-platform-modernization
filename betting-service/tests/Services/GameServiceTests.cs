@@ -12,10 +12,11 @@ public class GameServiceTests : IDisposable
 {
     private readonly BettingDbContext _db;
     private readonly GameService _sut;
+    private readonly DbContextOptions<BettingDbContext> _options;
 
     public GameServiceTests()
     {
-        var options = new DbContextOptionsBuilder<BettingDbContext>()
+        var options = _options = new DbContextOptionsBuilder<BettingDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         _db = new BettingDbContext(options);
@@ -146,6 +147,24 @@ public class GameServiceTests : IDisposable
     }
 
     // ── UpdateGameStatus ──────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task UpdateGameStatus_GameGradedByAnotherRequestMeanwhile_IsConflict_AndKeepsFinal()
+    {
+        (await _db.Games.FindAsync(1))!.Status.Should().NotBe(GameStatus.Final); // this request read it
+        await using (var grading = new BettingDbContext(_options))
+        {
+            (await grading.Games.FindAsync(1))!.Status = GameStatus.Final;
+            await grading.SaveChangesAsync();
+        }
+
+        var result = await _sut.UpdateGameStatusAsync(
+            1, new UpdateGameStatusRequest { Status = GameStatus.InProgress }, CancellationToken.None);
+
+        result.ErrorCode.Should().Be("CONFLICT");
+        await using var check = new BettingDbContext(_options);
+        (await check.Games.FindAsync(1))!.Status.Should().Be(GameStatus.Final);
+    }
 
     [Fact]
     public async Task UpdateGameStatus_ValidTransition_ReturnsUpdatedGame()

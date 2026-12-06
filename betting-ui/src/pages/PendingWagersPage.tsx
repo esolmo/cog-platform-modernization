@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { bettingApi } from '@/api/bettingApi'
 import { useAuthStore } from '@/stores/authStore'
+import { formatWagerLeg } from '@/lib/formatWagerLeg'
 import type { Wager } from '@/types/betting'
 
 function WagerStatusBadge({ status }: { status: Wager['status'] }): React.ReactElement {
@@ -56,7 +57,12 @@ export function PendingWagersPage(): React.ReactElement {
               <tr key={wager.id} className="hover:bg-gray-50">
                 <td className="px-4 py-3 font-mono text-xs text-gray-500">#{wager.id}</td>
                 <td className="px-4 py-3">{wager.customerLoginName}</td>
-                <td className="px-4 py-3">{wager.wagerType}</td>
+                <td className="px-4 py-3">
+                  <div>{wager.wagerType}</div>
+                  {wager.items.map((item) => (
+                    <div key={item.id} className="text-xs text-gray-500">{formatWagerLeg(item)}</div>
+                  ))}
+                </td>
                 <td className="px-4 py-3 text-right font-medium">${wager.riskAmount.toFixed(2)}</td>
                 <td className="px-4 py-3 text-right text-green-700">${wager.winAmount.toFixed(2)}</td>
                 <td className="px-4 py-3"><WagerStatusBadge status={wager.status} /></td>

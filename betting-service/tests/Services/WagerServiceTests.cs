@@ -25,25 +25,36 @@ public class WagerServiceTests : IDisposable
     private readonly FakeAccountsDirectory _directory = new();
     private readonly TestPrincipalAccessor _principal = new();
     private readonly WagerService _sut;
+    private readonly DbContextOptions<BettingDbContext> _options;
 
     public WagerServiceTests()
     {
-        var options = new DbContextOptionsBuilder<BettingDbContext>()
+        _options = new DbContextOptionsBuilder<BettingDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
-        _db = new BettingDbContext(options);
-
-        var mapper = new AutoMapper.MapperConfiguration(
-            c => c.AddProfile<BettingService.Mapping.BettingMappingProfile>(),
-            NullLoggerFactory.Instance
-        ).CreateMapper();
-        _sut = new WagerService(_db, mapper, _principal,
-            new BettingAccessService(_directory, NullLogger<BettingAccessService>.Instance), _ledger, _directory,
-            TimeProvider.System, NullLogger<WagerService>.Instance);
+        _db = new BettingDbContext(_options);
+        _sut = CreateService(_db);
 
         _principal.SetAdmin();
         SeedTestData();
     }
+
+    /// <summary>A service on <paramref name="db"/>: another context on the same database is another request.</summary>
+    private WagerService CreateService(BettingDbContext db)
+    {
+        var mapper = new AutoMapper.MapperConfiguration(
+            c => c.AddProfile<BettingService.Mapping.BettingMappingProfile>(),
+            NullLoggerFactory.Instance
+        ).CreateMapper();
+        return new WagerService(db, mapper, _principal,
+            new BettingAccessService(_directory, NullLogger<BettingAccessService>.Instance), _ledger, _directory,
+            TimeProvider.System, NullLogger<WagerService>.Instance);
+    }
+
+    private static GradeGameRequest Scores(params PeriodScoreRequest[] scores) => new() { PeriodScores = [.. scores] };
+
+    private static PeriodScoreRequest Score(int periodId, int home, int away) =>
+        new() { PeriodId = periodId, HomeScore = home, AwayScore = away };
 
     private static CreateWagerRequest Straight(int customerId = 1, decimal risk = 110m, int periodId = 1,
         WagerItemType type = WagerItemType.Spread, WagerSide side = WagerSide.Home, string? key = null) => new()
@@ -402,6 +413,95 @@ public class WagerServiceTests : IDisposable
 
         _ledger.Released.Should().ContainSingle().Which.Should().Be(WagerService.LedgerReference(wager.Value!.TicketNumber!));
         _ledger.Settled.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GradeGame_PeriodNotPlayed_IsNoAction_ReleasesItsStakes_AndGradesTheRest()
+    {
+        _db.GamePeriods.Add(new GamePeriod { Id = 4, GameId = 1, PeriodDescription = "2nd Half", PeriodNumber = 2 });
+        _db.LineSets.Add(new LineSet { Id = 4, GamePeriodId = 4, Spread = -2m, SpreadJuice = -110m, OfferingSpread = true });
+        await _db.SaveChangesAsync();
+        var fullGame   = await _sut.CreateWagerAsync(Straight(periodId: 1), CancellationToken.None);
+        var secondHalf = await _sut.CreateWagerAsync(Straight(periodId: 4), CancellationToken.None);
+
+        // The game was called at half time: the full game result stands, the 2nd half never happened.
+        var result = await _sut.GradeGameAsync(1, Scores(
+            Score(1, 30, 20),
+            new PeriodScoreRequest { PeriodId = 4, NoAction = true }), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.WagersWon.Should().Be(1);
+        _ledger.Settled.Should().ContainSingle().Which.Key.Should().Be(WagerService.LedgerReference(fullGame.Value!.TicketNumber!));
+        _ledger.Released.Should().ContainSingle().Which.Should().Be(WagerService.LedgerReference(secondHalf.Value!.TicketNumber!));
+        var leg = await _db.WagerItems.SingleAsync(i => i.GamePeriodId == 4);
+        leg.Status.Should().Be(WagerItemStatus.NoAction);
+        leg.HomeScore.Should().BeNull();
+        (await _db.Wagers.SingleAsync(w => w.Id == secondHalf.Value.Id)).Status.Should().Be(WagerStatus.NoAction);
+    }
+
+    [Theory]
+    [InlineData(null, 20, false)]
+    [InlineData(30, null, false)]
+    [InlineData(-1, 20, false)]
+    [InlineData(30, -3, false)]
+    [InlineData(30, 20, true)]
+    public async Task GradeGame_UnusableScore_IsRefused_AndChangesNothing(int? home, int? away, bool noAction)
+    {
+        await _sut.CreateWagerAsync(Straight(), CancellationToken.None);
+
+        var result = await _sut.GradeGameAsync(1, Scores(
+            new PeriodScoreRequest { PeriodId = 1, HomeScore = home, AwayScore = away, NoAction = noAction }), CancellationToken.None);
+
+        result.ErrorCode.Should().Be("INVALID_SCORE");
+        result.Error.Should().Contain("period 1");
+        _db.ChangeTracker.Clear();
+        (await _db.Games.SingleAsync(g => g.Id == 1)).Status.Should().Be(GameStatus.Upcoming);
+        _ledger.Settled.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GradeGame_TwoRequestsAtOnce_OnlyTheFirstIsSaved_AndSettled()
+    {
+        var wager = await _sut.CreateWagerAsync(Straight(), CancellationToken.None);
+        // This request has read the game (not yet Final) when another one grades it first.
+        (await _db.Games.FindAsync(1))!.Status.Should().Be(GameStatus.Upcoming);
+
+        await using (var otherRequest = new BettingDbContext(_options))
+        {
+            var first = await CreateService(otherRequest).GradeGameAsync(1, Scores(Score(1, 30, 20)), CancellationToken.None);
+            first.IsSuccess.Should().BeTrue();
+        }
+
+        var second = await _sut.GradeGameAsync(1, Scores(Score(1, 20, 30)), CancellationToken.None);
+
+        second.ErrorCode.Should().Be("CONFLICT");
+        _ledger.Settled.Should().ContainSingle()
+            .Which.Value.Should().Be(100m, "the first grading (home won) is the only one settled");
+        await using var check = new BettingDbContext(_options);
+        (await check.Wagers.SingleAsync(w => w.Id == wager.Value!.Id)).Status.Should().Be(WagerStatus.Won,
+            "the stored result is the first grading's, matching the money moved");
+    }
+
+    [Fact]
+    public async Task GradeGame_ParlayCappedAtPlacement_SettlesTheCappedWin()
+    {
+        _directory.AddCustomer(1, "cust1", 2, limits: FakeAccountsDirectory.DefaultLimits with { MaxParlayPayout = 200m });
+        var parlay = await _sut.CreateWagerAsync(new CreateWagerRequest
+        {
+            CustomerId = 1, WagerType = WagerType.Parlay, RiskAmount = 100m,
+            Items =
+            [
+                new WagerItemRequest { GamePeriodId = 1, ItemType = WagerItemType.MoneyLine, Side = WagerSide.Away }, // +130
+                new WagerItemRequest { GamePeriodId = 3, ItemType = WagerItemType.Spread,    Side = WagerSide.Home }  // −2 −110
+            ]
+        }, CancellationToken.None);
+        parlay.Value!.WinAmount.Should().Be(200m, "339.09 to win, capped at the customer's 200");
+
+        await _sut.GradeGameAsync(1, Scores(Score(1, 20, 30)), CancellationToken.None); // away wins
+        await _sut.GradeGameAsync(3, Scores(Score(3, 30, 20)), CancellationToken.None); // home −2 covers
+
+        _ledger.Settled[WagerService.LedgerReference(parlay.Value.TicketNumber!)].Should().Be(200m);
+        (await _db.Wagers.SingleAsync(w => w.Id == parlay.Value.Id)).ActualPayout.Should().Be(300m);
     }
 
     [Fact]

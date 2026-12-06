@@ -98,16 +98,16 @@ internal static class WagerGradingEngine
         if (winningItems.Count == 0)
             return (WagerStatus.Push, wager.RiskAmount);
 
-        // Compound payout using American-to-decimal odds conversion
-        var oddsProduct = winningItems.Aggregate(1m, (acc, item) =>
-        {
-            var line = item.LineAtTimeOfWager;
-            var decimalOdds = line < 0
-                ? (100m / Math.Abs(line)) + 1m
-                : (line / 100m) + 1m;
-            return acc * decimalOdds;
-        });
+        // Compound the prices of the legs that won (pushed and no-action legs drop out), rounded
+        // toward zero like the to-win quoted at placement (WagerPricing.CalculateWinAmount).
+        var oddsProduct = winningItems.Aggregate(1m,
+            (product, item) => product * WagerPricing.ToDecimalOdds(item.LineAtTimeOfWager));
+        var won = Math.Round(wager.RiskAmount * (oddsProduct - 1m), 2, MidpointRounding.ToZero);
 
-        return (WagerStatus.Won, Math.Round(wager.RiskAmount * oddsProduct, 2));
+        // Never pay more than the to-win accepted: placement may have capped it at the customer's
+        // maximum parlay payout (WagerService.CapParlayWin).
+        won = Math.Min(won, wager.WinAmount);
+
+        return (WagerStatus.Won, wager.RiskAmount + won);
     }
 }

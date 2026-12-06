@@ -55,6 +55,8 @@ export interface WagerItem {
   itemType: WagerItemType
   side: WagerSide
   lineAtTimeOfWager: number
+  /** Home team's spread or the total when accepted; null for moneylines. Grading uses it. */
+  pointsAtTimeOfWager: number | null
   status: WagerItemStatus
 }
 
