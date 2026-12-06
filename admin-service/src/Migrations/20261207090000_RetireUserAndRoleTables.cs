@@ -10,7 +10,9 @@ namespace AdminService.Migrations
     /// into the <c>admin_backup</c> schema and kept for one release; the next release drops
     /// that schema. Foreign keys from tables that stay (the SQL scripts gave
     /// <c>SystemConfigurations</c> one to <c>ApplicationUsers</c>) are dropped first, so the
-    /// backups can be dropped on their own.
+    /// backups can be dropped on their own. Both directions skip tables already moved, so the
+    /// migration also completes on a database that ran
+    /// <c>database/migrations/admin-service/002_RetireUserAndRoleTables.sql</c>.
     /// </summary>
     public partial class RetireUserAndRoleTables : Migration
     {
@@ -40,22 +42,37 @@ namespace AdminService.Migrations
                 """);
 
             foreach (var table in Tables)
-                migrationBuilder.Sql($"ALTER SCHEMA [{BackupSchema}] TRANSFER [dbo].[{table}];");
+                migrationBuilder.Sql($"""
+                    IF OBJECT_ID(N'[dbo].[{table}]') IS NOT NULL
+                        ALTER SCHEMA [{BackupSchema}] TRANSFER [dbo].[{table}];
+                    """);
         }
 
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Every table must still exist, in the backups or already back in dbo.
             migrationBuilder.Sql($"""
-                IF OBJECT_ID(N'[{BackupSchema}].[ApplicationUsers]') IS NULL
+                IF EXISTS (SELECT 1 FROM (VALUES {TableNameRows}) AS retired(name)
+                           WHERE OBJECT_ID(N'[{BackupSchema}].' + QUOTENAME(retired.name)) IS NULL
+                             AND OBJECT_ID(N'[dbo].' + QUOTENAME(retired.name)) IS NULL)
                     THROW 50031, 'The {BackupSchema} tables are gone (dropped one release after RetireUserAndRoleTables): restore admin-service''s user and role tables from a database backup instead.', 1;
                 """);
 
             foreach (var table in Tables.Reverse())
-                migrationBuilder.Sql($"ALTER SCHEMA [dbo] TRANSFER [{BackupSchema}].[{table}];");
+                migrationBuilder.Sql($"""
+                    IF OBJECT_ID(N'[{BackupSchema}].[{table}]') IS NOT NULL
+                        ALTER SCHEMA [dbo] TRANSFER [{BackupSchema}].[{table}];
+                    """);
 
-            migrationBuilder.Sql($"DROP SCHEMA [{BackupSchema}];");
+            migrationBuilder.Sql($"""
+                IF SCHEMA_ID(N'{BackupSchema}') IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id = SCHEMA_ID(N'{BackupSchema}'))
+                    DROP SCHEMA [{BackupSchema}];
+                """);
         }
 
         private static string TableNames => string.Join(", ", Tables.Select(t => $"N'{t}'"));
+
+        private static string TableNameRows => string.Join(", ", Tables.Select(t => $"(N'{t}')"));
     }
 }

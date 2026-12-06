@@ -12,7 +12,7 @@ database/
 │   ├── alerts-service/
 │   │   └── 001_InitialCreate.sql   — AlertTickets, AlertAttributes, AgentVipSettings
 │   ├── admin-service/
-│   │   ├── 001_InitialCreate.sql   — ApplicationUsers, Roles, Permissions, AuditLogs
+│   │   ├── 001_InitialCreate.sql   — SystemConfigurations, AuditLogs
 │   │   └── 002_RetireUserAndRoleTables.sql — moves the user/role tables to admin_backup
 │   ├── lottery-service/
 │   │   └── 001_InitialCreate.sql   — LotteryGames, DrawingDetails, Tickets, Picks

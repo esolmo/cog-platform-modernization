@@ -242,8 +242,11 @@ What the code showed when phase 4 started:
      `database/migrations/admin-service/002_RetireUserAndRoleTables.sql`) moves `ApplicationUsers`,
      `Roles`, `Permissions`, `UserRoles` and `RolePermissions`, with rows, keys and indexes, to the
      `admin_backup` schema. Foreign keys from tables that stay are dropped first (the SQL scripts
-     gave `SystemConfigurations` one). Rollback moves them back, and refuses (50031) once the
-     backups have been dropped.
+     gave `SystemConfigurations` one). Rollback moves them back, and refuses (50031) if any backup
+     has been dropped. Both directions skip tables already moved, so the EF migration still
+     completes on a database that ran the `002` script first.
+   - `001_InitialCreate.sql` no longer creates the five tables, their indexes or the
+     `SystemConfigurations` foreign key, so re-running it never brings them back.
    - The entities, their `DbSet`s and seed data are gone from `AdminDbContext`; the seeds
      `02_admin_permissions.sql` and `03_admin_roles.sql` are deleted (auth-service seeds roles and
      permissions); `05_system_config_defaults.sql` no longer looks up a `system` user.

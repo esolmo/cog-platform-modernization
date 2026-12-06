@@ -16,7 +16,12 @@ SET NOCOUNT ON;
 SET XACT_ABORT ON;
 GO
 
-IF SCHEMA_ID(N'admin_backup') IS NULL EXEC(N'CREATE SCHEMA [admin_backup]');
+-- Only databases that still have the tables in dbo need the backup schema (a database
+-- created by the current 001 never had them).
+IF SCHEMA_ID(N'admin_backup') IS NULL
+   AND EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID(N'dbo')
+               AND name IN (N'UserRoles', N'RolePermissions', N'ApplicationUsers', N'Roles', N'Permissions'))
+    EXEC(N'CREATE SCHEMA [admin_backup]');
 GO
 
 BEGIN TRANSACTION;
@@ -42,6 +47,7 @@ FROM sys.tables
 WHERE object_id IN (SELECT object_id FROM @retired);
 EXEC sys.sp_executesql @sql;
 
+DECLARE @moved int = (SELECT COUNT(*) FROM @retired);
 COMMIT;
-PRINT 'admin-service user and role tables are in admin_backup.';
+PRINT CONCAT(@moved, ' admin-service user/role table(s) moved to admin_backup.');
 GO

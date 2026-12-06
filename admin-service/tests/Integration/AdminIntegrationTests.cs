@@ -237,20 +237,44 @@ public class AdminIntegrationTests : IAsyncLifetime
         (await TablesInSchemaAsync(RetireUserAndRoleTables.BackupSchema)).Should().BeEquivalentTo(RetireUserAndRoleTables.Tables);
     }
 
-    [Fact]
-    public async Task RetireUserAndRoleTables_Rollback_RefusesOnceTheBackupsAreDropped()
+    [Theory]
+    [InlineData("DROP TABLE admin_backup.UserRoles;")]
+    [InlineData("""
+        DROP TABLE admin_backup.UserRoles; DROP TABLE admin_backup.RolePermissions;
+        DROP TABLE admin_backup.ApplicationUsers; DROP TABLE admin_backup.Roles; DROP TABLE admin_backup.Permissions;
+        """)]
+    public async Task RetireUserAndRoleTables_Rollback_RefusesOnceBackupsAreDropped(string dropBackups)
     {
         var act = () => _factory.InDbAsync(async db =>
         {
-            await db.Database.ExecuteSqlRawAsync("""
-                DROP TABLE admin_backup.UserRoles; DROP TABLE admin_backup.RolePermissions;
-                DROP TABLE admin_backup.ApplicationUsers; DROP TABLE admin_backup.Roles; DROP TABLE admin_backup.Permissions;
-                """);
+            await db.Database.ExecuteSqlRawAsync(dropBackups);
             await db.GetService<IMigrator>().MigrateAsync(AuditLogUsesAuthIds.Id);
             return true;
         });
 
         (await act.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(50031);
+        (await TablesInSchemaAsync("dbo")).Should().NotContain("ApplicationUsers", "the refused rollback changes nothing");
+    }
+
+    [Fact]
+    public async Task RetireUserAndRoleTables_Completes_WhenTheSqlScriptMovedTheTablesFirst()
+    {
+        await _factory.InDbAsync(async db =>
+        {
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync(AuditLogUsesAuthIds.Id);
+
+            // What database/migrations/admin-service/002_RetireUserAndRoleTables.sql leaves behind.
+            await db.Database.ExecuteSqlRawAsync("EXEC(N'CREATE SCHEMA [admin_backup]');");
+            foreach (var table in RetireUserAndRoleTables.Tables)
+                await db.Database.ExecuteSqlRawAsync($"ALTER SCHEMA [admin_backup] TRANSFER [dbo].[{table}];");
+
+            await migrator.MigrateAsync();
+            return true;
+        });
+
+        (await _factory.InDbAsync(db => db.Database.GetAppliedMigrationsAsync())).Should().Contain(RetireUserAndRoleTables.Id);
+        (await TablesInSchemaAsync(RetireUserAndRoleTables.BackupSchema)).Should().BeEquivalentTo(RetireUserAndRoleTables.Tables);
     }
 
     private Task<List<string>> TablesInSchemaAsync(string schema) =>
