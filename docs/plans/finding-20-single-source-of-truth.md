@@ -163,7 +163,9 @@ shows no errors.
 - The betting entities moved to `betting-service/src/Entities` (`BettingService.Entities`); the
   copies and the unused `CasinoProfile` / `CasinoTransaction` were deleted from `shared/domain`,
   which now holds only `Cog.Domain.Common` and no longer references EF Core.
-- Open: the 1-release dev soak.
+- Soak: there is no deployed dev environment yet (see "Operations log"), so every E2E run is the
+  soak. The E2E workflow always uploads the service logs and fails on any `ERR` or `FTL` line in
+  them, with a per-service count in the job summary.
 
 ## Phase 4: auth-service is the only user store
 
@@ -282,6 +284,30 @@ What the code showed when phase 4 started:
 | 4: auth-service as user store | L (4–6 days) | **Medium**: user/role reconciliation | none (can run in parallel with 1–3) |
 
 Phase 0 should ship on its own and soon, because it fixes an authorization bug.
+
+## Operations log
+
+**2026-12-06, local dev databases (`cog-sql`):**
+
+- auth-service: applied `RefreshTokenRevocationConcurrency`, `UserProfileAndSystemRoles` and
+  `StaffRoles`.
+- Reconciliation (`AdminDb=COGDB_Admin AdminSchema=dbo AuthDb=COGDB_Auth`): the dry run found
+  12 users only in admin-service, all E2E leftovers (`e2euser*`, `edituser*`, `findme*`), no
+  conflicting values, no role differences, and 4 admin-only `E2ERole*` roles with no users.
+  `Apply=1` created the 12 users in auth-service, inactive. A second dry run creates nothing; it
+  lists them under "different values" (`IsActive` 1 in admin, 0 in auth, auth kept), as designed.
+- admin-service: then migrated through `DropAdminBackupTables`, with `ConfirmEarlyDrop` (the
+  reconciliation had run). The `AuditLogs` foreign key to `ApplicationUsers` is gone; a
+  2026-12-04 E2E log's 500 on `PUT /api/config` came from it on the stale schema.
+- betting-service: `AccountsServiceIds` refused (50020) on 7 wagers. Checked before clearing
+  (decision 3): all 7 were the seed customer `seedcust1`, the same 110/100 straight, placed
+  within 9 minutes on 2026-08-30 by E2E runs, with no line shades. Cleared, then migrated through
+  `AllowUnpricedTeaserLegs`.
+- Lottery play-date audit (`LotteryDb=CogLottery`): corrected 12 tickets; a second dry run found 0.
+
+**No real wagers (decision 3), verified 2026-12-06:** the only betting data anywhere is local
+E2E/seed data. There is no deployed environment: `dotnet-services.yml` deploys only on
+`refs/heads/main`, and the default branch is `master`, so no deploy job has ever run.
 
 ## Decisions (agreed 2026-12-05)
 

@@ -3,6 +3,8 @@ name: E2E (Playwright)
 # Runs every UI's Playwright suite against a real backend stack:
 # SQL Server + Redis service containers, the .NET services started in Development
 # mode (they apply their own EF migrations), and fixtures from scripts/e2e/seed.mjs.
+# The run doubles as a soak: the service logs are always uploaded, and an ERR or FTL
+# line in any of them fails the run (see "Scan service logs for errors").
 #
 # casino-ui is intentionally excluded: casino-service's dev config calls the real
 # external Live Dealer vendor API, and there is no local stub for it yet.
@@ -128,8 +130,38 @@ jobs:
           path: '*-ui/playwright-report'
           retention-days: 7
 
+      # Soak check: every e2e run is a short soak of the whole stack. A service may log an
+      # error while every UI test still passes (a failed background job, a 500 a test retried
+      # past). Any ERR or FTL line in a service log fails the run; warnings are only counted.
+      - name: Scan service logs for errors
+        if: ${{ !cancelled() }}
+        run: |
+          shopt -s nullglob
+          logs=(.e2e-logs/*.log)
+          if [ ${#logs[@]} -eq 0 ]; then echo "::error::no service logs in .e2e-logs"; exit 1; fi
+          {
+            echo "### Service log scan"
+            echo "| Service | Errors (ERR/FTL) | Warnings |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          for log in "${logs[@]}"; do
+            service=$(basename "$log" .log)
+            errors=$(grep -cE '^\[[0-9:]+ (ERR|FTL)\]' "$log" || true)
+            warnings=$(grep -cE '^\[[0-9:]+ WRN\]' "$log" || true)
+            echo "| $service | $errors | $warnings |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$errors" -gt 0 ]; then
+              failed=1
+              echo "::group::$service-service: $errors error line(s)"
+              grep -nE -A8 '^\[[0-9:]+ (ERR|FTL)\]' "$log" | head -200
+              echo "::endgroup::"
+              echo "::error title=$service-service logged errors::$errors ERR/FTL line(s); see the step log and the service-logs artifact"
+            fi
+          done
+          exit $failed
+
       - name: Upload service logs
-        if: failure()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: service-logs
