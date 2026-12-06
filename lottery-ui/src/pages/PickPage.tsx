@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { lotteryApi, DrawingDetail, PurchaseRequest } from '../api/lottery';
+import { drawingPlayDate, formatDrawingTime } from '../lib/playDate';
+import { isStaleDrawingError, purchaseErrorMessage } from '../lib/purchaseError';
 
 const pickSchema = z.object({
   number1: z.coerce.number().int().min(0).max(9),
@@ -28,13 +30,13 @@ export default function PickPage() {
   const navigate = useNavigate();
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const { data: drawings, isLoading } = useQuery({
+  const { data: drawings, isLoading, refetch: refetchDrawings } = useQuery({
     queryKey: ['drawings', gameId],
     queryFn: () => lotteryApi.getDrawings(Number(gameId)),
     enabled: !!gameId,
   });
 
-  const { register, control, handleSubmit, formState: { errors } } = useForm<FormValues>({
+  const { register, control, handleSubmit, setValue, watch, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       pickType: '1',
@@ -44,6 +46,20 @@ export default function PickPage() {
 
   const { fields, append, remove } = useFieldArray({ control, name: 'picks' });
 
+  // The play date follows the drawing: each drawing is one dated draw, so its play date is
+  // the day it is drawn (UTC). A drawing that dropped out of a refreshed list is replaced by
+  // the first one still on sale.
+  const selectedDrawingId = watch('drawingDetailId');
+  useEffect(() => {
+    if (!drawings?.length) return;
+    let drawing = drawings.find((d) => d.id === Number(selectedDrawingId));
+    if (!drawing) {
+      drawing = drawings[0];
+      if (selectedDrawingId !== undefined) setValue('drawingDetailId', drawing.id);
+    }
+    setValue('dateToPlay', drawingPlayDate(drawing));
+  }, [drawings, selectedDrawingId, setValue]);
+
   const isPick4 = Number(gameId) === 2;
 
   const purchaseMutation = useMutation({
@@ -51,6 +67,10 @@ export default function PickPage() {
     onSuccess: (ticket) => {
       setSuccessMessage(`Ticket #${ticket.id} purchased! Total: $${ticket.total.toFixed(2)}`);
       setTimeout(() => navigate('/history'), 2000);
+    },
+    onError: (error) => {
+      // The drawing closed while the page was open: offer only those still on sale.
+      if (isStaleDrawingError(error)) void refetchDrawings();
     },
   });
 
@@ -88,7 +108,7 @@ export default function PickPage() {
 
         {purchaseMutation.isError && (
           <div className="mb-4 p-4 bg-red-100 text-red-800 rounded-lg border border-red-300">
-            Purchase failed. Please check your balance and try again.
+            {purchaseErrorMessage(purchaseMutation.error)}
           </div>
         )}
 
@@ -105,18 +125,17 @@ export default function PickPage() {
                 >
                   {drawings?.map((d: DrawingDetail) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} — {new Date(d.drawingDate).toLocaleString()}
+                      {d.name} — {formatDrawingTime(d)}
                     </option>
                   ))}
                 </select>
               </div>
               <div>
-                <label htmlFor="dateToPlay" className="block text-sm font-medium text-gray-700 mb-1">Play Date</label>
+                <label htmlFor="dateToPlay" className="block text-sm font-medium text-gray-700 mb-1">Play Date (UTC)</label>
                 <input
                   id="dateToPlay"
                   type="date"
                   {...register('dateToPlay')}
-                  defaultValue={new Date().toISOString().split('T')[0]}
                   className="w-full border border-gray-300 rounded-md p-2 text-sm"
                 />
               </div>
