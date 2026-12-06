@@ -20,10 +20,12 @@
 
   Both databases must be on the same SQL Server instance.
 
-  Usage (sqlcmd). All three variables are required; Apply=0 is a dry run that changes nothing.
+  Usage (sqlcmd). All four variables are required; Apply=0 is a dry run that changes nothing.
   (They are not defaulted in the script: a :setvar here would override the command line.)
+  AdminSchema is dbo until admin-service's migration RetireUserAndRoleTables (phase 4b step 4)
+  has run, and admin_backup after it (for one release, until the backups are dropped).
     sqlcmd -S <server> -U <user> -P <password> -i 2026-12_auth-user-reconciliation.sql ^
-           -v AdminDb=CogAdmin AuthDb=CogAuth Apply=0
+           -v AdminDb=CogAdmin AdminSchema=dbo AuthDb=CogAuth Apply=0
 
   Output:
     1. Users only in admin-service (created by A).
@@ -54,14 +56,14 @@ SELECT u.Id, u.Username COLLATE DATABASE_DEFAULT AS LoginName, u.Email COLLATE D
        u.IsActive, u.MaxAccessLevel COLLATE DATABASE_DEFAULT AS MaxAccessLevel,
        au.Id AS AuthUserId
 INTO #AdminUsers
-FROM [$(AdminDb)].dbo.ApplicationUsers u
+FROM [$(AdminDb)].[$(AdminSchema)].ApplicationUsers u
 LEFT JOIN [$(AuthDb)].dbo.Users au ON au.LoginName COLLATE DATABASE_DEFAULT = u.Username COLLATE DATABASE_DEFAULT;
 
 SELECT au.LoginName, r.Name COLLATE DATABASE_DEFAULT AS RoleName
 INTO #AdminUserRoles
 FROM #AdminUsers au
-JOIN [$(AdminDb)].dbo.UserRoles ur ON ur.UserId = au.Id
-JOIN [$(AdminDb)].dbo.Roles r      ON r.Id = ur.RoleId;
+JOIN [$(AdminDb)].[$(AdminSchema)].UserRoles ur ON ur.UserId = au.Id
+JOIN [$(AdminDb)].[$(AdminSchema)].Roles r      ON r.Id = ur.RoleId;
 
 SELECT u.LoginName COLLATE DATABASE_DEFAULT AS LoginName, r.Name COLLATE DATABASE_DEFAULT AS RoleName
 INTO #AuthUserRoles
@@ -123,8 +125,8 @@ ORDER BY u.LoginName;
 
 PRINT '== 6. admin-service roles with no auth-service role of the same name';
 SELECT r.Name AS AdminRole, r.IsSystemRole, COUNT(ur.UserId) AS Users
-FROM [$(AdminDb)].dbo.Roles r
-LEFT JOIN [$(AdminDb)].dbo.UserRoles ur ON ur.RoleId = r.Id
+FROM [$(AdminDb)].[$(AdminSchema)].Roles r
+LEFT JOIN [$(AdminDb)].[$(AdminSchema)].UserRoles ur ON ur.RoleId = r.Id
 WHERE NOT EXISTS (SELECT 1 FROM [$(AuthDb)].dbo.Roles ar WHERE ar.Name COLLATE DATABASE_DEFAULT = r.Name COLLATE DATABASE_DEFAULT)
 GROUP BY r.Name, r.IsSystemRole
 ORDER BY r.Name;

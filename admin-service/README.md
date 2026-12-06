@@ -3,7 +3,7 @@
 System administration API for the COG platform: the backend of admin-ui. Users, roles and permissions are **stored in auth-service** (finding #20, phase 4b); admin-service fronts them for admin-ui and keeps system configuration and its own audit log. Replaces the Admin Delphi desktop and the LoginsRoles Delphi desktop.
 
 **Port:** `5030` (http) / `5031` (https)  
-**Database:** `COGDB_Admin` (SQL Server): system configuration and audit log. Its old `ApplicationUsers`, `Roles`, `Permissions`, `UserRoles` and `RolePermissions` tables are no longer read or written; phase 4 step 4 drops them.
+**Database:** `COGDB_Admin` (SQL Server): system configuration and audit log. Users, roles and permissions live in auth-service. Migration `20261207090000_RetireUserAndRoleTables` (finding #20, phase 4b step 4) moved the old `ApplicationUsers`, `Roles`, `Permissions`, `UserRoles` and `RolePermissions` tables, with their rows, to the `admin_backup` schema. They are kept for one release, then dropped; rolling the migration back moves them to `dbo` again, and refuses (error 50031) once they are gone.
 
 ---
 

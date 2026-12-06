@@ -32,11 +32,6 @@ public record UpdateUserRequest(
     IReadOnlyList<int> RoleIds
 );
 
-public record ChangePasswordRequest(
-    string CurrentPassword,
-    string NewPassword
-);
-
 public record ResetPasswordRequest(string NewPassword);
 
 public record UserPagedResult(

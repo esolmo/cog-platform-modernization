@@ -5,7 +5,7 @@
 -- =============================================================================
 SET NOCOUNT ON;
 
-DECLARE @SystemUserId INT = (SELECT TOP 1 Id FROM ApplicationUsers WHERE Username = 'system' ORDER BY Id);
+-- No author: admin-service's users moved to auth-service (finding #20, phase 4b).
 
 -- Helper macro: upsert a config key
 -- (SQL Server lacks native UPSERT for this pattern, using MERGE)
@@ -52,6 +52,6 @@ USING (VALUES
 ON target.[Key] = source.ConfigKey
 WHEN NOT MATCHED THEN
     INSERT ([Key], [Value], Category, Description, IsEncrypted, UpdatedByUserId)
-    VALUES (source.ConfigKey, source.ConfigValue, source.Category, source.Description, source.IsEncrypted, @SystemUserId);
+    VALUES (source.ConfigKey, source.ConfigValue, source.Category, source.Description, source.IsEncrypted, NULL);
 
 PRINT 'System configuration defaults seeded.';

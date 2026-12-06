@@ -12,15 +12,14 @@ database/
 │   ├── alerts-service/
 │   │   └── 001_InitialCreate.sql   — AlertTickets, AlertAttributes, AgentVipSettings
 │   ├── admin-service/
-│   │   └── 001_InitialCreate.sql   — ApplicationUsers, Roles, Permissions, AuditLogs
+│   │   ├── 001_InitialCreate.sql   — ApplicationUsers, Roles, Permissions, AuditLogs
+│   │   └── 002_RetireUserAndRoleTables.sql — moves the user/role tables to admin_backup
 │   ├── lottery-service/
 │   │   └── 001_InitialCreate.sql   — LotteryGames, DrawingDetails, Tickets, Picks
 │   └── betting-service/
 │       └── 001_InitialCreate.sql   — SportTypes, Agents, Games, Customers, Wagers, Lines
 └── seed/
     ├── 01_sport_types.sql           — Legacy sport type codes (FB, BB, BL, etc.) — shared/legacy use
-    ├── 02_admin_permissions.sql     — 17 named permissions (replaces BitPermission bitmask)
-    ├── 03_admin_roles.sql           — System roles + operational roles + permission assignments
     ├── 04_lottery_games.sql         — Pick 3 / Pick 4 games + 7-day rolling drawings
     ├── 05_system_config_defaults.sql — Platform configuration defaults
     └── 06_betting_sport_types.sql   — Sport types for COGDB_Betting (NFL, NBA, MLB, etc.)
@@ -46,10 +45,7 @@ USE CogAuth;       EXEC sp_executesql N'...'; -- or run file via sqlcmd
 USE CogAccounts;   -- etc.
 
 -- 3. Run seed data (against CogAdmin and CogLottery)
-USE CogAdmin;
--- run 02_admin_permissions.sql
--- run 03_admin_roles.sql
-
+-- Roles and permissions are seeded by auth-service's EF migrations (finding #20, phase 4b).
 USE CogLottery;
 -- run 04_lottery_games.sql
 
@@ -70,10 +66,6 @@ sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAccounts \
 # etc...
 
 # Seed data
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAdmin \
-  -i seed/02_admin_permissions.sql
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAdmin \
-  -i seed/03_admin_roles.sql
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogLottery \
   -i seed/04_lottery_games.sql
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAdmin \
@@ -125,4 +117,4 @@ They are dry-run by default (`Apply=0`) and idempotent.
 
 | Script | Fixes |
 | --- | --- |
-| `2026-12_auth-user-reconciliation.sql` | admin-service and auth-service user stores that drifted apart (finding #20, phase 4). Reports every difference; auth-service wins. `Apply=1` creates admin-only users in auth-service as **inactive with an unusable password** (an administrator activates them and resets the password) and fills empty e-mail/name fields. Run it, have the project owner review the report, then apply, before admin-service becomes a facade. |
+| `2026-12_auth-user-reconciliation.sql` | admin-service and auth-service user stores that drifted apart (finding #20, phase 4). Reports every difference; auth-service wins. `Apply=1` creates admin-only users in auth-service as **inactive with an unusable password** (an administrator activates them and resets the password) and fills empty e-mail/name fields. Run it, have the project owner review the report, then apply, before admin-service becomes a facade. `AdminSchema` is `dbo`, or `admin_backup` once `002_RetireUserAndRoleTables` (EF: `RetireUserAndRoleTables`) has moved the tables. |

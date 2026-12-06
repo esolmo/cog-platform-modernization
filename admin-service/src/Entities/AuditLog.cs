@@ -10,7 +10,7 @@ public class AuditLog
     public int UserId { get; set; }
     public string Username { get; set; } = string.Empty;
     public string Action { get; set; } = string.Empty;       // e.g. "user.create", "role.assign"
-    public string EntityType { get; set; } = string.Empty;   // e.g. "ApplicationUser", "Role"
+    public string EntityType { get; set; } = string.Empty;   // e.g. "User", "Role"
     public string EntityId { get; set; } = string.Empty;
     public string? OldValues { get; set; }  // JSON snapshot before change
     public string? NewValues { get; set; }  // JSON snapshot after change
