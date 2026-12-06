@@ -592,7 +592,7 @@ namespace BettingService.Migrations
                     b.Property<int>("LegNumber")
                         .HasColumnType("int");
 
-                    b.Property<decimal>("LineAtTimeOfWager")
+                    b.Property<decimal?>("LineAtTimeOfWager")
                         .HasColumnType("decimal(8,2)");
 
                     b.Property<decimal?>("PointsAtTimeOfWager")

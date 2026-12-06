@@ -13,8 +13,11 @@ public class WagerItem
     public int LegNumber { get; set; }
     public WagerItemType ItemType { get; set; }
     public WagerSide Side { get; set; }
-    /// <summary>The price (American odds) the leg was accepted at.</summary>
-    public decimal LineAtTimeOfWager { get; set; }
+    /// <summary>
+    /// The price (American odds) the leg was accepted at. Null only for a teaser leg on a spread or
+    /// total with no posted price: a teaser is paid from its pay card, never from its legs' prices.
+    /// </summary>
+    public decimal? LineAtTimeOfWager { get; set; }
 
     /// <summary>
     /// The points the leg was accepted at: the home team's spread for a spread leg, the total for

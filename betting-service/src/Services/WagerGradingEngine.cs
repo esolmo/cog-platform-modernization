@@ -121,7 +121,8 @@ internal static class WagerGradingEngine
         // Compound the prices of the legs that won (pushed and no-action legs drop out), rounded
         // toward zero like the to-win quoted at placement (WagerPricing.CalculateWinAmount).
         var oddsProduct = winningItems.Aggregate(1m,
-            (product, item) => product * WagerPricing.ToDecimalOdds(item.LineAtTimeOfWager));
+            (product, item) => product * WagerPricing.ToDecimalOdds(item.LineAtTimeOfWager
+                ?? throw new InvalidOperationException($"Parlay leg {item.Id} has no price; only a teaser leg can be unpriced.")));
         var won = Math.Round(wager.RiskAmount * (oddsProduct - 1m), 2, MidpointRounding.ToZero);
 
         // Never pay more than the to-win accepted: placement may have capped it at the customer's

@@ -36,7 +36,8 @@ public class WagerItemResponse
     public string PeriodDescription { get; set; } = string.Empty;
     public WagerItemType ItemType { get; set; }
     public WagerSide Side { get; set; }
-    public decimal LineAtTimeOfWager { get; set; }
+    /// <summary>The leg's price; null for a teaser leg on a market with no posted price.</summary>
+    public decimal? LineAtTimeOfWager { get; set; }
     /// <summary>Spread (home team's) or total the leg was accepted at; null for a moneyline.</summary>
     public decimal? PointsAtTimeOfWager { get; set; }
     /// <summary>If-bets: what this leg risks when the chain reaches it. Null for other types.</summary>

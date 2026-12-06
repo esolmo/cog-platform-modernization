@@ -105,6 +105,74 @@ public partial class WagerServiceTests
     }
 
     [Fact]
+    public async Task CreateWager_TeaserLeg_OnASpreadWithNoPostedPrice_IsAccepted_AndGraded()
+    {
+        await SeedTeasersAsync();
+        var lines = await _db.LineSets.SingleAsync(l => l.Id == 5);
+        lines.SpreadJuice = null;
+        lines.OverJuice = null;
+        lines.UnderJuice = null;
+        await _db.SaveChangesAsync();
+        var request = Teaser(1, (1, WagerItemType.Spread, WagerSide.Away), (5, WagerItemType.Spread, WagerSide.Home));
+
+        var quote = await _sut.QuoteWagerAsync(request, CancellationToken.None);
+        quote.IsSuccess.Should().BeTrue(quote.Error);
+        quote.Value!.Items.Select(i => i.LineAtTimeOfWager).Should().Equal(-110m, null);
+
+        var placed = await _sut.CreateWagerAsync(request, CancellationToken.None);
+        placed.IsSuccess.Should().BeTrue(placed.Error);
+        placed.Value!.WinAmount.Should().Be(100m, "the pay card prices a teaser, not its legs");
+        placed.Value.Items.OrderBy(i => i.LegNumber).Select(i => (i.LineAtTimeOfWager, i.PointsAtTimeOfWager))
+            .Should().Equal((-110m, -9.5m), ((decimal?)null, -1m));
+
+        // Game 1: home wins by 3 (away +9.5 covers). Game 5: home wins by 4 (home −1 covers).
+        await _sut.GradeGameAsync(1, Scores(Score(1, 20, 17)), CancellationToken.None);
+        await _sut.GradeGameAsync(5, Scores(Score(5, 24, 20)), CancellationToken.None);
+        var graded = await _db.Wagers.AsNoTracking().SingleAsync();
+        graded.Status.Should().Be(WagerStatus.Won);
+        graded.ActualPayout.Should().Be(210m);
+    }
+
+    [Fact]
+    public async Task OnlyATeaser_TakesASpreadWithNoPostedPrice()
+    {
+        await SeedTeasersAsync();
+        var lines = await _db.LineSets.SingleAsync(l => l.Id == 5);
+        lines.SpreadJuice = null;
+        await _db.SaveChangesAsync();
+        WagerItemRequest Spread5() => new() { GamePeriodId = 5, ItemType = WagerItemType.Spread, Side = WagerSide.Home };
+
+        (await _sut.CreateWagerAsync(new CreateWagerRequest
+        {
+            CustomerId = 1, WagerType = WagerType.Straight, RiskAmount = 110m, Items = [Spread5()]
+        }, CancellationToken.None)).ErrorCode.Should().Be("MARKET_NOT_OFFERED");
+        (await _sut.CreateWagerAsync(new CreateWagerRequest
+        {
+            CustomerId = 1, WagerType = WagerType.Parlay, RiskAmount = 110m,
+            Items = [new WagerItemRequest { GamePeriodId = 1, ItemType = WagerItemType.Spread, Side = WagerSide.Home }, Spread5()]
+        }, CancellationToken.None)).ErrorCode.Should().Be("MARKET_NOT_OFFERED");
+        (await _sut.CreateWagerAsync(new CreateWagerRequest
+        {
+            CustomerId = 1, WagerType = WagerType.IfBet, RiskAmount = 110m,
+            Items = [new WagerItemRequest { GamePeriodId = 1, ItemType = WagerItemType.Spread, Side = WagerSide.Home }, Spread5()]
+        }, CancellationToken.None)).ErrorCode.Should().Be("MARKET_NOT_OFFERED");
+        _ledger.Holds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateWager_TeaserLeg_OnASpreadNotOffered_IsStillRefused()
+    {
+        await SeedTeasersAsync();
+        var lines = await _db.LineSets.SingleAsync(l => l.Id == 5);
+        lines.SpreadJuice = null;
+        lines.OfferingSpread = false;
+        await _db.SaveChangesAsync();
+
+        (await _sut.CreateWagerAsync(Teaser(1, (1, WagerItemType.Spread, WagerSide.Away), (5, WagerItemType.Spread, WagerSide.Home)),
+            CancellationToken.None)).ErrorCode.Should().Be("MARKET_NOT_OFFERED");
+    }
+
+    [Fact]
     public async Task CreateWager_Teaser_NotOnTheCustomersOwnList_IsRefused()
     {
         await SeedTeasersAsync();

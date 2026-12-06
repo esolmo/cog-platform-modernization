@@ -48,6 +48,22 @@ public class WagerPricingTests
         WagerPricing.GetLine(lines, WagerItemType.Spread, WagerSide.Home).Error.Should().NotBeNull();
     }
 
+    [Fact]
+    public void GetLine_ForATeaserLeg_DoesNotNeedAPrice_ButStillNeedsTheMarket()
+    {
+        var lines = FullLines();
+        lines.SpreadJuice = null;
+        lines.OverJuice = 50m;   // not American odds: treated as no price
+
+        WagerPricing.GetLine(lines, WagerItemType.Spread, WagerSide.Home, requirePrice: false).Should().Be(((decimal?)null, (string?)null));
+        WagerPricing.GetLine(lines, WagerItemType.Total, WagerSide.Over, requirePrice: false).Should().Be(((decimal?)null, (string?)null));
+        WagerPricing.GetLine(lines, WagerItemType.Total, WagerSide.Under, requirePrice: false).Line.Should().Be(-115m, "a posted price is still recorded");
+
+        lines.OfferingSpread = false;
+        WagerPricing.GetLine(lines, WagerItemType.Spread, WagerSide.Home, requirePrice: false).Error.Should().NotBeNull();
+        WagerPricing.GetLine(lines, WagerItemType.Total, WagerSide.Home, requirePrice: false).Error.Should().NotBeNull("the side must fit the market");
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(50)]

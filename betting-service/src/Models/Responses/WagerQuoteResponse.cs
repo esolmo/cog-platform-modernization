@@ -25,7 +25,8 @@ public class WagerQuoteItemResponse
     public int GamePeriodId { get; set; }
     public WagerItemType ItemType { get; set; }
     public WagerSide Side { get; set; }
-    public decimal LineAtTimeOfWager { get; set; }
+    /// <summary>The leg's price; null for a teaser leg on a market with no posted price.</summary>
+    public decimal? LineAtTimeOfWager { get; set; }
     /// <summary>The points accepted: for a teaser leg, the teased points it is graded at.</summary>
     public decimal? PointsAtTimeOfWager { get; set; }
     /// <summary>If-bets: what this leg risks when the chain reaches it. Null for other types.</summary>

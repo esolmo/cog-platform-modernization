@@ -6,7 +6,9 @@ namespace BettingService.Services;
 /// Prices wagers from the posted lines (American odds). Pure and stateless.
 /// <list type="bullet">
 ///   <item>A leg is accepted only on a market that is offered and has a price; there are no
-///         default prices (previously an unpriced moneyline was accepted at 0).</item>
+///         default prices (previously an unpriced moneyline was accepted at 0). A teaser leg needs
+///         the points but not the price: a teaser pays from its pay card (legacy BetMaker teased
+///         spreads and totals whatever their juice).</item>
 ///   <item>Straight: win = risk × profit factor of the line.</item>
 ///   <item>Parlay: win = risk × (product of the legs' decimal odds − 1), so the stake is not
 ///         counted as winnings and each leg's own price is used.</item>
@@ -30,7 +32,15 @@ public static class WagerPricing
         new HashSet<WagerType> { WagerType.Straight, WagerType.Parlay, WagerType.Teaser, WagerType.IfBet };
 
     /// <summary>The price (American odds) for a leg, or an error when the market is not available.</summary>
-    public static (decimal? Line, string? Error) GetLine(LineSet lineSet, WagerItemType itemType, WagerSide side)
+    /// <param name="lineSet">The lines offered.</param>
+    /// <param name="itemType">The market.</param>
+    /// <param name="side">The side taken.</param>
+    /// <param name="requirePrice">
+    /// False for a teaser leg: the market must be offered, but a missing or invalid price is
+    /// returned as null instead of refusing the leg.
+    /// </param>
+    public static (decimal? Line, string? Error) GetLine(LineSet lineSet, WagerItemType itemType, WagerSide side,
+        bool requirePrice = true)
     {
         var (offered, price, sideIsValid) = itemType switch
         {
@@ -51,7 +61,7 @@ public static class WagerPricing
         if (!offered)
             return (null, $"{itemType} is not offered for this game.");
         if (price is not { } line || !IsValidAmericanOdds(line))
-            return (null, $"{itemType} has no valid price for this game.");
+            return requirePrice ? (null, $"{itemType} has no valid price for this game.") : (null, null);
         return (line, null);
     }
 
