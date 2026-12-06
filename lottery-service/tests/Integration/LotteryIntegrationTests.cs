@@ -65,17 +65,47 @@ public class LotteryIntegrationTests : IAsyncLifetime
         drawings!.Should().NotBeEmpty();
     }
 
+    [Fact]
+    public async Task GetOpenDrawings_ListsOnlyDrawingsThatCanBeBought()
+    {
+        var open = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        var pastCutoff = await _factory.SeedDrawingAsync(LotteryGameType.Pick3, fromNow: TimeSpan.FromMinutes(30)); // cutoff is 60 min
+        var tooFarAhead = await _factory.SeedDrawingAsync(LotteryGameType.Pick3,
+            fromNow: TimeSpan.FromDays(LotteryGameService.MaxAdvancePlayDays + 1));
+
+        var drawings = await _client.GetFromJsonAsync<List<DrawingSummary>>("/api/lottery/games/1/drawings");
+
+        drawings!.Select(d => (long)d.Id).Should().Contain(open.Id)
+            .And.NotContain([pastCutoff.Id, tooFarAhead.Id]);
+    }
+
+    [Fact]
+    public async Task PurchaseTicket_TooFarAhead_Returns422()
+    {
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3,
+            fromNow: TimeSpan.FromDays(LotteryGameService.MaxAdvancePlayDays + 1));
+
+        var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
+        {
+            DrawingDetailId = drawing.Id, DateToPlay = drawing.PlayDate, PickType = 1,
+            Picks = new[] { new { Number1 = 5, Number2 = 5, Number3 = 5, Amount = 1m } }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await response.Content.ReadFromJsonAsync<PurchaseError>())!.Code.Should().Be("DATE_OUT_OF_RANGE");
+    }
+
     // ── POST /api/lottery/tickets ─────────────────────────────────────────────────
 
     [Fact]
     public async Task PurchaseTicket_StraightPick3_Returns201()
     {
-        var drawingId = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
 
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
-            DrawingDetailId = drawingId,
-            DateToPlay = LotteryApiFactory.PlayDate,
+            DrawingDetailId = drawing.Id,
+            DateToPlay = drawing.PlayDate,
             PickType = 1, // Straight
             Picks = new[]
             {
@@ -91,12 +121,12 @@ public class LotteryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task PurchaseTicket_BoxedPick3_ExpandsToSixPermutations()
     {
-        var drawingId = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
 
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
-            DrawingDetailId = drawingId,
-            DateToPlay = LotteryApiFactory.PlayDate,
+            DrawingDetailId = drawing.Id,
+            DateToPlay = drawing.PlayDate,
             PickType = 2, // Boxed
             Picks = new[]
             {
@@ -113,12 +143,12 @@ public class LotteryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task PurchaseTicket_BoxedPick4_Expands24Permutations()
     {
-        var drawingId = await _factory.SeedDrawingAsync(LotteryGameType.Pick4);
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick4);
 
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
-            DrawingDetailId = drawingId,
-            DateToPlay = LotteryApiFactory.PlayDate,
+            DrawingDetailId = drawing.Id,
+            DateToPlay = drawing.PlayDate,
             PickType = 2, // Boxed
             Picks = new[]
             {
@@ -134,12 +164,12 @@ public class LotteryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task PurchaseTicket_ClosedDrawing_Returns422()
     {
-        var drawingId = await _factory.SeedDrawingAsync(LotteryGameType.Pick3, isOpen: false);
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3, isOpen: false);
 
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
-            DrawingDetailId = drawingId,
-            DateToPlay = LotteryApiFactory.PlayDate,
+            DrawingDetailId = drawing.Id,
+            DateToPlay = drawing.PlayDate,
             PickType = 1,
             Picks = new[] { new { Number1 = 5, Number2 = 5, Number3 = 5, Amount = 1m } }
         });
@@ -150,12 +180,12 @@ public class LotteryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task PurchaseTicket_ForAnotherDayThanTheDrawings_Returns422_AndStoresNothing()
     {
-        var drawingId = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
 
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
-            DrawingDetailId = drawingId,
-            DateToPlay = LotteryApiFactory.PlayDate.AddDays(1),
+            DrawingDetailId = drawing.Id,
+            DateToPlay = drawing.PlayDate.AddDays(1),
             PickType = 1,
             Picks = new[] { new { Number1 = 5, Number2 = 5, Number3 = 5, Amount = 1m } }
         });
@@ -170,14 +200,14 @@ public class LotteryIntegrationTests : IAsyncLifetime
     public async Task PurchaseTicket_ByAgentLogin_Returns403()
     {
         // An agent's domain_id is an agent id, never a customer id (review finding #10).
-        var drawingId = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
         using var agentClient = _factory.CreateClient();
         agentClient.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _factory.GenerateTestJwt("Agent", "Agent"));
 
         var response = await agentClient.PostAsJsonAsync("/api/lottery/tickets", new
         {
-            DrawingDetailId = drawingId, DateToPlay = LotteryApiFactory.PlayDate, PickType = 1,
+            DrawingDetailId = drawing.Id, DateToPlay = drawing.PlayDate, PickType = 1,
             Picks = new[] { new { Number1 = 1, Number2 = 2, Number3 = 3, Amount = 1m } }
         });
 
@@ -189,7 +219,7 @@ public class LotteryIntegrationTests : IAsyncLifetime
     {
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets/preview", new
         {
-            DrawingDetailId = 1, DateToPlay = LotteryApiFactory.PlayDate, PickType = 2,
+            DrawingDetailId = 1, DateToPlay = DateTime.UtcNow.Date, PickType = 2,
             Picks = new[] { new { Number1 = 1, Number2 = 2, Number3 = 3, Amount = 6m } }
         });
 
@@ -202,10 +232,10 @@ public class LotteryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task GetCustomerTickets_Returns200()
     {
-        var drawingId = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
         await _client.PostAsJsonAsync("/api/lottery/tickets", new
         {
-            DrawingDetailId = drawingId, DateToPlay = LotteryApiFactory.PlayDate, PickType = 1,
+            DrawingDetailId = drawing.Id, DateToPlay = drawing.PlayDate, PickType = 1,
             Picks = new[] { new { Number1 = 7, Number2 = 7, Number3 = 7, Amount = 2m } }
         });
 
@@ -275,9 +305,6 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         });
     }
 
-    /// <summary>The day an open seeded drawing (now + 4h) takes place, even late in the UTC day.</summary>
-    public static DateTime PlayDate => DateTime.UtcNow.AddHours(4).Date;
-
     public const string TestSigningKey = Cog.ServiceDefaults.Security.JwtSigningKeyGuard.DevelopmentSigningKey;
 
     private sealed class ApprovingLedger : IAccountsLedgerClient
@@ -328,7 +355,14 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await db.Database.MigrateAsync(); // runs seed: Pick3 (Id=1) + Pick4 (Id=2)
     }
 
-    public async Task<long> SeedDrawingAsync(LotteryGameType gameType, bool isOpen = true)
+    /// <summary>A seeded drawing and the date a ticket for it must name (its UTC day).</summary>
+    public sealed record SeededDrawing(long Id, DateTime PlayDate);
+
+    /// <summary>
+    /// Seeds a drawing at now + <paramref name="fromNow"/> (default: 4 hours when open, 1 hour ago
+    /// when not), with a 60-minute sales cutoff.
+    /// </summary>
+    public async Task<SeededDrawing> SeedDrawingAsync(LotteryGameType gameType, bool isOpen = true, TimeSpan? fromNow = null)
     {
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<LotteryDbContext>();
@@ -340,13 +374,13 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             LotteryGameId = gameId,
             Name = $"{gameType} Drawing {n}",
             // Purchasing requires DrawingDate > now (see LotteryGameService.PurchaseTicketAsync)
-            DrawingDate = isOpen ? now.AddHours(4) : now.AddHours(-1),
+            DrawingDate = now + (fromNow ?? (isOpen ? TimeSpan.FromHours(4) : TimeSpan.FromHours(-1))),
             TimeZoneId = "UTC",
             MinutesToDraw = 60,
             IsActive = true
         };
         db.DrawingDetails.Add(drawing);
         await db.SaveChangesAsync();
-        return drawing.Id;
+        return new SeededDrawing(drawing.Id, drawing.DrawingDate.Date);
     }
 }

@@ -14,21 +14,26 @@ Pick3 and Pick4 lottery ticket service for the COG platform. Handles drawing man
 | Method | Route | Auth | Description |
 |---|---|---|---|
 | `GET` | `/api/lottery/games` | Bearer | List available lottery games (Pick3, Pick4) |
+| `GET` | `/api/lottery/games/{id}` | Bearer | Get one game |
 
 ### Drawings
 
 | Method | Route | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/lottery/drawings` | Bearer | List drawings (`?open=true` for open only) |
-| `POST` | `/api/lottery/drawings` | Bearer | Create a new drawing |
+| `GET` | `/api/lottery/games/{id}/drawings` | Bearer | The game's drawings that can be bought now: active, before the sales cutoff, at most 7 days ahead |
+
+Drawings are created by the database seed (`database/seed/04_lottery_games.sql`); the API has no endpoint to create them.
 
 ### Tickets
 
 | Method | Route | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/lottery/tickets` | Bearer | Purchase a ticket |
-| `GET` | `/api/lottery/tickets/{customerId}` | Bearer | Get all tickets for a customer |
-| `GET` | `/api/lottery/tickets/{customerId}/{ticketId}` | Bearer | Get ticket detail |
+| `POST` | `/api/lottery/tickets` | Bearer (customer) | Purchase a ticket |
+| `POST` | `/api/lottery/tickets/preview` | Bearer | Expand picks (boxed permutations, cost) without buying |
+| `GET` | `/api/lottery/tickets/my` | Bearer (customer) | The caller's tickets |
+| `GET` | `/api/lottery/tickets/{id}` | Bearer | Ticket detail (customers see only their own) |
+
+A refused purchase returns `{ error, code }`: 404 `DRAWING_NOT_FOUND`; 422 `DRAWING_EXPIRED`, `SALES_CLOSED`, `PLAY_DATE_MISMATCH`, `DATE_OUT_OF_RANGE`, `INSUFFICIENT_BALANCE`, `LEDGER_REJECTED`; 503 `ACCOUNTS_UNAVAILABLE`; 400 `INVALID_REQUEST`.
 
 ### Health
 
@@ -166,4 +171,6 @@ docker run -p 5060:8080 \
 - **Closed drawing guard** — `POST /api/lottery/tickets` checks `Drawing.IsOpen` and `Drawing.CutoffTime` before inserting. Returns HTTP 422 with a problem detail if the drawing is not accepting tickets.
 - **Balance check** — ticket purchase calls `accounts-service` to verify the customer has sufficient available credit before inserting the ticket.
 - **Play date must match the drawing** — each drawing is one dated draw (UTC). `DateToPlay` must be that draw's UTC date (a time of day is ignored; a value with an offset is converted to UTC first), otherwise the purchase is refused with HTTP 422 and code `PLAY_DATE_MISMATCH`, before any money is taken. The ticket's `DateToPlay` and `EventDate` are the drawing's own date and time.
+  - *Why UTC and not the drawing's `TimeZoneId`:* the drawings list, lottery-ui ("Play Date (UTC)") and this check all use the UTC day. The seeded draws (11:00, 16:30 and 22:00 UTC) fall on the same day in UTC and in `America/New_York`. A draw after 00:00 UTC (8 pm New York time) would have a different UTC day than its local day; adding one means comparing in the drawing's own zone, on the server and in the UI together.
+  - Tickets sold before this rule may name another day; `database/repair/2026-12_lottery-ticket-play-date-audit.sql` lists and corrects them.
 - **Number4 default** — `LotteryPickEntries.Number4` defaults to `0` for Pick3 entries to keep a single table structure for both game types.

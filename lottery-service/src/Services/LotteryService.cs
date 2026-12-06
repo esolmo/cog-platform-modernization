@@ -26,12 +26,19 @@ public class LotteryGameService(
     public const decimal MaxPickAmount  = 1_000m;
     public const int MaxTicketsPerQuery = 500;
 
+    /// <summary>
+    /// The drawings a ticket can be bought for right now: active, sales not yet closed, and no
+    /// more than <see cref="MaxAdvancePlayDays"/> days ahead (the same rules as a purchase).
+    /// </summary>
     public async Task<List<DrawingDetailDto>> GetAvailableDrawingsAsync(int gameId, CancellationToken ct = default)
     {
         var now = clock.GetUtcNow().UtcDateTime;
+        var horizon = now.Date.AddDays(MaxAdvancePlayDays + 1); // first day that is too far ahead
         return await db.DrawingDetails
             .Include(d => d.LotteryGame)
-            .Where(d => d.LotteryGameId == gameId && d.IsActive && d.DrawingDate.AddMinutes(-d.MinutesToDraw) > now) // still on sale
+            .Where(d => d.LotteryGameId == gameId && d.IsActive
+                        && d.DrawingDate.AddMinutes(-d.MinutesToDraw) > now // still on sale
+                        && d.DrawingDate < horizon)
             .OrderBy(d => d.DrawingDate)
             .Select(d => new DrawingDetailDto(
                 d.Id,

@@ -30,7 +30,8 @@ public class TicketsController(ILotteryService lotteryService) : ControllerBase
             return result.ErrorCode switch
             {
                 "DRAWING_NOT_FOUND"    => NotFound(new { error = result.Error, code = result.ErrorCode }),
-                "DRAWING_EXPIRED" or "SALES_CLOSED" or "PLAY_DATE_MISMATCH" or "INSUFFICIENT_BALANCE" or "LEDGER_REJECTED"
+                "DRAWING_EXPIRED" or "SALES_CLOSED" or "PLAY_DATE_MISMATCH" or "DATE_OUT_OF_RANGE"
+                    or "INSUFFICIENT_BALANCE" or "LEDGER_REJECTED"
                                        => UnprocessableEntity(new { error = result.Error, code = result.ErrorCode }),
                 "ACCOUNTS_UNAVAILABLE" => StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = result.Error, code = result.ErrorCode }),
                 _                      => BadRequest(new { error = result.Error, code = result.ErrorCode })

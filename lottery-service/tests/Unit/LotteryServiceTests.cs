@@ -61,6 +61,31 @@ public class LotteryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAvailableDrawings_StopsAtTheAdvancePurchaseLimit()
+    {
+        var lastDay = Now.Date.AddDays(LotteryGameService.MaxAdvancePlayDays);
+        _db.DrawingDetails.AddRange(
+            new DrawingDetail
+            {
+                Id = 5, LotteryGameId = 1, Name = "Last Bookable Draw",
+                DrawingDate = lastDay.AddHours(23).AddMinutes(59), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
+            },
+            new DrawingDetail
+            {
+                Id = 6, LotteryGameId = 1, Name = "Too Far Draw",
+                DrawingDate = lastDay.AddDays(1), TimeZoneId = "UTC", MinutesToDraw = 5, IsActive = true
+            });
+        await _db.SaveChangesAsync();
+
+        var drawings = await _service.GetAvailableDrawingsAsync(1);
+
+        drawings.Should().Contain(d => d.Name == "Last Bookable Draw");
+        drawings.Should().NotContain(d => d.Name == "Too Far Draw");
+        (await _service.PurchaseTicketAsync(1, 10, new PurchaseRequest(5, lastDay, PickType.Straight,
+            [new PickRequest(1, 2, 3, 0, 5m)]))).IsSuccess.Should().BeTrue("every listed drawing can be bought");
+    }
+
+    [Fact]
     public async Task PurchaseTicket_WithSufficientBalance_Succeeds()
     {
         var request = new PurchaseRequest(
