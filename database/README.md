@@ -76,7 +76,8 @@ sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAdmin \
 # Betting service schema + sport type seed
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
   -i migrations/betting-service/001_InitialCreate.sql
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting   -i migrations/betting-service/002_AddPointsAtTimeOfWager.sql
+sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
+  -i migrations/betting-service/002_AddPointsAtTimeOfWager.sql
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS \
   -i seed/06_betting_sport_types.sql   # uses USE COGDB_Betting internally
 ```
