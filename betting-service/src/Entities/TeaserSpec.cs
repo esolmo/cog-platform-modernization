@@ -17,6 +17,12 @@ public class TeaserSpec
 
     /// <summary>A suspended teaser cannot be placed; wagers already accepted are not affected.</summary>
     public bool IsSuspended { get; set; }
+
+    /// <summary>
+    /// Offered to every customer without a teaser list of its own (legacy
+    /// <c>TeaserSpecs.BaseOfferingFlag</c>, which seeded each new customer's <c>CustTeaser</c> rows).
+    /// </summary>
+    public bool IsBaseOffering { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<TeaserSportRule> SportRules { get; set; } = new List<TeaserSportRule>();

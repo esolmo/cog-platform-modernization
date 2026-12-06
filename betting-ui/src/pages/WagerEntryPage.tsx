@@ -46,11 +46,22 @@ export function WagerEntryPage(): React.ReactElement {
   })
 
   const wagerType = watch('wagerType')
+  const enteredCustomerId = Number(watch('customerId'))
+  const teaserCustomerId = Number.isInteger(enteredCustomerId) && enteredCustomerId > 0 ? enteredCustomerId : null
+  // Only the teasers offered to this customer (its own list, or the base offering).
   const teasers = useQuery({
-    queryKey: ['teasers'],
-    queryFn: bettingApi.getTeasers,
-    enabled: wagerType === 'Teaser',
+    queryKey: ['customerTeasers', teaserCustomerId],
+    queryFn: () => bettingApi.getCustomerTeasers(teaserCustomerId ?? 0),
+    enabled: wagerType === 'Teaser' && teaserCustomerId !== null,
   })
+  const teaserPlaceholder =
+    teaserCustomerId === null
+      ? 'Enter the customer first'
+      : teasers.isLoading
+        ? 'Loading teasers…'
+        : teasers.data?.offered.length === 0
+          ? 'No teasers are offered to this customer'
+          : 'Pick a teaser'
 
   const onSubmit = (values: FormValues): void => {
     if (values.wagerType === 'Teaser' && items.some((i) => i.itemType !== 'Spread' && i.itemType !== 'Total')) {
@@ -135,8 +146,8 @@ export function WagerEntryPage(): React.ReactElement {
               {...register('teaserId')}
               className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
             >
-              <option value="">{teasers.isLoading ? 'Loading teasers…' : 'Pick a teaser'}</option>
-              {teasers.data?.map((teaser) => (
+              <option value="">{teaserPlaceholder}</option>
+              {teasers.data?.offered.map((teaser) => (
                 <option key={teaser.id} value={teaser.id}>
                   {teaser.name} ({teaser.minPicks === teaser.maxPicks ? teaser.minPicks : `${teaser.minPicks}–${teaser.maxPicks}`} teams)
                 </option>

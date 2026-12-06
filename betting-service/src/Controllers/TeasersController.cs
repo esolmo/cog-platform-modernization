@@ -50,6 +50,16 @@ public class TeasersController(ITeaserService teaserService) : ControllerBase
             : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
+    [HttpPut("{id:int}/base-offering")]
+    [Authorize(Roles = "LinesManager,Admin")]
+    [ProducesResponseType(typeof(TeaserResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetBaseOffering(int id, [FromBody] SetTeaserBaseOfferingRequest request, CancellationToken cancellationToken)
+    {
+        var result = await teaserService.SetBaseOfferingAsync(id, request.BaseOffering, cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
+    }
+
     [HttpPut("{id:int}/suspended")]
     [Authorize(Roles = "LinesManager,Admin")]
     [ProducesResponseType(typeof(TeaserResponse), StatusCodes.Status200OK)]

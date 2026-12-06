@@ -17,8 +17,19 @@ export interface Teaser {
   minPicks: number
   maxPicks: number
   isSuspended: boolean
+  /** Offered to customers without a teaser list of their own. */
+  isBaseOffering: boolean
   sportRules: { sportTypeId: number; itemType: WagerItemType; points: number }[]
   payCard: { legsPicked: number; legsWon: number; price: number }[]
+}
+
+/** GET /customers/{id}/teasers: the teasers one customer can place now. */
+export interface CustomerTeasers {
+  customerId: number
+  /** True: only the customer's own list; false: the base offering. */
+  hasOwnList: boolean
+  listedTeaserIds: number[]
+  offered: Teaser[]
 }
 
 /** A teaser's terms as accepted with a wager: the price by number of legs won. */

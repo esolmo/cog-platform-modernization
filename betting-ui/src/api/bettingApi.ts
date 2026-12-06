@@ -6,6 +6,7 @@ import type {
   CreateGameRequest,
   CreateSportTypeRequest,
   CreateWagerRequest,
+  CustomerTeasers,
   Game,
   GamePeriod,
   PagedResult,
@@ -44,9 +45,15 @@ export const bettingApi = {
     return data
   },
 
-  /** The teasers offered (suspended ones are left out). */
+  /** Every teaser not suspended, whoever it is offered to. */
   getTeasers: async (): Promise<Teaser[]> => {
     const { data } = await apiClient.get<Teaser[]>('/teasers')
+    return data
+  },
+
+  /** The teasers this customer can place: its own list, or the base offering. */
+  getCustomerTeasers: async (customerId: number): Promise<CustomerTeasers> => {
+    const { data } = await apiClient.get<CustomerTeasers>(`/customers/${customerId}/teasers`)
     return data
   },
 

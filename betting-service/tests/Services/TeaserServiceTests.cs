@@ -1,16 +1,23 @@
 using BettingService.Data;
 using BettingService.Entities;
+using BettingService.Models.Requests;
 using BettingService.Services;
+using Cog.ServiceDefaults.Security;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BettingService.Tests.Services;
 
-public class TeaserServiceTests : IDisposable
+/// <summary>
+/// Directory: master agent 1 → agent 2; unrelated agent 9. Customer 1 under agent 2, customer 3 under agent 9.
+/// </summary>
+public partial class TeaserServiceTests : IDisposable
 {
     private readonly BettingDbContext _db;
     private readonly TeaserService _sut;
+    private readonly TestPrincipalAccessor _principal = new();
+    private readonly FakeAccountsDirectory _directory = new();
 
     public TeaserServiceTests()
     {
@@ -18,9 +25,13 @@ public class TeaserServiceTests : IDisposable
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var mapper = new AutoMapper.MapperConfiguration(
             c => c.AddProfile<BettingService.Mapping.BettingMappingProfile>(), NullLoggerFactory.Instance).CreateMapper();
-        var principal = new TestPrincipalAccessor();
-        principal.SetAdmin();
-        _sut = new TeaserService(_db, mapper, principal, NullLogger<TeaserService>.Instance);
+        _principal.SetAdmin();
+        _directory.AddAgent(1).AddAgent(2, parentAgentId: 1).AddAgent(9)
+            .AddCustomer(1, "cust1", agentId: 2)
+            .AddCustomer(3, "cust3", agentId: 9);
+        _sut = new TeaserService(_db, mapper, _principal,
+            new BettingAccessService(_directory, NullLogger<BettingAccessService>.Instance), _directory,
+            NullLogger<TeaserService>.Instance);
 
         _db.SportTypes.Add(new SportType { Id = 1, Name = "Football", Code = "FB" });
         _db.SaveChanges();

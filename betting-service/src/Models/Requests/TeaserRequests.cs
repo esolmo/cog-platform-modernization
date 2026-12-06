@@ -11,6 +11,9 @@ public class CreateTeaserRequest
     public TeaserTieRule Ties { get; set; }
     public int MinPicks { get; set; }
     public int MaxPicks { get; set; }
+
+    /// <summary>Offered to customers without a teaser list of their own (default true).</summary>
+    public bool IsBaseOffering { get; set; } = true;
     public List<TeaserSportRuleRequest> SportRules { get; set; } = [];
     public List<TeaserPayCardEntryRequest> PayCard { get; set; } = [];
 }
@@ -34,6 +37,31 @@ public class TeaserPayCardEntryRequest
 public class SetTeaserSuspendedRequest
 {
     public bool Suspended { get; set; }
+}
+
+public class SetTeaserBaseOfferingRequest
+{
+    public bool BaseOffering { get; set; }
+}
+
+/// <summary>The teasers one customer is offered instead of the base offering. An empty list offers none.</summary>
+public class SetCustomerTeasersRequest
+{
+    public List<int> TeaserIds { get; set; } = [];
+}
+
+public class SetCustomerTeasersRequestValidator : AbstractValidator<SetCustomerTeasersRequest>
+{
+    /// <summary>More than any book offers; it bounds the request.</summary>
+    public const int MaxTeasers = 200;
+
+    public SetCustomerTeasersRequestValidator()
+    {
+        RuleFor(x => x.TeaserIds).Cascade(CascadeMode.Stop).NotNull()
+            .Must(ids => ids.Count <= MaxTeasers).WithMessage($"A customer can be offered at most {MaxTeasers} teasers.")
+            .Must(ids => ids.Distinct().Count() == ids.Count).WithMessage("A teaser is listed more than once.");
+        RuleForEach(x => x.TeaserIds).GreaterThan(0);
+    }
 }
 
 public class CreateTeaserRequestValidator : AbstractValidator<CreateTeaserRequest>

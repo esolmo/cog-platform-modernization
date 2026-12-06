@@ -207,7 +207,7 @@ public class WagerService(
     /// customer's agent offers (its shade, if any). Placing and quoting share it, so a quote is
     /// exactly what placing the same wager now would accept.
     /// <list type="bullet">
-    ///   <item>Teaser: the teaser must be offered and take this many legs; each leg's sport and
+    ///   <item>Teaser: the teaser must be offered to this customer (<see cref="TeaserOffering"/>) and take this many legs; each leg's sport and
     ///         market must be teasable; its points are teased; the price is the pay card's for all
     ///         legs winning, and the card for this many legs is recorded with the wager.</item>
     ///   <item>If-bet: every leg risks the stake and wins its straight price. The stake is also
@@ -250,12 +250,13 @@ public class WagerService(
         if (request.WagerType == WagerType.Teaser)
         {
             var legCount = request.Items.Count;
-            teaser = await db.TeaserSpecs.AsNoTracking()
+            // Unknown, suspended, and not offered to this customer all answer the same.
+            teaser = await db.OfferedTo(customer.Id).AsNoTracking()
                 .Include(t => t.SportRules)
                 .Include(t => t.PayCard.Where(p => p.LegsPicked == legCount))
                 .FirstOrDefaultAsync(t => t.Id == request.TeaserId, ct);
-            if (teaser is null || teaser.IsSuspended)
-                return Refuse("TEASER_NOT_OFFERED", "This teaser is not offered.");
+            if (teaser is null)
+                return Refuse("TEASER_NOT_OFFERED", "This teaser is not offered to this customer.");
             if (legCount < teaser.MinPicks || legCount > teaser.MaxPicks)
                 return Refuse("TEASER_LEG_COUNT", $"The {teaser.Name} teaser takes {teaser.MinPicks}–{teaser.MaxPicks} legs.");
         }
