@@ -85,6 +85,9 @@ jobs:
           BUILD=0 nohup node scripts/e2e/start-services.mjs > start-services.out 2>&1 &
           echo "started"
 
+      - name: Seed script unit tests
+        run: node --test "scripts/**/*.test.mjs"
+
       - name: Seed E2E fixtures
         env:
           SQL_CONTAINER: ${{ job.services.mssql.id }}
@@ -121,6 +124,19 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: reports-ui
         run: npx playwright test
+
+      # The docker-compose demo's data (scripts/demo/seed-demo.mjs), against the same stack after
+      # every suite has run (its agents, players and games would change what the suites see).
+      # Run twice: the second run must change nothing.
+      - name: Demo seed
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          node scripts/demo/seed-demo.mjs
+          node scripts/demo/seed-demo.mjs | tee demo-seed-rerun.out
+          if grep -E '\[demo\] (created|set) ' demo-seed-rerun.out; then
+            echo "::error::the demo seed is not idempotent (see the lines above)"; exit 1
+          fi
 
       - name: Upload Playwright reports
         if: failure()

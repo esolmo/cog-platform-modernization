@@ -36,145 +36,18 @@
 //   SKIP_SQL=1  skip the SQL steps (API fixtures only)
 // =============================================================================
 
-import { spawnSync } from 'node:child_process'
-import { appendFileSync, readFileSync } from 'node:fs'
-import http from 'node:http'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-
-const urls = {
-  auth: process.env.AUTH_URL ?? 'http://localhost:5010',
-  accounts: process.env.ACCOUNTS_URL ?? 'http://localhost:5020',
-  betting: process.env.BETTING_URL ?? 'http://localhost:5050',
-  lottery: process.env.LOTTERY_URL ?? 'http://localhost:5060',
-}
+import { appendFileSync } from 'node:fs'
+import { api, findAuthUser, itemsOf, login, loginAdmin, makeLog, runSqlFile, urls, waitForServices } from '../lib/seed-client.mjs'
 
 const E2E_PASSWORD = 'P@ssw0rd!'
-const ADMIN = { loginName: 'admin', password: 'Admin123!' }
 const AGENT_LOGIN = 'agent1'
 const CUSTOMER_LOGIN = 'seedcust1'
 const CUSTOMER_CREDIT_LIMIT = 1000
 const LOTTERY_MANAGER_LOGIN = 'lotterymgr1'
 
-const log = (msg) => console.log(`[seed] ${msg}`)
-
-// ─── HTTP helpers ────────────────────────────────────────────────────────────
-
-// Uses node:http rather than fetch(): lottery-service's dev port 5060 is on the
-// WHATWG fetch "bad ports" list (SIP), so fetch() refuses to connect to it.
-function httpRequest(method, url, { headers = {}, body } = {}) {
-  return new Promise((resolvePromise, reject) => {
-    const req = http.request(url, { method, headers }, (res) => {
-      let text = ''
-      res.setEncoding('utf8')
-      res.on('data', (chunk) => (text += chunk))
-      res.on('end', () => resolvePromise({ status: res.statusCode, text }))
-    })
-    req.on('error', reject)
-    if (body !== undefined) req.write(body)
-    req.end()
-  })
-}
-
-async function api(method, url, { token, body, allow = [] } = {}) {
-  const { status, text } = await httpRequest(method, url, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const data = text ? safeJson(text) : null
-  const ok = status >= 200 && status < 300
-  if (!ok && !allow.includes(status)) {
-    throw new Error(`${method} ${url} -> ${status}: ${text.slice(0, 500)}`)
-  }
-  return { status, data }
-}
-
-function safeJson(text) {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return text
-  }
-}
-
-const itemsOf = (data) => (Array.isArray(data) ? data : (data?.items ?? []))
-
-async function waitForService(name, baseUrl, timeoutMs = 300_000) {
-  const deadline = Date.now() + timeoutMs
-  // /health is not guaranteed on every service; any HTTP answer means Kestrel is up.
-  for (;;) {
-    try {
-      await httpRequest('GET', `${baseUrl}/health`)
-      log(`${name} is up (${baseUrl})`)
-      return
-    } catch {
-      if (Date.now() > deadline) throw new Error(`${name} did not come up at ${baseUrl}`)
-      await new Promise((r) => setTimeout(r, 2000))
-    }
-  }
-}
-
-async function login(loginName, password) {
-  const { status, data } = await api('POST', `${urls.auth}/api/auth/login`, {
-    body: { loginName, password },
-    allow: [400, 401],
-  })
-  return status === 200 ? data.accessToken : null
-}
-
-// Retries login until the EF migration that seeds the admin user has run.
-async function loginAdmin(timeoutMs = 60_000) {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    const token = await login(ADMIN.loginName, ADMIN.password).catch(() => null)
-    if (token) return token
-    if (Date.now() > deadline) throw new Error('admin login failed - has auth-service applied its migrations?')
-    await new Promise((r) => setTimeout(r, 2000))
-  }
-}
-
-// ─── SQL helpers ─────────────────────────────────────────────────────────────
-
-function sqlcmdArgv() {
-  if (process.env.SQLCMD) return process.env.SQLCMD.split(' ').filter(Boolean)
-  const container = process.env.SQL_CONTAINER ?? 'cog-sql'
-  const saPassword = process.env.SA_PASSWORD ?? 'YourStrong!Passw0rd'
-  return ['docker', 'exec', '-i', container, '/opt/mssql-tools18/bin/sqlcmd',
-    '-S', 'localhost', '-U', 'sa', '-P', saPassword, '-C', '-b']
-}
-
-function runSqlFile(relativePath, database) {
-  const sql = readFileSync(resolve(repoRoot, relativePath), 'utf8')
-  const [cmd, ...args] = sqlcmdArgv()
-  if (database) args.push('-d', database)
-  // MSYS_NO_PATHCONV stops Git Bash on Windows from mangling /opt/... paths.
-  const result = spawnSync(cmd, args, {
-    input: sql,
-    encoding: 'utf8',
-    env: { ...process.env, MSYS_NO_PATHCONV: '1' },
-  })
-  if (result.status !== 0) {
-    throw new Error(`sqlcmd failed for ${relativePath}:\n${result.stdout}\n${result.stderr ?? result.error}`)
-  }
-  log(`applied ${relativePath}${database ? ` (${database})` : ''}`)
-}
+const log = makeLog('seed')
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
-
-async function findAuthUser(adminToken, loginName) {
-  for (let page = 1; ; page++) {
-    const { data } = await api('GET', `${urls.auth}/api/users?page=${page}&pageSize=100`, { token: adminToken })
-    const items = itemsOf(data)
-    const match = items.find((u) => u.loginName?.toLowerCase() === loginName.toLowerCase())
-    if (match) return match
-    if (items.length < 100) return null
-  }
-}
 
 async function seedAgent(adminToken) {
   const { data: agents } = await api('GET', `${urls.accounts}/api/agents`, { token: adminToken })
@@ -353,7 +226,7 @@ async function seedGame(adminToken) {
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 async function main() {
-  for (const [name, url] of Object.entries(urls)) await waitForService(`${name}-service`, url)
+  await waitForServices()
 
   if (!process.env.SKIP_SQL) {
     // Tables are created by each service's EF migrations at startup; these add data.
