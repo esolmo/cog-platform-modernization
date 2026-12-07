@@ -57,7 +57,7 @@ Create a `.env.local` file if you need to override the default Vite proxy target
 | `npm run preview` | Serve production build locally |
 | `npm test` | Run Vitest unit tests |
 | `npm run test:watch` | Vitest in watch mode |
-| `npm run test:coverage` | Unit tests with coverage report |
+| `npm run test:coverage` | Unit tests with coverage; fails below 90% (lines, statements, functions, branches). CI runs this |
 | `npm run lint` | ESLint (zero warnings policy) |
 | `npm run type-check` | TypeScript type check |
 
@@ -66,13 +66,22 @@ Create a `.env.local` file if you need to override the default Vite proxy target
 ## Testing
 
 ```bash
-npm test
+npm test                # 52 tests
+npm run test:coverage   # what CI runs: fails below 90%
 ```
 
-Unit tests (11 total across 3 describe blocks):
-- **LoginPage** — renders form, validates empty submit, calls auth API on valid input
-- **SetupPage** — renders form, disables submit until 2+ chars, calls register API
-- **CasinoLobbyPage** — shows balance cards, opens transfer modal, redirects to `/setup` on 404
+The tests cover the happy path and the edge cases and failures:
+- **CasinoLobbyPage:**
+  - balances and playthrough;
+  - an unregistered player is sent to `/setup` without a retry;
+  - any other session failure is retried twice, then reported;
+  - deposits and withdrawals; amounts that are empty, zero or negative are refused;
+  - a declined transfer, with or without a reason;
+  - service, ProblemDetails and network errors;
+  - pending state; closing the dialog.
+- **LoginPage and SetupPage:** the service's reason or a generic message; a missing customer id; trimmed nicknames; pending state.
+- **`casinoApi.test.ts`:** the client through a fake transport, covering the bearer token and every endpoint's method, URL and body.
+- **`appRoutes.test.tsx`:** anonymous redirects, `/` and unknown paths, the layout's active link and sign-out.
 
 ---
 
@@ -81,18 +90,19 @@ Unit tests (11 total across 3 describe blocks):
 ```
 src/
 ├── api/
-│   ├── client.ts          # Axios instance (JWT interceptor, 401 → clearAuth)
-│   └── casinoApi.ts       # Session, balance, register, transfer API functions
+│   └── casinoApi.ts       # Axios instance (bearer token) + session, balance, register, transfer calls
+├── lib/
+│   └── apiError.ts        # The service's reason for a refusal ({ error } or ProblemDetails title)
 ├── pages/
 │   ├── LoginPage.tsx
 │   ├── SetupPage.tsx      # Nickname registration
-│   └── CasinoLobbyPage.tsx
-├── store/
-│   └── authStore.ts       # Zustand (accessToken, loginName, customerId)
+│   ├── CasinoLobbyPage.tsx
+│   └── __tests__/
+├── stores/
+│   └── authStore.ts       # Zustand (accessToken, loginName, customerId), in sessionStorage
 ├── App.tsx                # Routes + RequireAuth guard
 ├── main.tsx               # Entry point (QueryClientProvider + BrowserRouter)
-└── test/
-    └── setup.ts           # @testing-library/jest-dom
+└── test/                  # setup, api client, routes, token storage
 ```
 
 ---

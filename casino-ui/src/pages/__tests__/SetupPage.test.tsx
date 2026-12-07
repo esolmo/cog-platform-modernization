@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SetupPage } from '../SetupPage'
+import { AxiosError, AxiosHeaders } from 'axios'
 import * as casinoApiModule from '@/api/casinoApi'
 
 const mockNavigate = vi.fn()
@@ -18,6 +19,13 @@ function renderPage() {
       <SetupPage />
     </MemoryRouter>
   )
+}
+
+function refused(status: number, data: unknown): AxiosError {
+  const headers = new AxiosHeaders()
+  return new AxiosError('Request failed', 'ERR_BAD_REQUEST', { headers }, null, {
+    status, statusText: '', headers, config: { headers }, data,
+  })
 }
 
 describe('SetupPage', () => {
@@ -53,9 +61,9 @@ describe('SetupPage', () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/casino', { replace: true }))
   })
 
-  it('shows error on registration failure', async () => {
+  it("shows the service's reason when registration is refused", async () => {
     vi.spyOn(casinoApiModule.casinoApi, 'register').mockRejectedValueOnce(
-      new Error('Nickname already taken')
+      refused(400, { error: 'Nickname already taken', code: 'DUPLICATE_NICKNAME' })
     )
 
     renderPage()
@@ -65,5 +73,28 @@ describe('SetupPage', () => {
     await waitFor(() =>
       expect(screen.getByText('Nickname already taken')).toBeInTheDocument()
     )
+  })
+
+  it('shows a generic message when the failure carries no reason', async () => {
+    vi.spyOn(casinoApiModule.casinoApi, 'register').mockRejectedValueOnce(new Error('Network Error'))
+
+    renderPage()
+    fireEvent.change(screen.getByLabelText(/nickname/i), { target: { value: 'Somebody' } })
+    fireEvent.click(screen.getByRole('button', { name: /enter the casino/i }))
+
+    expect(await screen.findByText('Registration failed. Please try again.')).toBeInTheDocument()
+    expect(mockNavigate).not.toHaveBeenCalled()
+  })
+
+  it('trims the nickname before registering', async () => {
+    const register = vi.spyOn(casinoApiModule.casinoApi, 'register').mockResolvedValueOnce({
+      customerId: 'C1', nickname: 'Spaced', externalPlayerId: 'ext1', registeredAt: '2026-01-01T00:00:00Z',
+    })
+
+    renderPage()
+    fireEvent.change(screen.getByLabelText(/nickname/i), { target: { value: '  Spaced  ' } })
+    fireEvent.click(screen.getByRole('button', { name: /enter the casino/i }))
+
+    await waitFor(() => expect(register).toHaveBeenCalledWith('Spaced'))
   })
 })

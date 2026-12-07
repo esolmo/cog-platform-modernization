@@ -25,5 +25,14 @@ export default defineConfig({
     environment: 'happy-dom',
     setupFiles: ['./src/test/setup.ts'],
     pool: 'forks',
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'lcov'],
+      include: ['src/**'],
+      // main.tsx only mounts <App />; src/types holds interfaces only.
+      exclude: ['src/test/**', 'src/**/__tests__/**', 'src/main.tsx', 'src/types/**', 'src/**/*.d.ts'],
+      // CI fails below these (npm run test:coverage).
+      thresholds: { lines: 90, statements: 90, functions: 90, branches: 90 },
+    },
   },
 })

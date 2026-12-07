@@ -67,4 +67,50 @@ describe('LoginPage', () => {
 
     await waitFor(() => expect(screen.getByText('Invalid credentials')).toBeInTheDocument())
   })
+
+  async function signIn(): Promise<void> {
+    renderPage()
+    fireEvent.change(screen.getByLabelText(/username/i), { target: { value: 'player01' } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+  }
+
+  it('falls back to a generic message when the refusal has no detail', async () => {
+    mockedAxios.post = vi.fn().mockRejectedValueOnce(Object.assign(new Error('Bad Gateway'), { response: { status: 502 } }))
+    mockedAxios.isAxiosError = vi.fn().mockReturnValue(true) as unknown as typeof mockedAxios.isAxiosError
+
+    await signIn()
+
+    expect(await screen.findByText('Login failed. Check your credentials.')).toBeInTheDocument()
+    expect(useAuthStore.getState().accessToken).toBeNull()
+  })
+
+  it('says something unexpected happened for a non-HTTP failure', async () => {
+    mockedAxios.post = vi.fn().mockRejectedValueOnce(new TypeError('boom'))
+    mockedAxios.isAxiosError = vi.fn().mockReturnValue(false) as unknown as typeof mockedAxios.isAxiosError
+
+    await signIn()
+
+    expect(await screen.findByText('An unexpected error occurred.')).toBeInTheDocument()
+  })
+
+  it('stores an empty customer id when the login has none', async () => {
+    mockedAxios.post = vi.fn().mockResolvedValueOnce({ data: { accessToken: 't', loginName: 'staff1' } })
+
+    await signIn()
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/casino', { replace: true }))
+    expect(useAuthStore.getState()).toMatchObject({ accessToken: 't', loginName: 'staff1', customerId: '' })
+  })
+
+  it('disables the button while signing in', async () => {
+    let finish!: (value: unknown) => void
+    mockedAxios.post = vi.fn().mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+
+    await signIn()
+
+    expect(screen.getByRole('button', { name: /signing in/i })).toBeDisabled()
+    finish({ data: { accessToken: 't', loginName: 'p', domainEntityId: 7 } })
+    await waitFor(() => expect(useAuthStore.getState().customerId).toBe('7'))
+  })
 })
