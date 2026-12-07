@@ -259,8 +259,10 @@ jobs:
           cache-dependency-path: lottery-ui/package-lock.json
       - name: Install
         run: npm ci
-      - name: Test
-        run: npm test
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests (coverage >= 90%)
+        run: npm run test:coverage
       - name: Build
         run: npm run build
       - name: Upload build artifact
