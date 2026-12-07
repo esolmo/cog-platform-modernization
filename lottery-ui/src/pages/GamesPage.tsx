@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { lotteryApi, LotteryGame } from '../api/lottery';
 import { AccountMenu } from '../components/AccountMenu';
+import { formatMultiplier } from '../lib/prizes';
 
 const GAME_TYPE_LABEL: Record<LotteryGame['gameType'], string> = { Pick3: 'Pick 3', Pick4: 'Pick 4' };
 
@@ -35,6 +36,9 @@ export default function GamesPage() {
                   <h3 className="text-lg font-semibold text-gray-900">{game.name}</h3>
                   <p className="text-sm text-gray-500 mt-1">
                     {GAME_TYPE_LABEL[game.gameType]} — Choose your numbers
+                  </p>
+                  <p className="text-sm text-indigo-700 mt-1" data-testid={`game-${game.id}-prizes`}>
+                    Straight pays {formatMultiplier(game.straightPrizeMultiplier)} · Boxed pays {formatMultiplier(game.boxedPrizeMultiplier)}
                   </p>
                 </div>
                 <span className="text-indigo-600 text-2xl font-bold">

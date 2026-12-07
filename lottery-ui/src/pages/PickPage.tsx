@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { lotteryApi, DrawingDetail, PurchaseRequest } from '../api/lottery';
 import { drawingPlayDate, formatDrawingTime } from '../lib/playDate';
+import { formatMultiplier } from '../lib/prizes';
 import { isStaleDrawingError, purchaseErrorMessage } from '../lib/purchaseError';
 
 const pickSchema = z.object({
@@ -35,6 +36,10 @@ export default function PickPage() {
     queryFn: () => lotteryApi.getDrawings(Number(gameId)),
     enabled: !!gameId,
   });
+
+  // What the game pays (shared with the games list's query).
+  const { data: games } = useQuery({ queryKey: ['lottery-games'], queryFn: lotteryApi.getGames });
+  const game = games?.find((g) => g.id === Number(gameId));
 
   const { register, control, handleSubmit, setValue, watch, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -153,6 +158,12 @@ export default function PickPage() {
                   <span className="text-sm">Boxed (all permutations)</span>
                 </label>
               </div>
+              {game && (
+                <p className="mt-2 text-sm text-gray-600" data-testid="pick-prizes">
+                  Straight pays {formatMultiplier(game.straightPrizeMultiplier)} the amount. Boxed splits the amount over the
+                  permutations; the winning one pays {formatMultiplier(game.boxedPrizeMultiplier)} its share.
+                </p>
+              )}
             </div>
           </div>
 

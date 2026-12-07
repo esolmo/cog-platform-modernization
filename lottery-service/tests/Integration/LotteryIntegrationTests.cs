@@ -338,8 +338,44 @@ public class LotteryIntegrationTests : IAsyncLifetime
     public async Task Migration_RollsBackAndForward_WithoutGradingData()
     {
         await _factory.MigrateToAsync("20260716221027_WidenTicketDescription");
-        await _factory.MigrateToAsync(LotteryService.Migrations.AddResultCorrections.Id);
-        await _factory.MigrateToAsync(LotteryService.Migrations.AddResultCorrections.Id);   // already applied: no-op
+        await _factory.MigrateToAsync(LotteryService.Migrations.AddGamePrizes.Id);
+        await _factory.MigrateToAsync(LotteryService.Migrations.AddGamePrizes.Id);   // already applied: no-op
+        (await _client.GetFromJsonAsync<List<GameSummary>>("/api/lottery/games"))!
+            .Should().AllSatisfy(g => g.StraightPrizeMultiplier.Should().Be(100m));
+    }
+
+    // ── GET /api/lottery/games/prizes, PUT /api/lottery/games/{id}/prizes ───────
+
+    [Fact]
+    public async Task Prizes_SetByALotteryManager_PayNewTickets_AndAreRefusedToCustomers()
+    {
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        var before = await BuyAsync(drawing, 1, 2, 3, amount: 1m);
+        var manager = ClientFor(_factory.GenerateTestJwt(userType: "Employee", role: "LotteryManager"));
+        var body = new { StraightPrizeMultiplier = 600m, BoxedPrizeMultiplier = 95.5m };
+
+        (await _client.PutAsJsonAsync("/api/lottery/games/1/prizes", body)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await _client.GetAsync("/api/lottery/games/prizes")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await manager.PutAsJsonAsync("/api/lottery/games/1/prizes", new { StraightPrizeMultiplier = 0m, BoxedPrizeMultiplier = 100m }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await manager.PutAsJsonAsync("/api/lottery/games/99/prizes", body)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var response = await manager.PutAsJsonAsync("/api/lottery/games/1/prizes", body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await manager.GetFromJsonAsync<List<GamePrizes>>("/api/lottery/games/prizes"))!.Single(g => g.Id == 1)
+            .Should().BeEquivalentTo(new { StraightPrizeMultiplier = 600m, BoxedPrizeMultiplier = 95.5m }, o => o.ExcludingMissingMembers());
+        (await _client.GetFromJsonAsync<List<GameSummary>>("/api/lottery/games"))!.Single(g => g.Id == 1)
+            .StraightPrizeMultiplier.Should().Be(600m, "customers see what a game pays");
+
+        var after = await BuyAsync(drawing, 1, 2, 3, amount: 1m);
+        (await _client.GetFromJsonAsync<PricedTicket>($"/api/lottery/tickets/{after}"))!.Picks.Single().Prize.Should().Be(600m);
+        (await _client.GetFromJsonAsync<PricedTicket>($"/api/lottery/tickets/{before}"))!.Picks.Single().Prize
+            .Should().Be(100m, "a sold ticket keeps the prize it was bought with");
+
+        // Changed prizes cannot be rolled back.
+        var rollback = () => _factory.MigrateToAsync(LotteryService.Migrations.AddResultCorrections.Id);
+        (await rollback.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(LotteryService.Migrations.AddGamePrizes.ChangedPrizesError);
     }
 
     private async Task<long> BuyAsync(LotteryApiFactory.SeededDrawing drawing, int n1, int n2, int n3, decimal amount)
@@ -387,7 +423,10 @@ public class LotteryIntegrationTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
-    private record GameSummary(int Id, string Name, string GameType);
+    private record GameSummary(int Id, string Name, string GameType, decimal StraightPrizeMultiplier = 0, decimal BoxedPrizeMultiplier = 0);
+    private record GamePrizes(int Id, decimal StraightPrizeMultiplier, decimal BoxedPrizeMultiplier, DateTime? PrizesUpdatedAt, string? PrizesUpdatedBy);
+    private record PricedPick(decimal Prize);
+    private record PricedTicket(long Id, List<PricedPick> Picks);
     private record DrawingSummary(int Id, string Name, bool IsOpen, DateTime DrawingTime);
     private record PickEntry(int Number1, int Number2, int Number3, int Number4, decimal Amount);
     private record TicketResponse(int Id, decimal Total, List<PickEntry> Picks);

@@ -104,6 +104,16 @@ export interface LotteryGame {
   name: string;
   gameType: 'Pick3' | 'Pick4';
   isActive: boolean;
+  /** Prize per unit staked on a straight pick. */
+  straightPrizeMultiplier: number;
+  /** Prize per unit of each boxed permutation's share of the stake. */
+  boxedPrizeMultiplier: number;
+}
+
+/** A game's prizes as Admin and LotteryManager see them. */
+export interface GamePrizes extends LotteryGame {
+  prizesUpdatedAt: string | null;
+  prizesUpdatedBy: string | null;
 }
 
 export interface DrawingDetail {
@@ -177,6 +187,11 @@ export const lotteryApi = {
   gradeDrawing: (drawingId: number) =>
     api.post<GradingSummary>(`/lottery/drawings/${drawingId}/grade`).then((r) => r.data),
   getGames: () => api.get<LotteryGame[]>('/lottery/games').then((r) => r.data),
+  getPrizes: () => api.get<GamePrizes[]>('/lottery/games/prizes').then((r) => r.data),
+  updatePrizes: (gameId: number, straightPrizeMultiplier: number, boxedPrizeMultiplier: number) =>
+    api
+      .put<GamePrizes>(`/lottery/games/${gameId}/prizes`, { straightPrizeMultiplier, boxedPrizeMultiplier })
+      .then((r) => r.data),
   getDrawings: (gameId: number) =>
     api.get<DrawingDetail[]>(`/lottery/games/${gameId}/drawings`).then((r) => r.data),
   previewPicks: (request: PurchaseRequest) =>

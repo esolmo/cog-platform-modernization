@@ -92,7 +92,8 @@ public class LotteryGameService(
         if (ValidateForGame(request, gameType) is { } gameError)
             return Result<TicketDto>.Failure(gameError, "INVALID_REQUEST");
 
-        var expandedPicks = ExpandPicks(request, gameType, PrizeMultiplier);
+        // The prize is fixed at purchase: a later change of the game's multipliers does not touch sold tickets.
+        var expandedPicks = ExpandPicks(request, gameType, drawing.LotteryGame.PrizeMultiplierFor(request.PickType));
         // A boxed pick's amount is split over its permutations (1.00 / 6 = 0.1666...), so the
         // unrounded sum can carry more than 2 decimals, which the ledger refuses. The customer
         // pays the amounts they entered: round the sum, not each permutation.
@@ -163,9 +164,6 @@ public class LotteryGameService(
         return Result<TicketDto>.Success(MapToDto(ticket, drawing));
     }
 
-    /// <summary>Prize per unit staked on a pick (legacy default; not configurable yet).</summary>
-    public const decimal PrizeMultiplier = 100m;
-
     /// <summary>A Pick 3 pick has three numbers: a fourth is refused rather than ignored.</summary>
     internal static string? ValidateForGame(PurchaseRequest request, LotteryGameType gameType) =>
         gameType == LotteryGameType.Pick3 && request.Picks.Any(p => p.Number4 != 0)
@@ -177,16 +175,17 @@ public class LotteryGameService(
         if (Validate(request) is { } error)
             return Result<List<PickEntryDto>>.Failure(error, "INVALID_REQUEST");
 
-        var gameType = await db.DrawingDetails
+        var game = await db.DrawingDetails
             .Where(d => d.Id == request.DrawingDetailId && d.IsActive)
-            .Select(d => (LotteryGameType?)d.LotteryGame.GameType)
+            .Select(d => d.LotteryGame)
+            .AsNoTracking()
             .FirstOrDefaultAsync(ct);
-        if (gameType is not { } type)
+        if (game is null)
             return Result<List<PickEntryDto>>.Failure("Drawing not found or no longer available.", "DRAWING_NOT_FOUND");
-        if (ValidateForGame(request, type) is { } gameError)
+        if (ValidateForGame(request, game.GameType) is { } gameError)
             return Result<List<PickEntryDto>>.Failure(gameError, "INVALID_REQUEST");
 
-        return Result<List<PickEntryDto>>.Success(ExpandPicks(request, type, PrizeMultiplier));
+        return Result<List<PickEntryDto>>.Success(ExpandPicks(request, game.GameType, game.PrizeMultiplierFor(request.PickType)));
     }
 
     /// <summary>Returns an error message, or null when the request is well-formed.</summary>
