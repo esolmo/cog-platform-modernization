@@ -9,6 +9,8 @@ import type {
   CustomerTeasers,
   Game,
   GamePeriod,
+  GradeGameRequest,
+  GradeGameResponse,
   PagedResult,
   SetMoneyLineRequest,
   SetSpreadRequest,
@@ -138,6 +140,12 @@ export const bettingApi = {
 
   removePeriod: async (gameId: number, periodId: number): Promise<void> => {
     await apiClient.delete(`/games/${gameId}/periods/${periodId}`)
+  },
+
+  /** Grades the game from its period scores and settles its wagers (Admin, LinesManager). */
+  gradeGame: async (gameId: number, request: GradeGameRequest): Promise<GradeGameResponse> => {
+    const { data } = await apiClient.post<GradeGameResponse>(`/games/${gameId}/grade`, request)
+    return data
   },
 
   // ── Admin: lines ──────────────────────────────────────────────────────────

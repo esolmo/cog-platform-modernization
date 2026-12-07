@@ -233,3 +233,27 @@ export interface PagedResult<T> {
   hasPreviousPage: boolean
   hasNextPage: boolean
 }
+
+/** One period's final score, or noAction for a period that was not played. */
+export interface PeriodScore {
+  periodId: number
+  homeScore?: number
+  awayScore?: number
+  noAction: boolean
+}
+
+export interface GradeGameRequest {
+  periodScores: PeriodScore[]
+}
+
+export interface GradeGameResponse {
+  gameId: number
+  wagersGraded: number
+  wagersWon: number
+  wagersLost: number
+  wagersPushed: number
+  wagersNoAction: number
+  totalPayout: number
+  /** Settlements accounts-service did not accept (retried by betting-service). */
+  ledgerSettlementFailures: number
+}

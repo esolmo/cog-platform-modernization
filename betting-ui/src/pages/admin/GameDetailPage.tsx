@@ -8,6 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { bettingApi } from '@/api/bettingApi'
 import { GameStatusBadge } from '@/components/admin/GameStatusBadge'
+import { GradeGamePanel } from '@/components/admin/GradeGamePanel'
 import type { GamePeriod, SetSpreadRequest, SetMoneyLineRequest, SetTotalRequest } from '@/types/betting'
 
 // ── Inline line editor sub-forms ─────────────────────────────────────────────
@@ -353,6 +354,12 @@ export function GameDetailPage(): React.ReactElement {
           ))
         )}
       </div>
+
+      {game.status !== 'Final' && game.status !== 'Cancelled' && game.periods.length > 0 && (
+        <div className="mt-8">
+          <GradeGamePanel game={game} onGraded={refresh} />
+        </div>
+      )}
 
       {showAddPeriod && (
         <AddPeriodModal
