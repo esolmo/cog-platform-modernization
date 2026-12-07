@@ -15,6 +15,7 @@ import {
 import { useAuthStore } from '../stores/authStore';
 import { useAccountsAccess } from '../lib/useAccountsAccess';
 import type { Agent } from '../types/accounts';
+import { accountLoginName } from '../lib/loginName';
 
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
 
@@ -24,7 +25,7 @@ const COMMISSION_TYPES = [
 ] as const;
 
 const createSchema = z.object({
-  loginName:      z.string().min(1).max(10),
+  loginName:      accountLoginName,
   name:           z.string().optional(),
   parentAgentId:  z.coerce.number().optional(),
   agentType:      z.enum(AGENT_TYPES),

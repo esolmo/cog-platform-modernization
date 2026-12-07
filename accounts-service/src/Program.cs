@@ -1,3 +1,5 @@
+using FluentValidation;
+using FluentValidation.AspNetCore;
 using System.Text.Json.Serialization;
 using AccountsService.Data;
 using AccountsService.Extensions;
@@ -47,6 +49,9 @@ try
     builder.Services.AddControllers(o => o.Filters.Add<Cog.ServiceDefaults.Http.AuditStampingFilter>())
         .AddJsonOptions(o =>
             o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    // Request validators (Models/Requests/*Validator): an invalid body is a 400 before the action runs.
+    builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+    builder.Services.AddFluentValidationAutoValidation();
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerDocumentation();
     builder.Services.AddHealthChecks()

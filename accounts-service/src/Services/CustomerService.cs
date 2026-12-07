@@ -108,7 +108,15 @@ public class CustomerService(
         };
 
         db.Customers.Add(customer);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (BalanceWriteExecutor.IsUniqueConstraintViolation(ex))
+        {
+            // Another request took the login between the check above and this insert.
+            return Result<CustomerResponse>.Failure($"Login name '{request.LoginName}' is already taken.", "DUPLICATE_LOGIN");
+        }
 
         logger.LogInformation("Created customer {LoginName} (Id={Id}) under agent {AgentId}",
             customer.LoginName, customer.Id, customer.AgentId);

@@ -201,8 +201,8 @@ test.describe('Create new customer', () => {
 
   test('validates missing login name', async ({ page }) => {
     await page.getByRole('button', { name: 'Create Customer' }).click()
-    // Login Name field is required (min length 1)
-    await expect(page.getByText(/string must contain at least 1/i)).toBeVisible()
+    // Login names are 3-10 characters (accounts-service column; auth-service minimum)
+    await expect(page.getByText('At least 3 characters')).toBeVisible()
   })
 
   test('Cancel returns to customer list', async ({ page }) => {

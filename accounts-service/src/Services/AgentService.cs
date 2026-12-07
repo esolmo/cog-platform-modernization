@@ -176,7 +176,15 @@ public class AgentService(
         };
 
         db.Agents.Add(agent);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (BalanceWriteExecutor.IsUniqueConstraintViolation(ex))
+        {
+            // Another request took the login between the check above and this insert.
+            return Result<AgentResponse>.Failure($"Login name '{request.LoginName}' is already taken.", "DUPLICATE_LOGIN");
+        }
 
         logger.LogInformation("Created agent {LoginName} (Id={Id}) under parent {ParentId}",
             agent.LoginName, agent.Id, agent.ParentAgentId);
