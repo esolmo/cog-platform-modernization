@@ -66,7 +66,7 @@ export function shadeErrorMessage(error: unknown): string {
     if (status === 503) return 'Agents cannot be checked right now; please retry.'
     if (error.response?.data?.title) return error.response.data.title
   }
-  return 'The shade could not be saved; please retry.'
+  return 'The shade could not be changed; please retry.'
 }
 
 const signed = (value: number): string => (value > 0 ? `+${value}` : String(value))

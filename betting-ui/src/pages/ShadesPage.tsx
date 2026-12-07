@@ -23,9 +23,11 @@ export function ShadesPage(): React.ReactElement {
   const agentId = /^[1-9]\d{0,8}$/.test(agentText.trim()) ? Number(agentText.trim()) : null
 
   const sports = useQuery({ queryKey: ['sports'], queryFn: bettingApi.getSportTypes })
+  // Only games still to start can be shaded usefully: ask for those, not every game of the sport.
+  const [since] = useState(() => new Date().toISOString())
   const games = useQuery({
-    queryKey: ['shade-games', sportTypeId],
-    queryFn: () => bettingApi.getGames({ sportTypeId: sportTypeId ?? undefined, pageSize: 100 }),
+    queryKey: ['shade-games', sportTypeId, since],
+    queryFn: () => bettingApi.getGames({ sportTypeId: sportTypeId ?? undefined, dateFrom: since, pageSize: 100 }),
     enabled: sportTypeId !== null,
   })
   const game = useQuery({

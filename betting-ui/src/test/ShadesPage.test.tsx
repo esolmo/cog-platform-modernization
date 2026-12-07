@@ -67,6 +67,7 @@ describe('ShadesPage', () => {
 
     expect(within(form).getByText('Spread -3 · ML -150/+130 · Total 47.5', { selector: 'dd' })).toBeInTheDocument()
     expect(bettingApi.getShade).toHaveBeenCalledWith(11, 42)
+    expect(bettingApi.getGames).toHaveBeenCalledWith(expect.objectContaining({ sportTypeId: 1, dateFrom: expect.any(String) }))
     await userEvent.type(within(form).getByLabelText('Game Spread'), '-0.5')
     await userEvent.type(within(form).getByLabelText('Game Home ML'), '-10')
     await userEvent.click(within(form).getByRole('button', { name: 'Save shade' }))

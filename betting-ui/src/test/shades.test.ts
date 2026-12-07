@@ -48,6 +48,6 @@ describe('shades', () => {
   it('explains failures', () => {
     expect(shadeErrorMessage(httpError(403))).toBe('You may shade only your own agent and the agents below it.')
     expect(shadeErrorMessage(httpError(422, 'Agent 9 does not exist in accounts-service'))).toBe('Agent 9 does not exist in accounts-service')
-    expect(shadeErrorMessage(new Error('x'))).toBe('The shade could not be saved; please retry.')
+    expect(shadeErrorMessage(new Error('x'))).toBe('The shade could not be changed; please retry.')
   })
 })
