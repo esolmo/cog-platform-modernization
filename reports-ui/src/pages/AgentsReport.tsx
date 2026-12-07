@@ -8,6 +8,8 @@ import {
   type Table,
 } from '@tanstack/react-table';
 import { reportsApi, AgentRow, CustomerRow } from '../api/reports';
+import { ownAgentId, readSession } from '../lib/session';
+import { reportErrorMessage } from '../lib/reportError';
 
 // Generic so the agents and customers tables (different row types) each render
 // with their own fully typed column defs instead of through a union.
@@ -70,18 +72,19 @@ const customerColumns = [
 ];
 
 export default function AgentsReport() {
-  const [agentId, setAgentId] = useState('');
+  // An agent searches its own hierarchy: start from its own agent id.
+  const [agentId, setAgentId] = useState(() => String(ownAgentId(readSession()) ?? ''));
   const [search, setSearch] = useState('');
   const [mode, setMode] = useState<'agents' | 'customers'>('agents');
   const [submitted, setSubmitted] = useState(false);
 
-  const { data: agentData = [], isLoading: agentsLoading } = useQuery({
+  const { data: agentData = [], isLoading: agentsLoading, error: agentsError } = useQuery({
     queryKey: ['agents', agentId, search],
     queryFn: () => reportsApi.searchAgents(Number(agentId), search),
     enabled: submitted && !!agentId && mode === 'agents',
   });
 
-  const { data: customerData = [], isLoading: customersLoading } = useQuery({
+  const { data: customerData = [], isLoading: customersLoading, error: customersError } = useQuery({
     queryKey: ['customers', agentId, search],
     queryFn: () => reportsApi.searchCustomers(Number(agentId), search),
     enabled: submitted && !!agentId && mode === 'customers',
@@ -100,6 +103,7 @@ export default function AgentsReport() {
   });
 
   const isLoading = mode === 'agents' ? agentsLoading : customersLoading;
+  const error = mode === 'agents' ? agentsError : customersError;
 
   return (
     <div className="space-y-6">
@@ -171,7 +175,13 @@ export default function AgentsReport() {
         </div>
       )}
 
-      {submitted && !isLoading &&
+      {error && (
+        <div className="p-4 bg-red-100 text-red-700 rounded-lg border border-red-200 text-sm">
+          {reportErrorMessage(error, 'Failed to search.')}
+        </div>
+      )}
+
+      {submitted && !isLoading && !error &&
         (mode === 'agents' ? agentData : customerData).length === 0 && (
         <div className="text-center py-12 text-gray-500">No results found.</div>
       )}

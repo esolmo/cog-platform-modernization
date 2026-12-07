@@ -1,11 +1,21 @@
 import axios from 'axios';
+import { clearSession, TOKEN_KEY } from '../lib/session';
 
 const api = axios.create({ baseURL: '/api' });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('accessToken');
+  const token = localStorage.getItem(TOKEN_KEY);
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
+});
+
+// An expired or revoked token: sign in again.
+api.interceptors.response.use(undefined, (error: unknown) => {
+  if (axios.isAxiosError(error) && error.response?.status === 401) {
+    clearSession();
+    window.location.assign('/login');
+  }
+  return Promise.reject(error);
 });
 
 export interface WagerActivityRow {
