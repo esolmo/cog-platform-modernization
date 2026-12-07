@@ -2,7 +2,8 @@
 // Signs in as each demo staff login (scripts/demo/seed-demo.mjs STAFF) and checks what each
 // service lets it do, by the permissions auth-service gives its role.
 //
-//   node scripts/demo/verify-staff.mjs
+//   node scripts/demo/verify-staff.mjs                              (dev ports, as in CI)
+//   node --env-file=demo/urls.env scripts/demo/verify-staff.mjs     (the docker-compose demo)
 //
 // Nothing is written. A call the role may make targets a game, period or customer that does
 // not exist, or sends an invalid body, so it answers 400/404/422 instead of changing the data;

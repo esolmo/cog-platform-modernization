@@ -14,11 +14,16 @@ docker compose up -d --build     # first build takes several minutes
 docker compose logs -f seed      # wait for "[seed] done"
 ```
 
-If SQL Server or Redis already run on this machine, move the demo's host ports:
+The demo's host ports sit in their own block, apart from the ports the services and UIs use
+when run with `dotnet run` / `npm run dev` (50x0, 517x), so both can run at once:
 
-```bash
-SQL_HOST_PORT=14330 REDIS_HOST_PORT=16379 docker compose up -d --build
-```
+| | Host ports | Move one with |
+|---|---|---|
+| UIs | 15173–15178 | `BETTING_UI_HOST_PORT`, `ACCOUNTS_UI_HOST_PORT`, ... |
+| Services | 15010–15080 | `AUTH_HOST_PORT`, `ACCOUNTS_HOST_PORT`, ... |
+| SQL Server, Redis | 14330, 16379 | `SQL_HOST_PORT`, `REDIS_HOST_PORT` |
+
+For example `REPORTS_HOST_PORT=25070 docker compose up -d` if something else holds 15070.
 
 Every port binds to `127.0.0.1`, because the `sa` password and the JWT key are public. To show the
 demo from another machine on a trusted network, start with `DEMO_BIND_ADDRESS=0.0.0.0`.
@@ -30,13 +35,13 @@ Run the seed again (it is idempotent) with `docker compose run --rm seed`.
 
 | App | URL | Service (Swagger at `/swagger`) |
 |-----|-----|-----------------------------|
-| Betting (bet makers) | http://localhost:5173 | betting-service http://localhost:5050 |
-| Accounts (agents, customers) | http://localhost:5174 | accounts-service http://localhost:5020 |
-| Admin | http://localhost:5175 | admin-service http://localhost:5030 |
-| Lottery | http://localhost:5176 | lottery-service http://localhost:5060 |
-| Reports | http://localhost:5177 | reports-service http://localhost:5070 |
-| Casino | http://localhost:5178 | casino-service http://localhost:5080 |
-| | | auth-service http://localhost:5010, alerts-service http://localhost:5040 |
+| Betting (bet makers) | http://localhost:15173 | betting-service http://localhost:15050 |
+| Accounts (agents, customers) | http://localhost:15174 | accounts-service http://localhost:15020 |
+| Admin | http://localhost:15175 | admin-service http://localhost:15030 |
+| Lottery | http://localhost:15176 | lottery-service http://localhost:15060 |
+| Reports | http://localhost:15177 | reports-service http://localhost:15070 |
+| Casino | http://localhost:15178 | casino-service http://localhost:15080 |
+| | | auth-service http://localhost:15010, alerts-service http://localhost:15040 |
 
 Each UI is its production build served by nginx, which forwards `/api` (and `/hubs`
 for the betting UI's live alerts) to the services exactly as the Vite dev server does
@@ -123,17 +128,19 @@ never widen the agent's hierarchy or the customer's own account.
 `node scripts/demo/verify-staff.mjs` signs in as every staff login and calls accounts, betting,
 reports and lottery: each role must reach what its permissions allow and get 403 for the rest.
 It writes nothing (allowed calls target ids that do not exist, or send an invalid body). CI runs
-it after the demo seed. Against the demo, point it at the host ports:
+it after the demo seed. `demo/urls.env` points it at the demo's host ports (its defaults are the
+`dotnet run` ports, which CI uses):
 
 ```bash
-node scripts/demo/verify-staff.mjs
-# when another program answers on localhost:5070 (see Troubleshooting), go through the UI's nginx:
-REPORTS_URL=http://127.0.0.1:5177 node scripts/demo/verify-staff.mjs
+node --env-file=demo/urls.env scripts/demo/verify-staff.mjs
 ```
+
+The seed scripts take the same file, e.g. `node --env-file=demo/urls.env scripts/demo/seed-demo.mjs`.
+If you moved a service's host port, change its URL in `demo/urls.env` too.
 
 ## Notes
 
-- **Reports** (http://localhost:5177): Admin and staff holding Reports.View (ReportsViewer,
+- **Reports** (http://localhost:15177): Admin and staff holding Reports.View (ReportsViewer,
   Supervisor, SuperAdmin, ReadOnly, LinesManager) read every report. Master agents and agents read their own hierarchy and their own login's wager
   activity; the report forms start from their agent id. Sub-agents hold no report permission,
   and logins without one are turned away at the sign-in page.
@@ -145,12 +152,19 @@ REPORTS_URL=http://127.0.0.1:5177 node scripts/demo/verify-staff.mjs
 
 ## Troubleshooting
 
-- **A service's host port answers as another service.** With Rancher Desktop, recreating
-  containers (`docker compose up -d --build`) can leave its port forwarder pointing a host port
-  at the wrong container: once `localhost:5070` served lottery-service. Check with
-  `curl -s http://127.0.0.1:5070/swagger/v1/swagger.json | head -5`. Restarting Rancher Desktop
-  fixes it; meanwhile each UI's nginx (`http://localhost:5173`-`5178`, `/api/...`) still reaches
+- **A port is taken, or answers as the wrong service.** Before 2026-12 the demo used the dev
+  ports (50x0, 517x), and two of them failed on Windows:
+  - Windows' Connected Devices Platform service (CDPSvc) listens on `0.0.0.0:5040`;
+  - Rancher Desktop's port forwarder (`host-switch.exe`) kept `127.0.0.1:5070` pointed at
+    lottery-service after the containers were recreated.
+
+  Hence the 1xxxx block. To see who holds a port, run `netstat -ano | findstr :15070`, then
+  `tasklist /svc /fi "PID eq <pid>"`. If it isn't the demo, move the demo's port (`*_HOST_PORT`,
+  above). If Rancher's `host-switch` forwards a port to the wrong container, restart Rancher
+  Desktop. To check which service answers, call a route only it has, e.g.
+  `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:15070/api/reports/wagers` gives 401
+  from reports-service and 404 from anything else. Each UI's nginx (`/api/...`) always reaches
   the right service inside Docker.
-- **Calling lottery-service from Node or a browser fails on port 5060.** 5060 (SIP) is on the
-  WHATWG fetch "bad ports" list, so `fetch()` refuses it. Use lottery-ui's nginx
-  (`http://localhost:5176/api/lottery/...`) or `node:http`, as `scripts/lib/seed-client.mjs` does.
+- **Calling lottery-service's dev port 5060 from Node or a browser fails.** 5060 (SIP) is on the
+  WHATWG fetch "bad ports" list, so `fetch()` refuses it. The demo's 15060 is not affected;
+  `scripts/lib/seed-client.mjs` uses `node:http`, which works on either.

@@ -122,8 +122,9 @@ The E2E seed script runs `sqlcmd` *inside* the SQL Server container, so a host `
 docker compose up -d --build     # SQL Server, Redis, all services, all UIs, seed data
 ```
 
-Then open http://localhost:5173 (betting), 5174 (accounts), 5175 (admin), 5176 (lottery),
-5177 (reports) or 5178 (casino). Logins, ports and notes: [demo/README.md](demo/README.md).
+Then open http://localhost:15173 (betting), 15174 (accounts), 15175 (admin), 15176 (lottery),
+15177 (reports) or 15178 (casino); the demo's ports are 10000 above the dev ports below.
+Logins, ports and notes: [demo/README.md](demo/README.md).
 
 ## Quick Start: Local Development
 
