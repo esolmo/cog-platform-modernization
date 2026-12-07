@@ -95,6 +95,8 @@ export interface GradingSummary {
   netAdjustment: number;
   /** Tickets whose change the ledger refused; they keep their earlier grading until graded again. */
   ticketsAwaitingAdjustment: number;
+  /** Tickets past the request's limit; lottery-service's background worker grades them. */
+  ticketsRemaining: number;
 }
 
 export interface LotteryGame {

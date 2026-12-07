@@ -4,6 +4,7 @@ using LotteryService.Data;
 using LotteryService.Entities;
 using LotteryService.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace LotteryService.Services;
 
@@ -32,6 +33,14 @@ public interface ILotteryGradingService
     /// corrections and how many of their tickets still need grading.
     /// </summary>
     Task<List<DrawingResultDto>> GetRecentDrawingsAsync(int days, CancellationToken ct);
+
+    /// <summary>
+    /// Grades, without a ticket limit, up to <paramref name="maxDrawings"/> drawings with an id
+    /// above <paramref name="afterDrawingId"/> that have a result and tickets still to grade or
+    /// re-grade (the background worker's round).
+    /// </summary>
+    /// <returns>The ids of the drawings graded, ascending.</returns>
+    Task<IReadOnlyList<long>> GradeOutstandingDrawingsAsync(int maxDrawings, long afterDrawingId, CancellationToken ct);
 }
 
 /// <summary>
@@ -52,8 +61,11 @@ public sealed class LotteryGradingService(
     LotteryDbContext db,
     IAccountsLedgerClient ledger,
     TimeProvider clock,
-    ILogger<LotteryGradingService> logger) : ILotteryGradingService
+    ILogger<LotteryGradingService> logger,
+    IOptions<LotteryGradingOptions>? options = null) : ILotteryGradingService
 {
+    private readonly int _maxTicketsPerRequest = Math.Max(1, (options?.Value ?? new LotteryGradingOptions()).MaxTicketsPerRequest);
+
     /// <summary>Tickets loaded per round trip while grading.</summary>
     public const int GradingBatchSize = 500;
 
@@ -119,7 +131,7 @@ public sealed class LotteryGradingService(
                 "RESULT_ALREADY_POSTED");
         }
 
-        return Result<GradingSummaryDto>.Success(await GradeAsync(drawing, ct));
+        return Result<GradingSummaryDto>.Success(await GradeAsync(drawing, _maxTicketsPerRequest, ct));
     }
 
     public async Task<Result<GradingSummaryDto>> CorrectResultAsync(
@@ -167,7 +179,7 @@ public sealed class LotteryGradingService(
             "Lottery drawing {DrawingId} ({DrawingName}) result corrected from {Previous} to {WinningNumbers} (version {Version}) by {CorrectedBy}: {Reason}",
             drawing.Id, drawing.Name, previous, winningNumbers, drawing.ResultVersion, correctedBy, reason);
 
-        return Result<GradingSummaryDto>.Success(await GradeAsync(drawing, ct));
+        return Result<GradingSummaryDto>.Success(await GradeAsync(drawing, _maxTicketsPerRequest, ct));
     }
 
     public async Task<Result<GradingSummaryDto>> GradeDrawingAsync(long drawingId, CancellationToken ct)
@@ -178,7 +190,28 @@ public sealed class LotteryGradingService(
         if (drawing.WinningNumbers is null)
             return Failure($"No result is posted for drawing {drawing.Name}.", "RESULT_NOT_POSTED");
 
-        return Result<GradingSummaryDto>.Success(await GradeAsync(drawing, ct));
+        return Result<GradingSummaryDto>.Success(await GradeAsync(drawing, _maxTicketsPerRequest, ct));
+    }
+
+    public async Task<IReadOnlyList<long>> GradeOutstandingDrawingsAsync(int maxDrawings, long afterDrawingId, CancellationToken ct)
+    {
+        var drawingIds = await db.DrawingDetails.AsNoTracking()
+            .Where(d => d.Id > afterDrawingId
+                        && d.WinningNumbers != null
+                        && d.Tickets.Any(t => t.Status == TicketStatus.Pending || t.GradedVersion < d.ResultVersion))
+            .OrderBy(d => d.Id)
+            .Select(d => d.Id)
+            .Take(Math.Max(1, maxDrawings))
+            .ToListAsync(ct);
+
+        foreach (var drawingId in drawingIds)
+        {
+            db.ChangeTracker.Clear();
+            var drawing = await LoadDrawingAsync(drawingId, ct);
+            if (drawing?.WinningNumbers is null) continue;
+            await GradeAsync(drawing, maxTickets: null, ct);
+        }
+        return drawingIds;
     }
 
     public async Task<List<DrawingResultDto>> GetRecentDrawingsAsync(int days, CancellationToken ct)
@@ -213,26 +246,32 @@ public sealed class LotteryGradingService(
             : null;
     }
 
-    private async Task<GradingSummaryDto> GradeAsync(DrawingDetail drawing, CancellationToken ct)
+    /// <summary>
+    /// Grades the drawing's outstanding tickets, at most <paramref name="maxTickets"/> of them
+    /// (null: all); the summary counts what is left.
+    /// </summary>
+    private async Task<GradingSummaryDto> GradeAsync(DrawingDetail drawing, int? maxTickets, CancellationToken ct)
     {
         var winningNumbers = drawing.WinningNumbers!;
         var version = drawing.ResultVersion;
+        var drawingId = drawing.Id;
         var tally = new GradingTally();
         long afterTicketId = 0;
+        var processed = 0;
 
-        while (true)
+        while (maxTickets is null || processed < maxTickets)
         {
             // Keyset paging: a ticket left as it was (ledger refused) is not read again in this run.
-            var batch = await db.LotteryTickets
+            var take = maxTickets is null ? GradingBatchSize : Math.Min(GradingBatchSize, maxTickets.Value - processed);
+            var batch = await Outstanding(drawingId, version)
+                .Where(t => t.Id > afterTicketId)
                 .Include(t => t.Picks)
-                .Where(t => t.DrawingDetailId == drawing.Id
-                            && (t.Status == TicketStatus.Pending || t.GradedVersion < version)
-                            && t.Id > afterTicketId)
                 .OrderBy(t => t.Id)
-                .Take(GradingBatchSize)
+                .Take(take)
                 .ToListAsync(ct);
             if (batch.Count == 0) break;
             afterTicketId = batch[^1].Id;
+            processed += batch.Count;
 
             foreach (var ticket in batch)
             {
@@ -251,15 +290,23 @@ public sealed class LotteryGradingService(
             db.ChangeTracker.Clear();
         }
 
+        // Not read in this run: past the ticket limit (refused ones were read, and are counted apart).
+        var remaining = await Outstanding(drawingId, version).CountAsync(t => t.Id > afterTicketId, ct);
+
         logger.LogInformation(
             "Lottery drawing {DrawingId} graded against {WinningNumbers} (version {Version}): {Graded} graded, {Winners} winners, {TotalPaid:F2} paid, " +
-            "{AwaitingPayout} awaiting payout, {Regraded} re-graded, {NetAdjustment:F2} adjusted, {AwaitingAdjustment} awaiting adjustment",
-            drawing.Id, winningNumbers, version, tally.Graded, tally.Winners, tally.TotalPaid,
-            tally.AwaitingPayout, tally.Regraded, tally.NetAdjustment, tally.AwaitingAdjustment);
+            "{AwaitingPayout} awaiting payout, {Regraded} re-graded, {NetAdjustment:F2} adjusted, {AwaitingAdjustment} awaiting adjustment, {Remaining} left for the worker",
+            drawingId, winningNumbers, version, tally.Graded, tally.Winners, tally.TotalPaid,
+            tally.AwaitingPayout, tally.Regraded, tally.NetAdjustment, tally.AwaitingAdjustment, remaining);
 
-        return new GradingSummaryDto(drawing.Id, winningNumbers, tally.Graded, tally.Winners, tally.TotalPaid, tally.AwaitingPayout,
-            version, tally.Regraded, tally.NetAdjustment, tally.AwaitingAdjustment);
+        return new GradingSummaryDto(drawingId, winningNumbers, tally.Graded, tally.Winners, tally.TotalPaid, tally.AwaitingPayout,
+            version, tally.Regraded, tally.NetAdjustment, tally.AwaitingAdjustment, remaining);
     }
+
+    /// <summary>The drawing's tickets still to grade (pending) or re-grade (graded under an older result).</summary>
+    private IQueryable<LotteryTicket> Outstanding(long drawingId, int version) =>
+        db.LotteryTickets.Where(t => t.DrawingDetailId == drawingId
+                                     && (t.Status == TicketStatus.Pending || t.GradedVersion < version));
 
     /// <summary>A never-graded ticket: pay it if it won. Not changed when the payout was not accepted.</summary>
     private async Task<(bool Changed, bool MoneyMoved)> GradePendingAsync(

@@ -29,6 +29,7 @@ function summaryText(summary: GradingSummary): string {
   if (summary.ticketsRegraded > 0) parts.push(`${summary.ticketsRegraded} re-graded, net ${money(summary.netAdjustment)}`);
   if (summary.ticketsAwaitingPayout > 0) parts.push(`${summary.ticketsAwaitingPayout} awaiting payout`);
   if (summary.ticketsAwaitingAdjustment > 0) parts.push(`${summary.ticketsAwaitingAdjustment} awaiting adjustment`);
+  if (summary.ticketsRemaining > 0) parts.push(`${summary.ticketsRemaining} more being graded in the background`);
   const retry = summary.ticketsAwaitingPayout + summary.ticketsAwaitingAdjustment > 0 ? ' Grade again later.' : '';
   return `${parts.join('; ')}.${retry}`;
 }

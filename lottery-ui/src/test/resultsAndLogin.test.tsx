@@ -122,7 +122,7 @@ describe('result corrections', () => {
     api.getRecentResults.mockResolvedValue([posted()]);
     api.correctResult.mockResolvedValue({
       drawingId: 5, winningNumbers: '456', ticketsGraded: 0, winners: 0, totalPaid: 0, ticketsAwaitingPayout: 0,
-      resultVersion: 2, ticketsRegraded: 2, netAdjustment: -50, ticketsAwaitingAdjustment: 1,
+      resultVersion: 2, ticketsRegraded: 2, netAdjustment: -50, ticketsAwaitingAdjustment: 1, ticketsRemaining: 0,
     });
     renderAt('/results');
 
@@ -168,7 +168,7 @@ describe('results screen', () => {
   it('posts a result only after it is confirmed, then shows the grading', async () => {
     useAuthStore.getState().login('a', 'r', 'lotterymgr1', ['LotteryManager']);
     api.getRecentResults.mockResolvedValue([drawing()]);
-    api.postResult.mockResolvedValue({ drawingId: 5, winningNumbers: '123', ticketsGraded: 4, winners: 1, totalPaid: 100, ticketsAwaitingPayout: 0, resultVersion: 1, ticketsRegraded: 0, netAdjustment: 0, ticketsAwaitingAdjustment: 0 });
+    api.postResult.mockResolvedValue({ drawingId: 5, winningNumbers: '123', ticketsGraded: 4, winners: 1, totalPaid: 100, ticketsAwaitingPayout: 0, resultVersion: 1, ticketsRegraded: 0, netAdjustment: 0, ticketsAwaitingAdjustment: 0, ticketsRemaining: 0 });
     renderAt('/results');
 
     const input = await screen.findByLabelText('Winning numbers (3 digits)');
@@ -182,6 +182,23 @@ describe('results screen', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('4 tickets graded, 1 winner paid $100.00.');
     expect(api.postResult).toHaveBeenCalledWith(5, '123');
+  });
+
+  it('says when the rest of a large drawing is graded in the background', async () => {
+    useAuthStore.getState().login('a', 'r', 'lotterymgr1', ['LotteryManager']);
+    api.getRecentResults.mockResolvedValue([drawing()]);
+    api.postResult.mockResolvedValue({
+      drawingId: 5, winningNumbers: '123', ticketsGraded: 2000, winners: 3, totalPaid: 300, ticketsAwaitingPayout: 0,
+      resultVersion: 1, ticketsRegraded: 0, netAdjustment: 0, ticketsAwaitingAdjustment: 0, ticketsRemaining: 750,
+    });
+    renderAt('/results');
+
+    await userEvent.type(await screen.findByLabelText('Winning numbers (3 digits)'), '123');
+    await userEvent.click(screen.getByRole('button', { name: 'Post result' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm and grade' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '2000 tickets graded, 3 winners paid $300.00; 750 more being graded in the background.');
   });
 
   it('cannot post fewer digits than the game draws', async () => {

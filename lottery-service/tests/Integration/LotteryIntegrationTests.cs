@@ -427,6 +427,8 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("Jwt:SecretKey", TestSigningKey);
+        // The background worker would grade drawings between a test's steps.
+        builder.UseSetting("LotteryGrading:WorkerIntervalSeconds", "0");
         builder.ConfigureServices(services =>
         {
             var desc = services.SingleOrDefault(d =>
