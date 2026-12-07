@@ -10,6 +10,11 @@ export default defineConfig({
       interval: 1000,
     },
     proxy: {
+      // Sign-in goes to auth-service; every other API call to reports-service.
+      '/api/auth': {
+        target: 'http://localhost:5010',
+        changeOrigin: true,
+      },
       '/api': {
         target: 'http://localhost:5070',
         changeOrigin: true,

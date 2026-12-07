@@ -94,23 +94,22 @@ These logins are seeded so the gap is easy to show and to test once it is closed
 | Login | accounts | admin | betting: board | betting: set lines | lottery results | reports |
 |-------|:-:|:-:|:-:|:-:|:-:|:-:|
 | admin / demoadmin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| demomaster | ✓ (own tree) | – | ✓ | – | – | – |
+| demomaster | ✓ (own tree) | – | ✓ | – | – | ✓ (own hierarchy) |
 | demosub1 | ✓ (own players) | – | ✓ | – | – | – |
 | linesmgr1 | – | – | ✓ | ✓ | – | – |
 | lotterymgr1 | – | – | ✓ | – | ✓ | – |
 | reports1 | – | – | ✓ | – | – | ✓ |
-| superadmin1 | – | ✓ | ✓ | – | – | – |
+| superadmin1 | – | ✓ | ✓ | – | – | ✓ |
 | betmaker1, betmaker2 | – | – | ✓ + wagers for any player | – | – | – |
-| supervisor1, linesmaker1, agentmgr1, cashier1, readonly1 | – | – | ✓ | – | – | – |
+| supervisor1 | – | – | ✓ | – | – | ✓ |
+| linesmaker1, agentmgr1, cashier1, readonly1 | – | – | ✓ | – | – | – |
 
 ## Notes
 
-- **reports-ui has no login page yet.** Open http://localhost:5177, then in the browser
-  console run the line below and reload:
-
-  ```js
-  fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ loginName: 'admin', password: 'Admin123!' }) }).then((r) => r.json()).then((d) => localStorage.setItem('accessToken', d.accessToken))
-  ```
+- **Reports** (http://localhost:5177): Admin, ReportsViewer, Supervisor and SuperAdmin read
+  every report. Master agents and agents read their own hierarchy and their own login's wager
+  activity; the report forms start from their agent id. Sub-agents hold no report permission,
+  and logins without one are turned away at the sign-in page.
 
 - The casino lobby calls the external casino provider configured in
   `casino-service/src/appsettings.json`; without access to it, games do not launch.

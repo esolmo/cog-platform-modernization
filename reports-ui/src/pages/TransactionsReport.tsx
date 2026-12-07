@@ -9,6 +9,8 @@ import {
   useReactTable,
 } from '@tanstack/react-table';
 import { reportsApi, ChangedTransactionRow } from '../api/reports';
+import { ownAgentId, readSession } from '../lib/session';
+import { reportErrorMessage } from '../lib/reportError';
 import { format, subDays } from 'date-fns';
 
 const columnHelper = createColumnHelper<ChangedTransactionRow>();
@@ -37,7 +39,8 @@ const columns = [
 ];
 
 export default function TransactionsReport() {
-  const [agentId, setAgentId] = useState('');
+  // An agent reads its own hierarchy: start from its own agent id.
+  const [agentId, setAgentId] = useState(() => String(ownAgentId(readSession()) ?? ''));
   const [customerId, setCustomerId] = useState('0');
   const [from, setFrom] = useState(format(subDays(new Date(), 7), 'yyyy-MM-dd'));
   const [to, setTo] = useState(format(new Date(), 'yyyy-MM-dd'));
@@ -129,7 +132,7 @@ export default function TransactionsReport() {
 
       {error && (
         <div className="p-4 bg-red-100 text-red-700 rounded-lg border border-red-200 text-sm">
-          Failed to load transactions.
+          {reportErrorMessage(error, 'Failed to load transactions.')}
         </div>
       )}
 

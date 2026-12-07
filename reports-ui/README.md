@@ -11,10 +11,14 @@ Reporting dashboard single-page application for the COG platform. Displays wager
 
 | Route | Page | Description |
 |---|---|---|
-| `/login` | LoginPage | JWT auth |
-| `/reports/wagers` | WagersReport | Wager activity — filterable by agent, date range |
-| `/reports/transactions` | TransactionsReport | Transaction report — credits, debits, net |
-| `/reports/agents` | AgentsReport | Agent performance — volume, hold%, positions |
+| `/login` | LoginPage | Signs in through auth-service; logins without `Reports.View`/`Reports.Export` are turned away |
+| `/wagers` | WagersReport | Wager activity of a login over a date range (an agent: its own login) |
+| `/transactions` | TransactionsReport | Changed transactions of an agent hierarchy or a customer |
+| `/agents` | AgentsReport | Agents and customers in an agent hierarchy |
+
+Every page but `/login` needs a current token (kept in `localStorage.accessToken`); a 401 signs
+the user out. For an agent the forms start from its own agent id and login: reports-service
+limits agents to their own hierarchy (see [reports-service](../reports-service/README.md)).
 
 ---
 
@@ -27,8 +31,8 @@ npm run dev
 ```
 
 ### Prerequisites
-- `auth-service` on port 5001
-- `reports-service` on port 5007
+- `auth-service` on port 5010 (the dev server proxies `/api/auth` to it)
+- `reports-service` on port 5070 (`/api`)
 
 ---
 

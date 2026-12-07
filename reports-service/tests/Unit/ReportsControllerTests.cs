@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
+using Cog.ServiceDefaults.Security;
 using Moq;
 using ReportsService.Controllers;
 using ReportsService.Models;
@@ -225,6 +226,48 @@ public class ReportsControllerTests
         var result = await controller.SearchCustomers(5, "", default);
 
         result.Should().BeOfType<ForbidResult>();
+    }
+
+    [Theory]
+    [InlineData(CogRoles.Supervisor)]
+    [InlineData(CogRoles.SuperAdmin)]
+    [InlineData(CogRoles.ReportsViewer)]
+    public async Task ReviewingStaff_ReadEveryReport(string role)
+    {
+        var controller = CreateController(TestUsers.Staff(role));
+        _serviceMock.Setup(s => s.SearchAgentsAsync(It.IsAny<AgentSearchRequest>(), default)).ReturnsAsync([]);
+        _serviceMock.Setup(s => s.GetPackageTrackerAsync(It.IsAny<PackageTrackerRequest>(), default)).ReturnsAsync([]);
+        _serviceMock.Setup(s => s.GetWagerActivityAsync(It.IsAny<WagerActivityRequest>(), default)).ReturnsAsync([]);
+
+        (await controller.SearchAgents(1, "", default)).Should().BeOfType<OkObjectResult>();
+        (await controller.GetPackageTracker(0, null, null, 0, default)).Should().BeOfType<OkObjectResult>();
+        (await controller.GetWagerActivity("anyone", DateTime.Today, DateTime.Today, default)).Should().BeOfType<OkObjectResult>();
+    }
+
+    [Theory]
+    [InlineData(CogRoles.TicketWriter)]
+    [InlineData("ReadOnly")]
+    [InlineData("AgentManager")]
+    public async Task OtherStaff_ReadNoAgentsReports(string role)
+    {
+        var controller = CreateController(TestUsers.Staff(role));
+
+        (await controller.SearchAgents(1, "", default)).Should().BeOfType<ForbidResult>();
+        (await controller.GetPackageTracker(0, null, null, 0, default)).Should().BeOfType<ForbidResult>();
+    }
+
+    [Fact]
+    public async Task MasterAgent_ReadsItsOwnHierarchy_NotAnother()
+    {
+        var controller = CreateController(TestUsers.MasterAgent(5));
+        _serviceMock.Setup(s => s.IsAgentInHierarchyAsync(5, 6, default)).ReturnsAsync(true);
+        _serviceMock.Setup(s => s.IsAgentInHierarchyAsync(5, 9, default)).ReturnsAsync(false);
+        _serviceMock.Setup(s => s.SearchCustomersAsync(It.IsAny<AgentSearchRequest>(), default)).ReturnsAsync([]);
+
+        (await controller.SearchCustomers(5, "", default)).Should().BeOfType<OkObjectResult>();
+        (await controller.SearchCustomers(6, "", default)).Should().BeOfType<OkObjectResult>();
+        (await controller.SearchCustomers(9, "", default)).Should().BeOfType<ForbidResult>();
+        (await controller.GetPackageTracker(0, null, null, 0, default)).Should().BeOfType<ForbidResult>();
     }
 
     [Fact]
