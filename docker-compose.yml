@@ -5,12 +5,16 @@
 #   docker compose logs -f lottery-service
 #   docker compose down                 stop (add -v to also drop the databases)
 #
-# What runs (host ports):
-#   UIs        betting-ui 5173 · accounts-ui 5174 · admin-ui 5175 · lottery-ui 5176
-#              reports-ui 5177 · casino-ui 5178          (nginx: the SPA + its API proxy)
-#   Services   auth 5010 · accounts 5020 · admin 5030 · alerts 5040 · betting 5050
-#              lottery 5060 · reports 5070 · casino 5080 (Swagger at /swagger)
-#   Data       SQL Server 1433 · Redis 6379  (SQL_HOST_PORT / REDIS_HOST_PORT to change them)
+# What runs (host ports, in their own 1xxxx block so the demo never meets the dev servers
+# on 50x0/517x, Windows' CDPSvc on 5040, or a port forward left behind by an older run):
+#   UIs        betting-ui 15173 · accounts-ui 15174 · admin-ui 15175 · lottery-ui 15176
+#              reports-ui 15177 · casino-ui 15178        (nginx: the SPA + its API proxy)
+#   Services   auth 15010 · accounts 15020 · admin 15030 · alerts 15040 · betting 15050
+#              lottery 15060 · reports 15070 · casino 15080 (Swagger at /swagger)
+#   Data       SQL Server 14330 · Redis 16379
+# Each one moves with <NAME>_HOST_PORT (AUTH_HOST_PORT, ...), <NAME>_UI_HOST_PORT
+# (BETTING_UI_HOST_PORT, ...), SQL_HOST_PORT and REDIS_HOST_PORT. Scripts run from the host
+# reach the services with: node --env-file=demo/urls.env <script> (see demo/README.md).
 #
 # Ports bind to 127.0.0.1 only: SQL Server's sa password and the JWT key below are public.
 # DEMO_BIND_ADDRESS=0.0.0.0 opens them to the network (only on a trusted one).
@@ -57,7 +61,7 @@ services:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: *sql-password
       MSSQL_PID: Developer
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${SQL_HOST_PORT:-1433}:1433"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${SQL_HOST_PORT:-14330}:1433"]
     volumes: [sql-data:/var/opt/mssql]
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b"]
@@ -68,7 +72,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${REDIS_HOST_PORT:-6379}:6379"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${REDIS_HOST_PORT:-16379}:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -79,7 +83,7 @@ services:
   auth-service:
     <<: *service
     build: { context: ., dockerfile: auth-service/Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5010:8080"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${AUTH_HOST_PORT:-15010}:8080"]
     environment:
       <<: *service-env
       ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Auth;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
@@ -92,7 +96,7 @@ services:
   accounts-service:
     <<: *service
     build: { context: ., dockerfile: accounts-service/Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5020:8080"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${ACCOUNTS_HOST_PORT:-15020}:8080"]
     environment:
       <<: *service-env
       ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=CogAccounts;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
@@ -100,7 +104,7 @@ services:
   admin-service:
     <<: *service
     build: { context: ., dockerfile: admin-service/Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5030:8080"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${ADMIN_HOST_PORT:-15030}:8080"]
     environment:
       <<: *service-env
       ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Admin;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
@@ -108,7 +112,7 @@ services:
   alerts-service:
     <<: *service
     build: { context: ., dockerfile: alerts-service/Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5040:8080"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${ALERTS_HOST_PORT:-15040}:8080"]
     environment:
       <<: *service-env
       ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Alerts;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
@@ -116,7 +120,7 @@ services:
   betting-service:
     <<: *service
     build: { context: ., dockerfile: betting-service/Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5050:8080"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${BETTING_HOST_PORT:-15050}:8080"]
     environment:
       <<: *service-env
       ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Betting;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
@@ -124,7 +128,7 @@ services:
   lottery-service:
     <<: *service
     build: { context: ., dockerfile: lottery-service/Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5060:8080"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${LOTTERY_HOST_PORT:-15060}:8080"]
     environment:
       <<: *service-env
       ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=CogLottery;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
@@ -132,7 +136,7 @@ services:
   reports-service:
     <<: *service
     build: { context: ., dockerfile: reports-service/Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5070:8080"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${REPORTS_HOST_PORT:-15070}:8080"]
     environment:
       <<: *service-env
       # The legacy COGDB stand-in: its tables come from database/seed/e2e/01_reports_legacy_compat.sql.
@@ -141,7 +145,7 @@ services:
   casino-service:
     <<: *service
     build: { context: ., dockerfile: casino-service/Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5080:8080"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${CASINO_HOST_PORT:-15080}:8080"]
     environment:
       <<: *service-env
       ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Casino;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
@@ -169,42 +173,42 @@ services:
   betting-ui:
     <<: *ui
     build: { context: betting-ui, dockerfile: ../demo/ui.Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5173:80"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${BETTING_UI_HOST_PORT:-15173}:80"]
     volumes: ["./demo/nginx/betting-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
     depends_on: [auth-service, betting-service, alerts-service]
 
   accounts-ui:
     <<: *ui
     build: { context: accounts-ui, dockerfile: ../demo/ui.Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5174:80"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${ACCOUNTS_UI_HOST_PORT:-15174}:80"]
     volumes: ["./demo/nginx/accounts-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
     depends_on: [auth-service, accounts-service]
 
   admin-ui:
     <<: *ui
     build: { context: admin-ui, dockerfile: ../demo/ui.Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5175:80"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${ADMIN_UI_HOST_PORT:-15175}:80"]
     volumes: ["./demo/nginx/admin-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
     depends_on: [auth-service, admin-service]
 
   lottery-ui:
     <<: *ui
     build: { context: lottery-ui, dockerfile: ../demo/ui.Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5176:80"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${LOTTERY_UI_HOST_PORT:-15176}:80"]
     volumes: ["./demo/nginx/lottery-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
     depends_on: [auth-service, lottery-service]
 
   reports-ui:
     <<: *ui
     build: { context: reports-ui, dockerfile: ../demo/ui.Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5177:80"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${REPORTS_UI_HOST_PORT:-15177}:80"]
     volumes: ["./demo/nginx/reports-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
     depends_on: [auth-service, reports-service]
 
   casino-ui:
     <<: *ui
     build: { context: casino-ui, dockerfile: ../demo/ui.Dockerfile }
-    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5178:80"]
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${CASINO_UI_HOST_PORT:-15178}:80"]
     volumes: ["./demo/nginx/casino-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
     depends_on: [auth-service, casino-service]
 
