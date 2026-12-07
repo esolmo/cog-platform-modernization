@@ -35,11 +35,11 @@ public static class AccountsPolicies
     private static readonly string[] AgentLogins          = [R.Admin, R.MasterAgent, R.Agent, R.SubAgent];
 
     /// <summary>Staff permissions that open a customer's account (read, change or post to it).</summary>
-    public static readonly string[] CustomerStaffPermissions =
+    internal static readonly string[] CustomerStaffPermissions =
         [P.AccountsRead, P.AccountsWrite, P.AccountsDeposit, P.AccountsWithdraw];
 
     /// <summary>Staff permissions that open an agent's records.</summary>
-    public static readonly string[] AgentStaffPermissions = [P.AgentsRead, P.AgentsManage];
+    internal static readonly string[] AgentStaffPermissions = [P.AgentsRead, P.AgentsManage];
 
     public static IServiceCollection AddAccountsPolicies(this IServiceCollection services)
     {

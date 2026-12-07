@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { createTransaction } from '../../api/accountsApi';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { TransactionCode } from '../../lib/access';
@@ -59,7 +59,10 @@ export default function TransactionsTab({ customerId, transactions }: Transactio
 
   const selectedCode = watch('code');
   const selectedType = watch('type');
-  const allowedTypes = TRANSACTION_TYPES.filter((t) => canPost(selectedCode, t.value));
+  const allowedTypes = useMemo(
+    () => TRANSACTION_TYPES.filter((t) => canPost(selectedCode, t.value)),
+    [canPost, selectedCode],
+  );
   const firstAllowedType = allowedTypes[0]?.value;
   useEffect(() => {
     if (firstAllowedType && !allowedTypes.some((t) => t.value === selectedType))

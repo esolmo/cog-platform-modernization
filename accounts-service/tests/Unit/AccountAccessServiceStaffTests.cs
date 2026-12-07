@@ -9,8 +9,12 @@ namespace AccountsService.Tests.Unit;
 /// <summary>Staff (Employee) logins: whole-book scope from their auth-service permissions.</summary>
 public class AccountAccessServiceStaffTests : IDisposable
 {
-    private readonly AccountAccessServiceTests _fixture = new();
-    private Services.AccountAccessService Sut => _fixture.Sut;
+    private readonly Data.AccountsDbContext _db = AccessTestHierarchy.CreateDb();
+    private readonly Services.AccountAccessService _sut;
+    private Services.AccountAccessService Sut => _sut;
+
+    public AccountAccessServiceStaffTests() =>
+        _sut = new Services.AccountAccessService(_db, Microsoft.Extensions.Logging.Abstractions.NullLogger<Services.AccountAccessService>.Instance);
 
     [Fact]
     public async Task Cashier_ReachesEveryCustomerAndAgent()
@@ -109,5 +113,5 @@ public class AccountAccessServiceStaffTests : IDisposable
         StaffTransactionRules.RequiredPermission(code, type).Should().Be(expected);
     }
 
-    public void Dispose() => _fixture.Dispose();
+    public void Dispose() => _db.Dispose();
 }
