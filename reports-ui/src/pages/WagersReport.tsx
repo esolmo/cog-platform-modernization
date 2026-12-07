@@ -180,7 +180,7 @@ export default function WagersReport() {
         </>
       )}
 
-      {submitted && !isLoading && data.length === 0 && (
+      {submitted && !isLoading && !error && data.length === 0 && (
         <div className="text-center py-12 text-gray-500">No results found for this period.</div>
       )}
     </div>

@@ -175,7 +175,7 @@ export default function TransactionsReport() {
         </div>
       )}
 
-      {submitted && !isLoading && data.length === 0 && (
+      {submitted && !isLoading && !error && data.length === 0 && (
         <div className="text-center py-12 text-gray-500">No changed transactions found.</div>
       )}
     </div>

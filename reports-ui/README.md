@@ -53,7 +53,7 @@ VITE_REPORTS_SERVICE_URL=http://localhost:5007
 | `npm run dev` | Start dev server |
 | `npm run build` | Production build |
 | `npm test` | Vitest unit tests |
-| `npm run test:coverage` | Tests with coverage |
+| `npm run test:coverage` | Tests with coverage; fails below 90% (lines, statements, functions, branches). CI runs this |
 | `npm run lint` | ESLint |
 
 ---
