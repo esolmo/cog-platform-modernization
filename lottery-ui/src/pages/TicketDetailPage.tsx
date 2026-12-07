@@ -1,6 +1,7 @@
 import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { lotteryApi, PickEntryDto } from '../api/lottery';
+import { formatPickNumbers, isWinningPick, ticketOutcome } from '../lib/ticketOutcome';
 
 const PICK_TYPE_LABEL: Record<PickEntryDto['pickType'], string> = { Straight: 'Straight', Boxed: 'Boxed' };
 
@@ -14,6 +15,8 @@ export default function TicketDetailPage() {
 
   if (isLoading) return <div className="p-8 text-gray-500">Loading ticket...</div>;
   if (error || !ticket) return <div className="p-8 text-red-600">Ticket not found.</div>;
+
+  const outcome = ticketOutcome(ticket);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -45,6 +48,23 @@ export default function TicketDetailPage() {
               <dt className="text-gray-500">Total Cost</dt>
               <dd className="font-bold text-indigo-700 text-lg">${ticket.total.toFixed(2)}</dd>
             </div>
+            <div>
+              <dt className="text-gray-500">Result</dt>
+              <dd>
+                <span
+                  data-testid="ticket-status"
+                  className={`px-2 py-0.5 rounded text-xs font-medium ${outcome.className}`}
+                >
+                  {outcome.label}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-gray-500">Winning Numbers</dt>
+              <dd className="font-mono font-semibold text-gray-900" data-testid="winning-numbers">
+                {ticket.winningNumbers ? ticket.winningNumbers.split('').join('-') : 'Not drawn yet'}
+              </dd>
+            </div>
             <div className="col-span-2">
               <dt className="text-gray-500">Description</dt>
               <dd className="font-mono text-xs text-gray-700 mt-1 break-all">{ticket.description}</dd>
@@ -66,12 +86,17 @@ export default function TicketDetailPage() {
               </tr>
             </thead>
             <tbody>
-              {ticket.picks.map((pick: PickEntryDto, idx: number) => (
-                <tr key={idx} className="border-b border-gray-50 hover:bg-gray-50">
+              {ticket.picks.map((pick: PickEntryDto, idx: number) => {
+                const won = isWinningPick(pick, ticket);
+                return (
+                <tr
+                  key={idx}
+                  data-testid={won ? 'winning-pick' : undefined}
+                  className={`border-b border-gray-50 ${won ? 'bg-green-50 font-semibold' : 'hover:bg-gray-50'}`}
+                >
                   <td className="py-2 font-mono">
-                    {pick.number4 > 0
-                      ? `${pick.number1}-${pick.number2}-${pick.number3}-${pick.number4}`
-                      : `${pick.number1}-${pick.number2}-${pick.number3}`}
+                    {formatPickNumbers(pick, ticket.gameType)}
+                    {won && <span className="ml-2 text-xs text-green-700">winner</span>}
                   </td>
                   <td className="py-2">
                     <span className={`px-2 py-0.5 rounded text-xs font-medium ${
@@ -85,7 +110,8 @@ export default function TicketDetailPage() {
                   <td className="py-2 text-right">${pick.cost.toFixed(2)}</td>
                   <td className="py-2 text-right text-green-600">${pick.prize.toFixed(2)}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

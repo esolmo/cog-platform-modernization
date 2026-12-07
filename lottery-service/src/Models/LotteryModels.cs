@@ -41,7 +41,29 @@ public record TicketDto(
     decimal Total,
     string Description,
     DateTime PurchasedAt,
-    List<PickEntryDto> Picks);
+    List<PickEntryDto> Picks,
+    TicketStatus Status,
+    decimal? Payout,
+    DateTime? GradedAt,
+    string? WinningNumbers,
+    LotteryGameType GameType);
+
+/// <summary>A drawing's result: the drawn digits in order, "123" (Pick 3) or "1234" (Pick 4).</summary>
+public record PostResultRequest(string WinningNumbers);
+
+/// <summary>What a grading run did.</summary>
+/// <param name="TicketsGraded">Tickets graded by this run (won or lost).</param>
+/// <param name="TicketsAwaitingPayout">
+/// Winning tickets left pending because accounts-service did not accept the payout; grade the
+/// drawing again to retry them (the payout reference makes a retry safe).
+/// </param>
+public record GradingSummaryDto(
+    long DrawingId,
+    string WinningNumbers,
+    int TicketsGraded,
+    int Winners,
+    decimal TotalPaid,
+    int TicketsAwaitingPayout);
 
 public record PurchaseSummaryDto(
     string User,

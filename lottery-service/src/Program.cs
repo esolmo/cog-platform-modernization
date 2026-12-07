@@ -44,6 +44,7 @@ try
     builder.Services.AddAccountsLedgerClient(builder.Configuration);
 
     builder.Services.AddScoped<ILotteryService, LotteryGameService>();
+    builder.Services.AddScoped<ILotteryGradingService, LotteryGradingService>();
     builder.Services.AddControllers(o => o.Filters.Add<Cog.ServiceDefaults.Http.AuditStampingFilter>())
         .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddEndpointsApiExplorer();

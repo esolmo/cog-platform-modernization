@@ -217,14 +217,111 @@ public class LotteryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task PreviewPicks_IsAPost_AndExpandsBoxedPicks()
     {
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
         var response = await _client.PostAsJsonAsync("/api/lottery/tickets/preview", new
         {
-            DrawingDetailId = 1, DateToPlay = DateTime.UtcNow.Date, PickType = 2,
+            DrawingDetailId = drawing.Id, DateToPlay = drawing.PlayDate, PickType = 2,
             Picks = new[] { new { Number1 = 1, Number2 = 2, Number3 = 3, Amount = 6m } }
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await response.Content.ReadFromJsonAsync<List<object>>())!.Should().HaveCount(6);
+    }
+
+    // ── PUT /api/lottery/drawings/{id}/result, POST .../grade ────────────────────
+
+    [Fact]
+    public async Task Result_PostedByALotteryManager_GradesTheTickets_AndPaysTheWinner()
+    {
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        var winner = await BuyAsync(drawing, 1, 2, 3, amount: 2m);
+        var loser = await BuyAsync(drawing, 3, 2, 1, amount: 1m);
+        await _factory.MoveDrawingToThePastAsync(drawing.Id);
+
+        var manager = ClientFor(_factory.GenerateTestJwt(userType: "Employee", role: "LotteryManager"));
+        var response = await manager.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result", new { WinningNumbers = "123" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var summary = await response.Content.ReadFromJsonAsync<GradingSummary>();
+        summary.Should().BeEquivalentTo(new GradingSummary(drawing.Id, "123", 2, 1, 200m, 0));
+        _factory.Ledger.Credits.Should().ContainSingle()
+            .Which.Should().Be(($"lottery:ticket:{winner}:payout", 1, 200m));
+
+        var mine = await _client.GetFromJsonAsync<GradedTicket>($"/api/lottery/tickets/{winner}");
+        mine.Should().BeEquivalentTo(new { Status = "Won", Payout = 200m, WinningNumbers = "123" });
+        (await _client.GetFromJsonAsync<GradedTicket>($"/api/lottery/tickets/{loser}"))!.Status.Should().Be("Lost");
+
+        // The same result again is a retry: nothing is paid twice. Another result is refused.
+        (await manager.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result", new { WinningNumbers = "123" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await manager.PostAsync($"/api/lottery/drawings/{drawing.Id}/grade", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        _factory.Ledger.Credits.Should().ContainSingle();
+        var changed = await manager.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result", new { WinningNumbers = "999" });
+        changed.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await changed.Content.ReadFromJsonAsync<PurchaseError>())!.Code.Should().Be("RESULT_ALREADY_POSTED");
+    }
+
+    [Fact]
+    public async Task Result_CannotBePostedByACustomer_NorBeforeTheDraw()
+    {
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+
+        (await _client.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result", new { WinningNumbers = "123" }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await _client.PostAsync($"/api/lottery/drawings/{drawing.Id}/grade", null))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var manager = ClientFor(_factory.GenerateTestJwt(userType: "Employee", role: "LotteryManager"));
+        var early = await manager.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result", new { WinningNumbers = "123" });
+        early.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await early.Content.ReadFromJsonAsync<PurchaseError>())!.Code.Should().Be("DRAWING_NOT_HELD");
+        (await manager.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result", new { WinningNumbers = "12" }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await manager.PutAsJsonAsync("/api/lottery/drawings/999999/result", new { WinningNumbers = "123" }))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await manager.PostAsync($"/api/lottery/drawings/{drawing.Id}/grade", null))
+            .StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public async Task Migration_RollbackIsRefused_OnceTicketsAreGraded()
+    {
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        await BuyAsync(drawing, 1, 2, 3, amount: 1m);
+        await _factory.MoveDrawingToThePastAsync(drawing.Id);
+        var manager = ClientFor(_factory.GenerateTestJwt(userType: "Employee", role: "LotteryManager"));
+        (await manager.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result", new { WinningNumbers = "123" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var rollback = () => _factory.MigrateToAsync("20260716221027_WidenTicketDescription");
+
+        (await rollback.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(LotteryService.Migrations.AddTicketGrading.GradedDataError);
+    }
+
+    [Fact]
+    public async Task Migration_RollsBackAndForward_WithoutGradingData()
+    {
+        await _factory.MigrateToAsync("20260716221027_WidenTicketDescription");
+        await _factory.MigrateToAsync(LotteryService.Migrations.AddTicketGrading.Id);
+        await _factory.MigrateToAsync(LotteryService.Migrations.AddTicketGrading.Id);   // already applied: no-op
+    }
+
+    private async Task<long> BuyAsync(LotteryApiFactory.SeededDrawing drawing, int n1, int n2, int n3, decimal amount)
+    {
+        var response = await _client.PostAsJsonAsync("/api/lottery/tickets", new
+        {
+            DrawingDetailId = drawing.Id, DateToPlay = drawing.PlayDate, PickType = 1,
+            Picks = new[] { new { Number1 = n1, Number2 = n2, Number3 = n3, Amount = amount } }
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<TicketResponse>())!.Id;
+    }
+
+    private HttpClient ClientFor(string token)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
     }
 
     // ── GET /api/lottery/tickets/my ──────────────────────────────────────────────
@@ -260,6 +357,8 @@ public class LotteryIntegrationTests : IAsyncLifetime
     private record TicketResponse(int Id, decimal Total, List<PickEntry> Picks);
     private record PurchaseError(string Error, string Code);
     private record TicketSummary(int Id, decimal Total);
+    private record GradingSummary(long DrawingId, string WinningNumbers, int TicketsGraded, int Winners, decimal TotalPaid, int TicketsAwaitingPayout);
+    private record GradedTicket(long Id, string Status, decimal? Payout, string? WinningNumbers);
 }
 
 [CollectionDefinition("Lottery Integration")]
@@ -301,19 +400,30 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             // Avoid a real HTTP dependency on accounts-service in isolated integration tests.
             services.RemoveAll<IAccountsLedgerClient>();
-            services.AddSingleton<IAccountsLedgerClient>(new ApprovingLedger());
+            services.AddSingleton<IAccountsLedgerClient>(Ledger);
         });
     }
 
     public const string TestSigningKey = Cog.ServiceDefaults.Security.JwtSigningKeyGuard.DevelopmentSigningKey;
 
-    private sealed class ApprovingLedger : IAccountsLedgerClient
+    /// <summary>Approves every call and records the credits (payouts).</summary>
+    public RecordingLedger Ledger { get; } = new();
+
+    public sealed class RecordingLedger : IAccountsLedgerClient
     {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(string Reference, int CustomerId, decimal Amount)> _credits = new();
+        public IReadOnlyList<(string Reference, int CustomerId, decimal Amount)> Credits => [.. _credits];
+        public void Reset() => _credits.Clear();
+
         public Task<LedgerResult> HoldAsync(string reference, LedgerCustomer customer, decimal amount, string? description, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
         public Task<LedgerResult> SettleAsync(string reference, decimal netAmount, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
         public Task<LedgerResult> ReleaseAsync(string reference, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
         public Task<LedgerResult> DebitAsync(string reference, LedgerCustomer customer, decimal amount, LedgerEntryType type, string? description, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
-        public Task<LedgerResult> CreditAsync(string reference, LedgerCustomer customer, decimal amount, LedgerEntryType type, string? description, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
+        public Task<LedgerResult> CreditAsync(string reference, LedgerCustomer customer, decimal amount, LedgerEntryType type, string? description, CancellationToken ct)
+        {
+            _credits.Enqueue((reference, customer.Id!.Value, amount));
+            return Task.FromResult(LedgerResult.Ok);
+        }
     }
 
     /// <summary>
@@ -353,6 +463,24 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<LotteryDbContext>();
         await db.Database.EnsureDeletedAsync();
         await db.Database.MigrateAsync(); // runs seed: Pick3 (Id=1) + Pick4 (Id=2)
+        Ledger.Reset();
+    }
+
+    /// <summary>Applies or rolls back the migrations up to <paramref name="migrationId"/>.</summary>
+    public async Task MigrateToAsync(string migrationId)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LotteryDbContext>();
+        await Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>(db).MigrateAsync(migrationId);
+    }
+
+    /// <summary>Moves a drawing an hour into the past (tickets are bought while it is open, graded after).</summary>
+    public async Task MoveDrawingToThePastAsync(long drawingId)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LotteryDbContext>();
+        await db.DrawingDetails.Where(d => d.Id == drawingId)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.DrawingDate, DateTime.UtcNow.AddHours(-1)));
     }
 
     /// <summary>A seeded drawing and the date a ticket for it must name (its UTC day).</summary>

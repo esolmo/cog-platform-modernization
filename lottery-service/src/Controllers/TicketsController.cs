@@ -71,14 +71,17 @@ public class TicketsController(ILotteryService lotteryService) : ControllerBase
         return Ok(tickets);
     }
 
-    /// <summary>Expands picks (e.g. boxed permutations) without buying. POST: it carries a body.</summary>
+    /// <summary>
+    /// Expands picks (e.g. boxed permutations) for the request's drawing without buying.
+    /// POST: it carries a body.
+    /// </summary>
     [HttpPost("preview")]
-    public IActionResult PreviewPicks([FromBody] PurchaseRequest request)
+    public async Task<IActionResult> PreviewPicks([FromBody] PurchaseRequest request, CancellationToken ct)
     {
-        var error = LotteryGameService.Validate(request);
-        if (error is not null)
-            return BadRequest(new { error, code = "INVALID_REQUEST" });
-
-        return Ok(lotteryService.ExpandPicks(request, 100m));
+        var result = await lotteryService.PreviewPicksAsync(request, ct);
+        if (result.IsSuccess) return Ok(result.Value);
+        return result.ErrorCode == "DRAWING_NOT_FOUND"
+            ? NotFound(new { error = result.Error, code = result.ErrorCode })
+            : BadRequest(new { error = result.Error, code = result.ErrorCode });
     }
 }
