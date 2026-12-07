@@ -32,4 +32,23 @@ describe('Input', () => {
     expect(input).toHaveAttribute('type', 'email')
     expect(input).toBeRequired()
   })
+
+  it('has a normal border and no message without an error', () => {
+    const { container } = render(<Input placeholder="Amount" />)
+    expect(screen.getByPlaceholderText('Amount')).toHaveClass('border-gray-600')
+    expect(container.querySelector('p')).toBeNull()
+  })
+
+  it('pads the text only when there is a prefix', () => {
+    const { rerender } = render(<Input placeholder="Amount" />)
+    expect(screen.getByPlaceholderText('Amount')).toHaveClass('px-3')
+    rerender(<Input placeholder="Amount" prefix="$" />)
+    expect(screen.getByPlaceholderText('Amount')).toHaveClass('pl-7')
+  })
+
+  it('forwards its ref to the input element', () => {
+    const ref = React.createRef<HTMLInputElement>()
+    render(<Input ref={ref} />)
+    expect(ref.current).toBeInstanceOf(HTMLInputElement)
+  })
 })

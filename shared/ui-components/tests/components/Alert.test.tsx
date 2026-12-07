@@ -40,4 +40,11 @@ describe('Alert', () => {
     render(<Alert variant="success">Done</Alert>)
     expect(screen.getByRole('alert').className).toContain('bg-green-900')
   })
+
+  it('is an info alert by default, and a warning on request', () => {
+    const { rerender } = render(<Alert>note</Alert>)
+    expect(screen.getByRole('alert')).toHaveClass('bg-blue-900/50')
+    rerender(<Alert variant="warning">note</Alert>)
+    expect(screen.getByRole('alert')).toHaveClass('bg-yellow-900/50')
+  })
 })
