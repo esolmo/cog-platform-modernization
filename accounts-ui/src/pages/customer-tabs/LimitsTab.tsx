@@ -12,6 +12,7 @@ import {
   updateCustomerCasinoLimits,
 } from '../../api/accountsApi';
 import { useAuthStore } from '../../stores/authStore';
+import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { Customer } from '../../types/accounts';
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
@@ -73,6 +74,7 @@ function NumField({
 // ─── Credit limits section ────────────────────────────────────────────────────
 
 function CreditLimitsSection({ customer, loginName }: { customer: Customer; loginName: string }) {
+  const { canManageCustomers } = useAccountsAccess();
   const qc = useQueryClient();
   const { register, handleSubmit, formState: { errors, isDirty } } = useForm<CreditFields>({
     resolver: zodResolver(creditSchema),
@@ -92,7 +94,8 @@ function CreditLimitsSection({ customer, loginName }: { customer: Customer; logi
   return (
     <div className="bg-white rounded-lg shadow p-5">
       <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Credit Limits</h3>
-      <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-3">
+      <form onSubmit={handleSubmit((d) => mutation.mutate(d))}>
+        <fieldset disabled={!canManageCustomers} className="space-y-3 min-w-0">
         <div className="grid grid-cols-3 gap-3">
           <NumField label="Credit Limit"      name="creditLimit"     register={register} error={errors.creditLimit?.message} />
           <NumField label="Wager Limit"       name="wagerLimit"      register={register} error={errors.wagerLimit?.message} />
@@ -104,6 +107,7 @@ function CreditLimitsSection({ customer, loginName }: { customer: Customer; logi
           className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
           {mutation.isPending ? 'Saving…' : 'Save Credit Limits'}
         </button>
+      </fieldset>
       </form>
     </div>
   );
@@ -112,6 +116,7 @@ function CreditLimitsSection({ customer, loginName }: { customer: Customer; logi
 // ─── Wager limits section ─────────────────────────────────────────────────────
 
 function WagerLimitsSection({ customerId, loginName }: { customerId: number; loginName: string }) {
+  const { canManageCustomers } = useAccountsAccess();
   const qc = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -151,7 +156,8 @@ function WagerLimitsSection({ customerId, loginName }: { customerId: number; log
   return (
     <div className="bg-white rounded-lg shadow p-5">
       <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Wager Limits</h3>
-      <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-3">
+      <form onSubmit={handleSubmit((d) => mutation.mutate(d))}>
+        <fieldset disabled={!canManageCustomers} className="space-y-3 min-w-0">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <NumField label="Max Straight"  name="maxStraightWager" register={register} error={errors.maxStraightWager?.message} />
           <NumField label="Max Parlay"    name="maxParlayWager"   register={register} error={errors.maxParlayWager?.message} />
@@ -167,6 +173,7 @@ function WagerLimitsSection({ customerId, loginName }: { customerId: number; log
           className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
           {mutation.isPending ? 'Saving…' : 'Save Wager Limits'}
         </button>
+      </fieldset>
       </form>
     </div>
   );
@@ -175,6 +182,7 @@ function WagerLimitsSection({ customerId, loginName }: { customerId: number; log
 // ─── Casino limits section ────────────────────────────────────────────────────
 
 function CasinoLimitsSection({ customerId, loginName }: { customerId: number; loginName: string }) {
+  const { canManageCustomers } = useAccountsAccess();
   const qc = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -206,7 +214,8 @@ function CasinoLimitsSection({ customerId, loginName }: { customerId: number; lo
   return (
     <div className="bg-white rounded-lg shadow p-5">
       <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Casino Limits</h3>
-      <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-3">
+      <form onSubmit={handleSubmit((d) => mutation.mutate(d))}>
+        <fieldset disabled={!canManageCustomers} className="space-y-3 min-w-0">
         <div className="grid grid-cols-2 gap-3">
           <NumField label="Casino Wager Limit"  name="casinoWagerLimit"  register={register} error={errors.casinoWagerLimit?.message} />
           <NumField label="Casino Credit Limit" name="casinoCreditLimit" register={register} error={errors.casinoCreditLimit?.message} />
@@ -217,6 +226,7 @@ function CasinoLimitsSection({ customerId, loginName }: { customerId: number; lo
           className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
           {mutation.isPending ? 'Saving…' : 'Save Casino Limits'}
         </button>
+      </fieldset>
       </form>
     </div>
   );

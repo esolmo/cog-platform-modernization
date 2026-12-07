@@ -8,6 +8,7 @@ import {
   getDistributionHistory,
 } from '../../api/accountsApi';
 import type { Agent, AgentDistribution } from '../../types/accounts';
+import { useAccountsAccess } from '../../lib/useAccountsAccess';
 
 // Next Sunday (week ending)
 function nextSundayIso(): string {
@@ -34,6 +35,7 @@ function DistributionRow({
   agentId: number;
   loginName: string;
 }) {
+  const { canManageAgents } = useAccountsAccess();
   const qc = useQueryClient();
   const [expanded, setExpanded] = useState(false);
 
@@ -66,7 +68,7 @@ function DistributionRow({
           )}
         </td>
         <td className="px-4 py-3 text-center">
-          {!dist.isConfirmed && (
+          {canManageAgents && !dist.isConfirmed && (
             <button
               onClick={(e) => { e.stopPropagation(); doConfirm(); }}
               disabled={confirming}
@@ -143,6 +145,7 @@ function DistributionRow({
 // ─── Settlement tab ───────────────────────────────────────────────────────────
 
 export default function SettlementTab({ agent, loginName }: { agent: Agent; loginName: string }) {
+  const { canManageAgents } = useAccountsAccess();
   const [weekEnding, setWeekEnding] = useState(nextSundayIso());
   const [weeksBack,  setWeeksBack]  = useState(12);
   const qc = useQueryClient();
@@ -197,6 +200,7 @@ export default function SettlementTab({ agent, loginName }: { agent: Agent; logi
                   className="border border-gray-300 rounded px-3 py-1.5 text-sm"
                 />
               </div>
+              {canManageAgents && (
               <button
                 onClick={() => doCalculate()}
                 disabled={calculating || !weekEnding}
@@ -204,6 +208,7 @@ export default function SettlementTab({ agent, loginName }: { agent: Agent; logi
               >
                 {calculating ? 'Calculating…' : 'Calculate'}
               </button>
+              )}
             </div>
             {calcError && <p className="text-xs text-red-500 mt-2">{String(calcError)}</p>}
           </div>

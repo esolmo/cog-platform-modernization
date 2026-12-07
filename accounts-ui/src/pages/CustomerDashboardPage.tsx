@@ -8,6 +8,7 @@ import {
   suspendCustomer,
 } from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
+import { useAccountsAccess } from '../lib/useAccountsAccess';
 import PersonalTab from './customer-tabs/PersonalTab';
 import LimitsTab from './customer-tabs/LimitsTab';
 import TransactionsTab from './customer-tabs/TransactionsTab';
@@ -23,6 +24,7 @@ export default function CustomerDashboardPage() {
   const [activeTab, setActiveTab] = useState<Tab>('personal');
   const qc        = useQueryClient();
   const loginName = useAuthStore((s) => s.loginName) ?? 'system';
+  const { canManageCustomers } = useAccountsAccess();
 
   const { data: customer, isLoading } = useQuery({
     queryKey: ['customer', customerId],
@@ -77,7 +79,7 @@ export default function CustomerDashboardPage() {
           </div>
           <p className="text-sm text-gray-500">Agent: {customer.agentLoginName}</p>
         </div>
-        {customer.status === 'Active' ? (
+        {!canManageCustomers ? null : customer.status === 'Active' ? (
           <button
             onClick={() => suspendMutation.mutate()}
             disabled={suspendMutation.isPending}

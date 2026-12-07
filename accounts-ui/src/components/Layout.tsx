@@ -1,16 +1,19 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
+import { useAccountsAccess } from '../lib/useAccountsAccess';
+import type { AccountsAccess } from '../lib/access';
 
-const navLinks = [
-  { to: '/customers',           label: 'Customers' },
-  { to: '/agents',              label: 'Agents' },
-  { to: '/settlement',          label: 'Settlement' },
-  { to: '/position',            label: 'Position' },
-  { to: '/transactions/batch',  label: 'Batch Transactions' },
+const navLinks: { to: string; label: string; visible: (access: AccountsAccess) => boolean }[] = [
+  { to: '/customers',           label: 'Customers',          visible: () => true },
+  { to: '/agents',              label: 'Agents',             visible: (a) => a.canSeeAgents },
+  { to: '/settlement',          label: 'Settlement',         visible: (a) => a.canSeeAgents },
+  { to: '/position',            label: 'Position',           visible: (a) => a.canSeeAgents },
+  { to: '/transactions/batch',  label: 'Batch Transactions', visible: (a) => a.canPostTransactions },
 ];
 
 export default function Layout() {
   const { loginName, clearAuth } = useAuthStore();
+  const access = useAccountsAccess();
   const navigate = useNavigate();
 
   const handleLogout = () => {
@@ -29,7 +32,7 @@ export default function Layout() {
           )}
         </div>
         <nav className="flex-1 px-4 py-4 space-y-1">
-          {navLinks.map(({ to, label }) => (
+          {navLinks.filter(({ visible }) => visible(access)).map(({ to, label }) => (
             <NavLink
               key={to}
               to={to}

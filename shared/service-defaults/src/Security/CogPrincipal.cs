@@ -13,13 +13,14 @@ namespace Cog.ServiceDefaults.Security;
 /// </summary>
 public sealed class CogPrincipal
 {
-    public static readonly CogPrincipal Anonymous = new(false, null, string.Empty, CogUserType.Unknown, null, []);
+    public static readonly CogPrincipal Anonymous = new(false, null, string.Empty, CogUserType.Unknown, null, [], []);
 
     private readonly HashSet<string> _roles;
+    private readonly HashSet<string> _permissions;
 
     private CogPrincipal(
         bool isAuthenticated, int? userId, string loginName,
-        CogUserType userType, int? domainId, IEnumerable<string> roles)
+        CogUserType userType, int? domainId, IEnumerable<string> roles, IEnumerable<string> permissions)
     {
         IsAuthenticated = isAuthenticated;
         UserId          = userId;
@@ -27,6 +28,7 @@ public sealed class CogPrincipal
         UserType        = userType;
         DomainId        = domainId;
         _roles          = new HashSet<string>(roles, StringComparer.Ordinal);
+        _permissions    = new HashSet<string>(permissions, StringComparer.Ordinal);
     }
 
     public bool        IsAuthenticated { get; }
@@ -37,6 +39,8 @@ public sealed class CogPrincipal
     /// <summary>Raw <c>domain_id</c>. Prefer <see cref="CustomerId"/> / <see cref="AgentId"/>.</summary>
     public int?        DomainId        { get; }
     public IReadOnlySet<string> Roles  => _roles;
+    /// <summary>The <c>permission</c> claims (<see cref="CogPermissions"/>) granted by the caller's roles.</summary>
+    public IReadOnlySet<string> Permissions => _permissions;
 
     public bool IsAdmin    => _roles.Contains(CogRoles.Admin);
     public bool IsService  => UserType == CogUserType.Service && _roles.Contains(CogRoles.Service);
@@ -60,6 +64,26 @@ public sealed class CogPrincipal
 
     public bool IsInAnyRole(params string[] roles) => roles.Any(_roles.Contains);
 
+    public bool HasPermission(string permission) => _permissions.Contains(permission);
+
+    /// <summary>
+    /// A staff (Employee) login holding any of <paramref name="permissions"/>. Staff act for the
+    /// whole book, not for one hierarchy, so only Employee tokens qualify: agent and customer
+    /// tokens carry permissions too (Wagers.Read, Accounts.Read, ...), but theirs are limited to
+    /// their own hierarchy or account, which role-based checks already enforce.
+    /// <para>
+    /// An Employee token that also holds an agent or customer role is refused: those roles' many
+    /// permissions are meant for one hierarchy or account, and would otherwise apply to the whole
+    /// book. A token cannot say which role a permission came from, so the token gets none.
+    /// </para>
+    /// </summary>
+    public bool HasStaffPermission(params string[] permissions) =>
+        IsStaff && permissions.Any(_permissions.Contains);
+
+    /// <summary>An Employee login holding no agent or customer role (see <see cref="HasStaffPermission"/>).</summary>
+    public bool IsStaff =>
+        IsEmployee && !_roles.Overlaps(CogRoles.AgentRoles) && !_roles.Contains(CogRoles.CustomerWeb);
+
     public static CogPrincipal FromClaims(ClaimsPrincipal? user)
     {
         if (user?.Identity?.IsAuthenticated != true)
@@ -81,13 +105,16 @@ public sealed class CogPrincipal
         var roles = user.FindAll(ClaimTypes.Role).Select(c => c.Value)
             .Concat(user.FindAll("role").Select(c => c.Value));
 
+        var permissions = user.FindAll(CogClaimTypes.Permission).Select(c => c.Value);
+
         return new CogPrincipal(
             isAuthenticated: true,
             userId,
             user.FindFirstValue(CogClaimTypes.LoginName) ?? string.Empty,
             userType,
             domainId,
-            roles);
+            roles,
+            permissions);
     }
 }
 

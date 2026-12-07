@@ -22,6 +22,21 @@ Customer account management single-page application for the COG platform. Provid
 
 All routes except `/login` require a valid JWT.
 
+### Staff roles
+
+Besides agents (who work within their own hierarchy), staff logins use the app with the
+permissions auth-service gives their role; `src/lib/access.ts` mirrors accounts-service's
+policies and hides what the server would refuse:
+
+| Role | Sees | Can |
+|---|---|---|
+| Cashier | every customer (search by login) | post deposits and withdrawals (cash, wire, check, bank transfer), alone or in Batch Transactions |
+| AgentManager | customers, agents, settlement, position | everything an Admin can do here |
+| Supervisor, ReadOnly | customers, agents, settlement, position | nothing: forms are read-only |
+| TicketWriter | customers | nothing (looks players up while taking calls) |
+
+The login response's `userType` and `permissions` are kept in the auth store for this.
+
 ---
 
 ## Getting Started

@@ -13,9 +13,19 @@ interface AuthState {
   agentId: number | null;
   loginName: string | null;
   roles: string[];
+  /** auth-service user type: Agent, Customer or Employee (staff). */
+  userType: string | null;
+  /** auth-service permissions from the user's roles; staff are authorized by these. */
+  permissions: string[];
   isAuthenticated: boolean;
   setTokens: (accessToken: string, refreshToken: string) => void;
-  setUser: (agentId: number, loginName: string, roles: string[]) => void;
+  setUser: (
+    agentId: number | null,
+    loginName: string,
+    roles: string[],
+    userType?: string | null,
+    permissions?: string[],
+  ) => void;
   clearAuth: () => void;
 }
 
@@ -27,13 +37,15 @@ export const useAuthStore = create<AuthState>()(
       agentId: null,
       loginName: null,
       roles: [],
+      userType: null,
+      permissions: [],
       isAuthenticated: false,
 
       setTokens: (accessToken, refreshToken) =>
         set({ accessToken, refreshToken, isAuthenticated: true }),
 
-      setUser: (agentId, loginName, roles) =>
-        set({ agentId, loginName, roles }),
+      setUser: (agentId, loginName, roles, userType = null, permissions = []) =>
+        set({ agentId, loginName, roles, userType, permissions }),
 
       clearAuth: () =>
         set({
@@ -42,6 +54,8 @@ export const useAuthStore = create<AuthState>()(
           agentId: null,
           loginName: null,
           roles: [],
+          userType: null,
+          permissions: [],
           isAuthenticated: false,
         }),
     }),
@@ -54,6 +68,8 @@ export const useAuthStore = create<AuthState>()(
         agentId: state.agentId,
         loginName: state.loginName,
         roles: state.roles,
+        userType: state.userType,
+        permissions: state.permissions,
         isAuthenticated: state.isAuthenticated,
       }),
     }

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { updateCustomer } from '../../api/accountsApi';
 import { useAuthStore } from '../../stores/authStore';
+import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { Customer } from '../../types/accounts';
 
 const personalSchema = z.object({
@@ -22,6 +23,7 @@ interface PersonalTabProps {
 }
 
 export default function PersonalTab({ customer }: PersonalTabProps) {
+  const { canManageCustomers } = useAccountsAccess();
   const qc        = useQueryClient();
   const loginName = useAuthStore((s) => s.loginName) ?? 'system';
 
@@ -44,7 +46,8 @@ export default function PersonalTab({ customer }: PersonalTabProps) {
 
   return (
     <div className="bg-white rounded-lg shadow p-6 max-w-lg">
-      <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-4">
+      <form onSubmit={handleSubmit((d) => mutation.mutate(d))}>
+        <fieldset disabled={!canManageCustomers} className="space-y-4 min-w-0">
         <Row label="Login Name" value={customer.loginName} />
 
         <Field label="Alternate Login">
@@ -103,6 +106,7 @@ export default function PersonalTab({ customer }: PersonalTabProps) {
         >
           {mutation.isPending ? 'Saving…' : 'Save Changes'}
         </button>
+      </fieldset>
       </form>
     </div>
   );

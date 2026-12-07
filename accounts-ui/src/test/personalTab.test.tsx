@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -42,7 +42,24 @@ function renderWithProviders(customer: Customer) {
   );
 }
 
+const originalAuthState = useAuthStore.getState();
+
 describe('PersonalTab', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ roles: ['Agent'], userType: 'Agent', permissions: [] });
+  });
+
+  afterEach(() => {
+    useAuthStore.setState(originalAuthState, true);
+  });
+
+  it('is read-only for staff without Accounts.Write (e.g. ReadOnly, Cashier)', () => {
+    useAuthStore.setState({ roles: ['ReadOnly'], userType: 'Employee', permissions: ['Accounts.Read'] });
+    renderWithProviders(makeCustomer());
+
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+  });
+
   it('renders read-only Login Name and Member Since rows', () => {
     renderWithProviders(makeCustomer());
     expect(screen.getByText('player01')).toBeInTheDocument();

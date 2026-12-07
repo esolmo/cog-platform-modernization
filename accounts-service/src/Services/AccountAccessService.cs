@@ -1,4 +1,6 @@
+using AccountsService.Authorization;
 using AccountsService.Data;
+using AccountsService.Entities;
 using Cog.ServiceDefaults.Security;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +13,10 @@ namespace AccountsService.Services;
 ///   <item>Agents (MasterAgent/Agent/SubAgent logins): their own agent and every agent below it,
 ///         and the customers of those agents.</item>
 ///   <item>Customers: only their own customer record.</item>
-///   <item>Anyone else (e.g. employees without Admin): nothing.</item>
+///   <item>Staff (Employee logins): the whole book, for the records their permissions open:
+///         any Accounts.* permission opens every customer, Agents.* or Accounts.* every agent.
+///         What they may do there is set by the endpoint's policy (AccountsPolicies).</item>
+///   <item>Anyone else (e.g. a lines manager): nothing.</item>
 /// </list>
 /// Scoped per request; the caller's agent subtree is computed once and cached.
 /// </summary>
@@ -23,6 +28,16 @@ public interface IAccountAccessService
 
     /// <summary>Agent ids the caller may see, or <c>null</c> for unrestricted callers.</summary>
     Task<IReadOnlySet<int>?> GetAccessibleAgentIdsAsync(CogPrincipal caller, CancellationToken ct);
+
+    /// <summary>
+    /// Whether the caller may post this kind of transaction. Admins and agents may post any kind
+    /// (the endpoint's policy and the customer's hierarchy are checked separately); staff need
+    /// the permission <see cref="StaffTransactionRules"/> names.
+    /// </summary>
+    bool CanPostTransaction(CogPrincipal caller, TransactionCode code, TransactionType type);
+
+    /// <summary>Whether the caller may create an agent with no parent (a top-level office).</summary>
+    bool CanCreateTopLevelAgent(CogPrincipal caller);
 }
 
 public sealed class AccountAccessService(AccountsDbContext db, ILogger<AccountAccessService> logger) : IAccountAccessService
@@ -33,7 +48,7 @@ public sealed class AccountAccessService(AccountsDbContext db, ILogger<AccountAc
 
     public async Task<IReadOnlySet<int>?> GetAccessibleAgentIdsAsync(CogPrincipal caller, CancellationToken ct)
     {
-        if (caller.HasUnrestrictedAccess)
+        if (caller.HasUnrestrictedAccess || IsAccountsStaff(caller))
             return null;
 
         if (caller.AgentId is not { } rootAgentId)
@@ -85,13 +100,18 @@ public sealed class AccountAccessService(AccountsDbContext db, ILogger<AccountAc
     public async Task<bool> CanAccessCustomersAsync(CogPrincipal caller, IEnumerable<int> customerIds, CancellationToken ct)
     {
         var ids = customerIds.Distinct().ToList();
-        if (caller.HasUnrestrictedAccess)
+        if (caller.HasUnrestrictedAccess || caller.HasStaffPermission(AccountsPolicies.CustomerStaffPermissions))
             return true;
 
         bool allowed;
         if (caller.CustomerId is { } ownCustomerId)
         {
             allowed = ids.All(id => id == ownCustomerId);
+        }
+        else if (caller.IsEmployee)
+        {
+            // Staff without a customer permission (e.g. Agents.Read only) see agents, not customers.
+            allowed = false;
         }
         else
         {
@@ -117,4 +137,24 @@ public sealed class AccountAccessService(AccountsDbContext db, ILogger<AccountAc
                 caller.AuditName, caller.UserType, string.Join(",", ids));
         return allowed;
     }
+
+    public bool CanPostTransaction(CogPrincipal caller, TransactionCode code, TransactionType type)
+    {
+        if (caller.HasUnrestrictedAccess || caller.IsInAnyRole(CogRoles.MasterAgent, CogRoles.Agent, CogRoles.SubAgent))
+            return true;
+
+        var required = StaffTransactionRules.RequiredPermission(code, type);
+        var allowed  = caller.HasStaffPermission(required);
+        if (!allowed)
+            logger.LogWarning("Access denied: {Caller} ({UserType}) lacks {Permission} to post a {Code} {Type} transaction",
+                caller.AuditName, caller.UserType, required, code, type);
+        return allowed;
+    }
+
+    public bool CanCreateTopLevelAgent(CogPrincipal caller) =>
+        caller.HasUnrestrictedAccess || caller.HasStaffPermission(CogPermissions.AgentsManage);
+
+    /// <summary>Staff whose permissions open accounts-service records: they see the whole book.</summary>
+    private static bool IsAccountsStaff(CogPrincipal caller) =>
+        caller.HasStaffPermission([.. AccountsPolicies.CustomerStaffPermissions, .. AccountsPolicies.AgentStaffPermissions]);
 }

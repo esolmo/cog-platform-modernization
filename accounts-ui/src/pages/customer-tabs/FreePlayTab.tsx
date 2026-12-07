@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { awardFreePlay, getCustomerFreePlay } from '../../api/accountsApi';
 import { useAuthStore } from '../../stores/authStore';
+import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { Customer } from '../../types/accounts';
 
 const awardSchema = z.object({
@@ -21,6 +22,7 @@ const fmtDate = (s: string) =>
   new Date(s).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export default function FreePlayTab({ customer }: { customer: Customer }) {
+  const { canManageCustomers } = useAccountsAccess();
   const loginName = useAuthStore((s) => s.loginName) ?? 'system';
   const qc = useQueryClient();
 
@@ -70,7 +72,8 @@ export default function FreePlayTab({ customer }: { customer: Customer }) {
       {/* Award form */}
       <div className="bg-white rounded-lg shadow p-5">
         <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Award Free Play</h3>
-        <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-3">
+        <form onSubmit={handleSubmit((d) => mutation.mutate(d))}>
+        <fieldset disabled={!canManageCustomers} className="space-y-3 min-w-0">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Amount</label>
@@ -96,7 +99,8 @@ export default function FreePlayTab({ customer }: { customer: Customer }) {
             className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
             {mutation.isPending ? 'Awarding…' : 'Award Free Play'}
           </button>
-        </form>
+        </fieldset>
+      </form>
       </div>
 
       {/* History */}

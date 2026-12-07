@@ -1,3 +1,4 @@
+using AccountsService.Authorization;
 using AccountsService.Models.Requests;
 using AccountsService.Services;
 using Cog.ServiceDefaults.Security;
@@ -14,11 +15,12 @@ public class TransactionsController(ITransactionService transactionService, IAcc
     private CogPrincipal Caller => User.ToCogPrincipal();
 
     [HttpPost]
-    [Authorize(Roles = "Admin,MasterAgent,Agent,SubAgent")]
+    [Authorize(Policy = AccountsPolicies.PostTransactions)]
     public async Task<IActionResult> CreateTransaction(
         [FromBody] CreateTransactionRequest request, CancellationToken ct)
     {
-        if (!await access.CanAccessCustomerAsync(Caller, request.CustomerId, ct))
+        if (!access.CanPostTransaction(Caller, request.Code, request.Type)
+            || !await access.CanAccessCustomerAsync(Caller, request.CustomerId, ct))
             return Forbid();
 
         var result = await transactionService.CreateTransactionAsync(request, ct);
@@ -36,7 +38,7 @@ public class TransactionsController(ITransactionService transactionService, IAcc
     }
 
     [HttpPost("batch")]
-    [Authorize(Roles = "Admin,MasterAgent,Agent,SubAgent")]
+    [Authorize(Policy = AccountsPolicies.PostTransactions)]
     public async Task<IActionResult> CreateBatch(
         [FromBody] BatchCreateTransactionRequest request, CancellationToken ct)
     {
@@ -46,7 +48,10 @@ public class TransactionsController(ITransactionService transactionService, IAcc
         if (request.Transactions.Count > 200)
             return BadRequest(new { error = "Batch cannot exceed 200 transactions." });
 
-        if (!await access.CanAccessCustomersAsync(Caller, request.Transactions.Select(t => t.CustomerId), ct))
+        // Every line must be one the caller may post: a cashier's batch of deposits passes, a batch
+        // that slips in one credit adjustment does not.
+        if (!request.Transactions.All(t => access.CanPostTransaction(Caller, t.Code, t.Type))
+            || !await access.CanAccessCustomersAsync(Caller, request.Transactions.Select(t => t.CustomerId), ct))
             return Forbid();
 
         var result = await transactionService.CreateBatchAsync(request, ct);
@@ -78,7 +83,7 @@ public class TransactionsController(ITransactionService transactionService, IAcc
     }
 
     [HttpPost("{id:int}/verify")]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.VerifyTransactions)]
     public async Task<IActionResult> VerifyTransaction(
         int id, [FromQuery] string? verifiedBy, CancellationToken ct)
     {

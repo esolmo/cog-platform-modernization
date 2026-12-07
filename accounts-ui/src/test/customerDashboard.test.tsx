@@ -53,6 +53,7 @@ function fakeAxiosResponse() {
 
 describe('CustomerDashboardPage', () => {
   beforeEach(() => {
+    useAuthStore.setState({ roles: ['Agent'], userType: 'Agent', permissions: [] });
     vi.spyOn(accountsApi, 'getCustomer').mockResolvedValue(mockCustomer);
     vi.spyOn(accountsApi, 'getTransactionsByCustomer').mockResolvedValue({
       items: [],
@@ -150,6 +151,19 @@ describe('CustomerDashboardPage', () => {
       await user.click(screen.getByRole('button', { name: 'Suspend Customer' }));
 
       await waitFor(() => expect(suspendSpy).toHaveBeenCalledWith(1, 'agent01'));
+    });
+
+    it('hides Suspend and Activate from staff without Accounts.Write (a cashier)', async () => {
+      useAuthStore.setState({
+        roles: ['Cashier'],
+        userType: 'Employee',
+        permissions: ['Accounts.Read', 'Accounts.Deposit', 'Accounts.Withdraw'],
+      });
+      renderWithProviders(<CustomerDashboardPage />);
+
+      await screen.findByRole('heading', { name: /player01/i });
+      expect(screen.queryByRole('button', { name: 'Suspend Customer' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Activate Customer' })).not.toBeInTheDocument();
     });
 
     it('shows an Activate button for a Suspended customer, and calls activateCustomer on click', async () => {

@@ -1,3 +1,4 @@
+using AccountsService.Authorization;
 using AccountsService.Models.Requests;
 using AccountsService.Services;
 using Cog.ServiceDefaults.Security;
@@ -8,7 +9,7 @@ namespace AccountsService.Controllers;
 
 [ApiController]
 [Route("api/agents")]
-[Authorize(Roles = "Admin,MasterAgent,Agent,SubAgent,Service")]
+[Authorize(Policy = AccountsPolicies.ReadAgents)]
 public class AgentsController(IAgentService agentService, IAccountAccessService access) : ControllerBase
 {
     // Every {id} route is limited to the caller's own agent subtree (Admin / services: all).
@@ -21,7 +22,7 @@ public class AgentsController(IAgentService agentService, IAccountAccessService 
     // ─── Read ─────────────────────────────────────────────────────────────────
 
     [HttpGet]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.ListAgents)]
     public async Task<IActionResult> ListAgents(CancellationToken ct)
     {
         var result = await agentService.ListAllAsync(ct);
@@ -78,14 +79,15 @@ public class AgentsController(IAgentService agentService, IAccountAccessService 
     // ─── Write ────────────────────────────────────────────────────────────────
 
     [HttpPost]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.ManageAgents)]
     public async Task<IActionResult> CreateAgent(
         [FromBody] CreateAgentRequest request, CancellationToken ct)
     {
-        // Top-level (parentless) agents are Admin-only; others must go under the caller's subtree.
+        // Top-level (parentless) agents need Admin or the Agents.Manage staff permission; others
+        // must go under the caller's subtree.
         if (request.ParentAgentId is { } parentId
                 ? !await CanAccessAgentAsync(parentId, ct)
-                : !Caller.HasUnrestrictedAccess)
+                : !access.CanCreateTopLevelAgent(Caller))
             return Forbid();
 
         var result = await agentService.CreateAgentAsync(request, ct);
@@ -103,7 +105,7 @@ public class AgentsController(IAgentService agentService, IAccountAccessService 
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.ManageAgents)]
     public async Task<IActionResult> UpdateAgent(
         int id, [FromBody] UpdateAgentRequest request, CancellationToken ct)
     {
@@ -117,7 +119,7 @@ public class AgentsController(IAgentService agentService, IAccountAccessService 
     }
 
     [HttpPut("{id:int}/credit-limits")]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.ManageAgents)]
     public async Task<IActionResult> UpdateCreditLimits(
         int id, [FromBody] UpdateAgentCreditLimitsRequest request, CancellationToken ct)
     {
@@ -137,7 +139,7 @@ public class AgentsController(IAgentService agentService, IAccountAccessService 
     }
 
     [HttpPost("{id:int}/move")]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.ManageAgents)]
     public async Task<IActionResult> MoveAgent(
         int id, [FromBody] MoveAgentRequest request, CancellationToken ct)
     {
@@ -159,7 +161,7 @@ public class AgentsController(IAgentService agentService, IAccountAccessService 
     }
 
     [HttpPost("{id:int}/deactivate")]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.ManageAgents)]
     public async Task<IActionResult> DeactivateAgent(
         int id, [FromQuery] string? updatedBy, CancellationToken ct)
     {
@@ -182,7 +184,7 @@ public class AgentsController(IAgentService agentService, IAccountAccessService 
     // ─── Position & figures ───────────────────────────────────────────────────
 
     [HttpGet("position-summary")]
-    [Authorize(Roles = "Admin,MasterAgent,Agent,SubAgent")]
+    [Authorize(Policy = AccountsPolicies.ReadPositionSummary)]
     public async Task<IActionResult> GetPositionSummary(CancellationToken ct)
     {
         var result = await agentService.GetPositionSummaryAsync(ct);
@@ -265,7 +267,7 @@ public class AgentsController(IAgentService agentService, IAccountAccessService 
     }
 
     [HttpPost("{id:int}/distribution/{weekEnding:datetime}/calculate")]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.ManageAgents)]
     public async Task<IActionResult> CalculateDistribution(
         int id, DateTime weekEnding,
         [FromQuery] string? calculatedBy,
@@ -287,7 +289,7 @@ public class AgentsController(IAgentService agentService, IAccountAccessService 
     }
 
     [HttpPost("{id:int}/distribution/{weekEnding:datetime}/confirm")]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.ManageAgents)]
     public async Task<IActionResult> ConfirmDistribution(
         int id, DateTime weekEnding,
         [FromQuery] string? confirmedBy,

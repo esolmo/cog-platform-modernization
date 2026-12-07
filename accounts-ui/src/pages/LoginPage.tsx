@@ -12,6 +12,17 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
+/** auth-service AuthTokenResponse (the fields this app uses). */
+interface LoginResponse {
+  accessToken: string;
+  refreshToken: string;
+  domainEntityId: number | null;
+  loginName: string;
+  roles: string[];
+  userType: string;
+  permissions?: string[];
+}
+
 export default function LoginPage() {
   const navigate  = useNavigate();
   const location  = useLocation();
@@ -28,10 +39,12 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginFormData) => {
     try {
       const response = await apiClient.post('/auth/login', data);
-      const { accessToken, refreshToken, domainEntityId, loginName, roles } = response.data;
+      const { accessToken, refreshToken, domainEntityId, loginName, roles, userType, permissions } =
+        response.data as LoginResponse;
 
       setTokens(accessToken, refreshToken);
-      setUser(domainEntityId, loginName, roles);
+      // Staff logins have no agent: their domain id is not an agent id.
+      setUser(userType === 'Agent' ? domainEntityId : null, loginName, roles, userType, permissions ?? []);
 
       navigate(from, { replace: true });
     } catch {

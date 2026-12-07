@@ -1,3 +1,4 @@
+using AccountsService.Authorization;
 using AccountsService.Models.Requests;
 using AccountsService.Services;
 using Cog.ServiceDefaults.Security;
@@ -9,7 +10,8 @@ namespace AccountsService.Controllers;
 /// <summary>
 /// Every route that targets a customer (or an agent's customers) is checked against the
 /// caller's hierarchy through <see cref="IAccountAccessService"/>: agents reach only customers
-/// under their own agent subtree, customers reach only themselves, Admin/services reach all.
+/// under their own agent subtree, customers reach only themselves, Admin/services reach all, and
+/// staff reach every customer for what their permissions allow (<see cref="AccountsPolicies"/>).
 /// Audit fields (UpdatedBy, CreatedBy, ...) are stamped from the token by AuditStampingFilter.
 /// </summary>
 [ApiController]
@@ -17,9 +19,6 @@ namespace AccountsService.Controllers;
 [Authorize]
 public class CustomersController(ICustomerService customerService, IAccountAccessService access) : ControllerBase
 {
-    // Every agent login: AccountAccessService limits each to its own agent and the agents below it.
-    private const string AgentRoles = "Admin,MasterAgent,Agent,SubAgent";
-
     private CogPrincipal Caller => User.ToCogPrincipal();
 
     private Task<bool> CanAccessCustomerAsync(int customerId, CancellationToken ct) =>
@@ -28,7 +27,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     // ─── Core CRUD ────────────────────────────────────────────────────────────
 
     [HttpPost]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> CreateCustomer(
         [FromBody] CreateCustomerRequest request, CancellationToken ct)
     {
@@ -49,9 +48,9 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
         return CreatedAtAction(nameof(GetCustomer), new { id = result.Value!.Id }, result.Value);
     }
 
-    /// <summary>Admins see every customer; master agents only customers in their own hierarchy.</summary>
+    /// <summary>Admins and staff see every customer; master agents only customers in their own hierarchy.</summary>
     [HttpGet]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.ListCustomers)]
     public async Task<IActionResult> GetCustomers(
         [FromQuery] string? search,
         [FromQuery] int page     = 1,
@@ -100,7 +99,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     }
 
     [HttpGet("by-agent/{agentId:int}")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ReadAgentCustomers)]
     public async Task<IActionResult> GetCustomersByAgent(
         int agentId,
         [FromQuery] int page     = 1,
@@ -114,7 +113,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> UpdateCustomer(
         int id, [FromBody] UpdateCustomerRequest request, CancellationToken ct)
     {
@@ -128,7 +127,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     }
 
     [HttpPut("{id:int}/credit-limits")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> UpdateCreditLimits(
         int id, [FromBody] UpdateCreditLimitRequest request, CancellationToken ct)
     {
@@ -148,7 +147,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     }
 
     [HttpPost("{id:int}/suspend")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> SuspendCustomer(int id, [FromQuery] string? updatedBy, CancellationToken ct)
     {
         if (!await CanAccessCustomerAsync(id, ct)) return Forbid();
@@ -161,7 +160,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     }
 
     [HttpPost("{id:int}/activate")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> ActivateCustomer(int id, [FromQuery] string? updatedBy, CancellationToken ct)
     {
         if (!await CanAccessCustomerAsync(id, ct)) return Forbid();
@@ -188,7 +187,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     }
 
     [HttpPut("{id:int}/permissions")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> UpdatePermissions(
         int id, [FromBody] UpdateCustomerPermissionsRequest request, CancellationToken ct)
     {
@@ -204,7 +203,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     // ─── Wager limits ─────────────────────────────────────────────────────────
 
     [HttpPut("{id:int}/wager-limits")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> UpdateWagerLimits(
         int id, [FromBody] UpdateCustomerWagerLimitsRequest request, CancellationToken ct)
     {
@@ -220,7 +219,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     // ─── Casino limits ────────────────────────────────────────────────────────
 
     [HttpPut("{id:int}/casino-limits")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> UpdateCasinoLimits(
         int id, [FromBody] UpdateCustomerCasinoLimitsRequest request, CancellationToken ct)
     {
@@ -236,7 +235,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     // ─── Settle figure ────────────────────────────────────────────────────────
 
     [HttpPut("{id:int}/settle-figure")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> SetSettleFigure(
         int id, [FromBody] UpdateCustomerSettleFigureRequest request, CancellationToken ct)
     {
@@ -252,7 +251,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     // ─── Agent reassignment ───────────────────────────────────────────────────
 
     [HttpPost("{id:int}/agent")]
-    [Authorize(Roles = "Admin,MasterAgent")]
+    [Authorize(Policy = AccountsPolicies.ReassignCustomers)]
     public async Task<IActionResult> ReassignAgent(
         int id, [FromBody] ReassignCustomerAgentRequest request, CancellationToken ct)
     {
@@ -278,7 +277,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     // ─── Free play ────────────────────────────────────────────────────────────
 
     [HttpPost("{id:int}/free-play")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> AwardFreePlay(
         int id, [FromBody] AwardFreePlayRequest request, CancellationToken ct)
     {
@@ -306,7 +305,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     // ─── Comments ─────────────────────────────────────────────────────────────
 
     [HttpPost("{id:int}/comments")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> AddComment(
         int id, [FromBody] AddCustomerCommentRequest request, CancellationToken ct)
     {
@@ -341,7 +340,7 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     // ─── Batch transactions ───────────────────────────────────────────────────
 
     [HttpPost("batch-transactions")]
-    [Authorize(Roles = AgentRoles)]
+    [Authorize(Policy = AccountsPolicies.PostAdjustments)]
     public async Task<IActionResult> BatchTransactions(
         [FromBody] BatchTransactionRequest request, CancellationToken ct)
     {

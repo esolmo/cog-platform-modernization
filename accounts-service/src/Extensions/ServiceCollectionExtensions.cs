@@ -1,3 +1,4 @@
+using AccountsService.Authorization;
 using AccountsService.Services;
 using Cog.ServiceDefaults.Security;
 using Microsoft.OpenApi.Models;
@@ -40,6 +41,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddCogJwtAuthentication(configuration, environment);
         services.AddAuthorization();
+        services.AddAccountsPolicies();
         return services;
     }
 

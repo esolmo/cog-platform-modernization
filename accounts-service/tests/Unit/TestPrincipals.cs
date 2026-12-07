@@ -19,7 +19,27 @@ internal static class TestPrincipals
     /// <summary>An employee without Admin, e.g. a lines manager: no access to accounts.</summary>
     public static CogPrincipal Employee() => Build(77, "lines", CogUserType.Employee, null, CogRoles.LinesManager);
 
-    private static CogPrincipal Build(int? userId, string login, CogUserType type, int? domainId, string role)
+    /// <summary>A staff login with the permissions auth-service gives its role (auth-service StaffRoles).</summary>
+    public static CogPrincipal Staff(string role, params string[] permissions) =>
+        Build(78, role.ToLowerInvariant(), CogUserType.Employee, null, role, permissions);
+
+    public static CogPrincipal Cashier() => Staff(CogRoles.Cashier,
+        CogPermissions.AccountsRead, CogPermissions.AccountsDeposit, CogPermissions.AccountsWithdraw);
+
+    public static CogPrincipal AgentManager() => Staff(CogRoles.AgentManager,
+        CogPermissions.AccountsRead, CogPermissions.AccountsWrite, CogPermissions.AccountsDeposit,
+        CogPermissions.AccountsWithdraw, CogPermissions.AgentsRead, CogPermissions.AgentsManage, CogPermissions.WagersRead);
+
+    public static CogPrincipal ReadOnly() => Staff(CogRoles.ReadOnly,
+        CogPermissions.WagersRead, CogPermissions.LinesRead, CogPermissions.AccountsRead,
+        CogPermissions.AgentsRead, CogPermissions.ReportsView);
+
+    /// <summary>An agent login: its token carries permissions too, but they cover its own hierarchy only.</summary>
+    public static CogPrincipal AgentWithPermissions(int agentId, params string[] permissions) =>
+        Build(500 + agentId, $"agent{agentId}", CogUserType.Agent, agentId, CogRoles.Agent, permissions);
+
+    private static CogPrincipal Build(
+        int? userId, string login, CogUserType type, int? domainId, string role, params string[] permissions)
     {
         var claims = new List<Claim>
         {
@@ -30,6 +50,7 @@ internal static class TestPrincipals
         };
         if (domainId is not null)
             claims.Add(new Claim(CogClaimTypes.DomainId, domainId.Value.ToString()));
+        claims.AddRange(permissions.Select(p => new Claim(CogClaimTypes.Permission, p)));
 
         return CogPrincipal.FromClaims(new ClaimsPrincipal(new ClaimsIdentity(claims, "test")));
     }
