@@ -13,4 +13,7 @@ public interface ILineService
     Task<Result<LineSetResponse>> SetTotalAsync(int gamePeriodId, SetTotalRequest request, CancellationToken ct);
     Task<Result> ApplyShadeAsync(int gamePeriodId, ApplyShadeRequest request, CancellationToken ct);
     Task<Result> RemoveShadeAsync(int gamePeriodId, int agentId, CancellationToken ct);
+
+    /// <summary>The agent's own shade on the period (NOT_FOUND without one; inherited shades are not its own).</summary>
+    Task<Result<LineShadeResponse>> GetShadeAsync(int gamePeriodId, int agentId, CancellationToken ct);
 }

@@ -1,7 +1,7 @@
 'use strict'
 
 import { apiClient } from './client'
-import { isCustomerId, isCustomerNotFound } from '@/lib/customerLookup'
+import { isCustomerId, isCustomerNotFound, isNotFound } from '@/lib/customerLookup'
 import type {
   CreateGamePeriodRequest,
   CreateGameRequest,
@@ -9,6 +9,8 @@ import type {
   CreateWagerRequest,
   CustomerSummary,
   CustomerTeasers,
+  LineShade,
+  LineSet,
   Game,
   GamePeriod,
   GradeGameRequest,
@@ -180,5 +182,32 @@ export const bettingApi = {
 
   setTotal: async (periodId: number, request: SetTotalRequest): Promise<void> => {
     await apiClient.put(`/lines/${periodId}/total`, request)
+  },
+
+  // ── Agent shades (lines managers, Admin; master agents and agents for their own tree) ──
+
+  /** The lines this agent's customers are offered (its shade, or the nearest one above it). */
+  getAgentLines: async (periodId: number, agentId: number): Promise<LineSet> => {
+    const { data } = await apiClient.get<LineSet>(`/lines/${periodId}`, { params: { agentId } })
+    return data
+  },
+
+  /** The agent's own shade on the period, or null when it has none of its own. */
+  getShade: async (periodId: number, agentId: number): Promise<LineShade | null> => {
+    try {
+      const { data } = await apiClient.get<LineShade>(`/lines/${periodId}/shade/${agentId}`)
+      return data
+    } catch (error) {
+      if (isNotFound(error)) return null
+      throw error
+    }
+  },
+
+  applyShade: async (periodId: number, shade: LineShade): Promise<void> => {
+    await apiClient.post(`/lines/${periodId}/shade`, shade)
+  },
+
+  removeShade: async (periodId: number, agentId: number): Promise<void> => {
+    await apiClient.delete(`/lines/${periodId}/shade/${agentId}`)
   },
 }

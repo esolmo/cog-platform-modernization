@@ -44,6 +44,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IWagerService, WagerService>();
         services.AddScoped<IGameService, GameService>();
         services.AddScoped<ILineService, LineService>();
+        services.AddScoped<IShadeAccessService, ShadeAccessService>();
         services.AddScoped<ITeaserService, TeaserService>();
         services.AddScoped<ICustomerLookupService, CustomerLookupService>();
 

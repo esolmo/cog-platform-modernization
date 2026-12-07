@@ -12,6 +12,7 @@ import { PendingWagersPage } from '@/pages/PendingWagersPage'
 import { GamesManagerPage } from '@/pages/admin/GamesManagerPage'
 import { GameDetailPage } from '@/pages/admin/GameDetailPage'
 import { SportsManagerPage } from '@/pages/admin/SportsManagerPage'
+import { ShadesPage } from '@/pages/ShadesPage'
 
 function RequireAuth({ children }: { children: React.ReactNode }): React.ReactElement {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
@@ -36,6 +37,7 @@ export default function App(): React.ReactElement {
           <Route path="/wager/new" element={<WagerEntryPage />} />
           <Route path="/wager/confirm" element={<WagerConfirmationPage />} />
           <Route path="/wagers/pending" element={<PendingWagersPage />} />
+          <Route path="/shades" element={<ShadesPage />} />
           <Route path="/admin/games" element={<GamesManagerPage />} />
           <Route path="/admin/games/:gameId" element={<GameDetailPage />} />
           <Route path="/admin/sports" element={<SportsManagerPage />} />

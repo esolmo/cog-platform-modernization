@@ -43,12 +43,19 @@ answers 404, so ids and logins cannot be probed.
 
 | Method | Route | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/lines/{gamePeriodId}` | Bearer | The posted lines for a period. `?agentId=` (LinesManager, Admin; 403 otherwise): the lines that agent's customers are offered, with its shade or, without one, the nearest agent's above it (503 if accounts-service cannot say) |
+| `GET` | `/api/lines/{gamePeriodId}` | Bearer | The posted lines for a period. `?agentId=` (LinesManager, Admin; an agent for itself and the agents below it; 403 otherwise): the lines that agent's customers are offered, with its shade or, without one, the nearest agent's above it (503 if accounts-service cannot say) |
 | `PUT` | `/api/lines/{gamePeriodId}/spread` | LinesManager, Admin | Update spread line |
 | `PUT` | `/api/lines/{gamePeriodId}/total` | LinesManager, Admin | Update total (over/under) line |
 | `PUT` | `/api/lines/{gamePeriodId}/moneyline` | LinesManager, Admin | Update money line |
-| `POST` | `/api/lines/{gamePeriodId}/shade` | LinesManager, Admin | Set an agent's shade: `spreadAdjustment` / `totalAdjustment` in half points (max 10), `homeMoneyLineAdjustment` / `awayMoneyLineAdjustment` in whole cents (max 100) |
-| `DELETE` | `/api/lines/{gamePeriodId}/shade/{agentId}` | LinesManager, Admin | Remove an agent's shade |
+| `POST` | `/api/lines/{gamePeriodId}/shade` | LinesManager, Admin; MasterAgent, Agent for their own tree | Set an agent's shade: `spreadAdjustment` / `totalAdjustment` in half points (max 10), `homeMoneyLineAdjustment` / `awayMoneyLineAdjustment` in whole cents (max 100) |
+| `GET` | `/api/lines/{gamePeriodId}/shade/{agentId}` | LinesManager, Admin; MasterAgent, Agent for their own tree | The agent's own shade (404 when it has none of its own) |
+| `DELETE` | `/api/lines/{gamePeriodId}/shade/{agentId}` | LinesManager, Admin; MasterAgent, Agent for their own tree | Remove an agent's shade |
+
+Agents shading their lines replaces the legacy agent site's "manage lines"
+(`AgICPositionManageLines.asp` → COGLib `SetShadeAjax`), which only master agents and agents
+(types M and A) could use; sub-agents get 403. Legacy also gated it by a per-agent `ShadeLines`
+permission flag, which accounts-service does not carry: every master agent and agent may shade.
+An agent's tree is its accounts-service subtree. Every shade change is logged with who made it.
 
 ### Teasers
 

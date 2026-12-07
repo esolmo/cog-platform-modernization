@@ -464,16 +464,63 @@ public class WagersIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LinesForAnAgent_AreForbiddenToOtherRoles()
+    public async Task LinesForAnAgent_AreShownToThatAgent_NotToOthers()
     {
         var (_, periodId) = await _factory.SeedGameAsync();
+        _factory.Directory.AddAgent(88);
         using var agent = _factory.CreateClient();
         agent.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _factory.GenerateAgentJwt("agent1", BettingApiFactory.BaseAgentId));
+        using var customer = _factory.CreateClient();
+        customer.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateCustomerJwt("cust1", 1));
 
         (await agent.GetAsync($"/api/lines/{periodId}?agentId={BettingApiFactory.BaseAgentId}")).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+        (await agent.GetAsync($"/api/lines/{periodId}?agentId=88")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await customer.GetAsync($"/api/lines/{periodId}?agentId={BettingApiFactory.BaseAgentId}")).StatusCode
             .Should().Be(HttpStatusCode.Forbidden);
         (await agent.GetAsync($"/api/lines/{periodId}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Agents_ShadeTheirOwnAndTheirSubAgentsLines_SubAgentsAndOthersCannot()
+    {
+        var (_, periodId) = await _factory.SeedGameAsync();   // home −3, ML −150/+130
+        const int master = BettingApiFactory.BaseAgentId, sub = 61, other = 62;
+        _factory.Directory.AddAgent(sub, parentAgentId: master).AddAgent(other);
+        using var masterClient = _factory.CreateClient();
+        masterClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateAgentJwt("demomaster", master, "MasterAgent"));
+        using var subClient = _factory.CreateClient();
+        subClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateAgentJwt("demosub1", sub, "SubAgent"));
+        using var writer = _factory.CreateClient();
+        writer.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateStaffJwt("betmaker1", "TicketWriter"));
+
+        var own = await masterClient.PostAsJsonAsync($"/api/lines/{periodId}/shade", new { AgentId = master, SpreadAdjustment = -0.5m });
+        own.StatusCode.Should().Be(HttpStatusCode.NoContent, await own.Content.ReadAsStringAsync());
+        (await masterClient.PostAsJsonAsync($"/api/lines/{periodId}/shade", new { AgentId = sub, HomeMoneyLineAdjustment = -10m }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await masterClient.PostAsJsonAsync($"/api/lines/{periodId}/shade", new { AgentId = other, SpreadAdjustment = -0.5m }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await subClient.PostAsJsonAsync($"/api/lines/{periodId}/shade", new { AgentId = sub, SpreadAdjustment = 1m }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await writer.PostAsJsonAsync($"/api/lines/{periodId}/shade", new { AgentId = master, SpreadAdjustment = 1m }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var shade = await masterClient.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/lines/{periodId}/shade/{sub}");
+        shade.GetProperty("homeMoneyLineAdjustment").GetDecimal().Should().Be(-10m);
+        var offeredToSub = await subClient.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/lines/{periodId}?agentId={sub}");
+        offeredToSub.GetProperty("homeMoneyLine").GetDecimal().Should().Be(-160m);
+        offeredToSub.GetProperty("spread").GetDecimal().Should().Be(-3m, "the sub-agent's own shade applies whole");
+
+        (await subClient.DeleteAsync($"/api/lines/{periodId}/shade/{sub}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await masterClient.DeleteAsync($"/api/lines/{periodId}/shade/{sub}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await masterClient.GetAsync($"/api/lines/{periodId}/shade/{sub}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var inherited = await subClient.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/lines/{periodId}?agentId={sub}");
+        inherited.GetProperty("spread").GetDecimal().Should().Be(-3.5m, "without its own, the sub-agent gets its master's shade");
     }
 
     [Fact]
@@ -666,6 +713,8 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>An agent token; <paramref name="agentId"/> is its accounts-service id (domain_id).</summary>
     /// <summary>A staff login (Employee) holding only <paramref name="role"/>.</summary>
     public string GenerateStaffJwt(string loginName, string role) => GenerateJwt(loginName, "Employee", role);
+
+    public string GenerateAgentJwt(string loginName, int agentId, string role) => GenerateJwt(loginName, "Agent", agentId, role);
 
     public string GenerateAgentJwt(string loginName, int agentId) => GenerateJwt(loginName, "Agent", agentId, "Agent");
 

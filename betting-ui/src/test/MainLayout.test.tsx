@@ -31,6 +31,18 @@ describe('MainLayout navigation', () => {
     expect(screen.getByRole('link', { name: 'Pending Wagers' })).toBeInTheDocument()
   })
 
+  it.each(['MasterAgent', 'Agent', 'LinesManager', 'Admin'])('offers line shades to %s', (role) => {
+    renderAs([role])
+
+    expect(screen.getByRole('link', { name: 'Line Shades' })).toBeInTheDocument()
+  })
+
+  it.each(['SubAgent', 'TicketWriter'])('offers no line shades to %s', (role) => {
+    renderAs([role])
+
+    expect(screen.queryByRole('link', { name: 'Line Shades' })).not.toBeInTheDocument()
+  })
+
   it('gives lines managers the games manager', () => {
     renderAs(['LinesManager'])
 

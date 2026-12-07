@@ -64,7 +64,7 @@ All use the password `P@ssw0rd!`, except `admin` (`Admin123!`).
 | Login | Role | Use it in |
 |-------|------|-----------|
 | `admin`, `demoadmin` | Admin | every UI |
-| `demomaster`, `agent1` | MasterAgent | accounts-ui (all agents and players below it) |
+| `demomaster`, `agent1` | MasterAgent | accounts-ui (all agents and players below it); betting-ui Line Shades (own tree) |
 | `demosub1`, `demosub2` | SubAgent | accounts-ui (its own players) |
 | `player01`…`player10`, `seedcust1` | Customer (CustomerWeb) | betting-ui, lottery-ui, casino-ui |
 | `linesmgr1` | LinesManager | betting-ui (create games, set lines) |
@@ -94,7 +94,7 @@ These logins are seeded so the gap is easy to show and to test once it is closed
 | Login | accounts | admin | betting: board | betting: set lines | lottery results | reports |
 |-------|:-:|:-:|:-:|:-:|:-:|:-:|
 | admin / demoadmin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| demomaster | ✓ (own tree) | – | ✓ | – | – | – |
+| demomaster | ✓ (own tree) | – | ✓ + line shades (own tree) | – | – | – |
 | demosub1 | ✓ (own players) | – | ✓ | – | – | – |
 | linesmgr1 | – | – | ✓ | ✓ | – | – |
 | lotterymgr1 | – | – | ✓ | – | ✓ | – |
