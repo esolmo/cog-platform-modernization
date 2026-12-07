@@ -146,7 +146,7 @@ services:
       <<: *service-env
       ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Casino;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
 
-  # ── Seed (one-shot): logins, sports, lottery drawings, the reports stand-in ───
+  # ── Seed (one-shot): logins, sports, lottery drawings, the reports stand-in, demo data ─
   seed:
     build: { context: demo, dockerfile: seed.Dockerfile }
     platform: linux/amd64
@@ -162,7 +162,8 @@ services:
       BETTING_URL: http://betting-service:8080
       LOTTERY_URL: http://lottery-service:8080
       SQLCMD: "sqlcmd -S sql,1433 -U sa -P YourStrong!Passw0rd -C -b"
-    command: ["node", "scripts/e2e/seed.mjs"]
+    # The base fixtures, then the demo data (agents, players, games, a login per role).
+    command: ["sh", "-c", "node scripts/e2e/seed.mjs && node scripts/demo/seed-demo.mjs"]
 
   # ── UIs (demo/ui.Dockerfile: vite build served by nginx; demo/nginx/<ui>.conf proxies the APIs) ─
   betting-ui:

@@ -42,17 +42,64 @@ Each UI is its production build served by nginx, which forwards `/api` (and `/hu
 for the betting UI's live alerts) to the services exactly as the Vite dev server does
 (`demo/nginx/<ui>.conf`).
 
-## Logins
+## Demo data
 
-| Login | Password | Role |
-|-------|----------|------|
-| `admin` | `Admin123!` | Admin |
-| `agent1` | `P@ssw0rd!` | MasterAgent |
-| `seedcust1` | `P@ssw0rd!` | Customer (CustomerWeb) |
-| `lotterymgr1` | `P@ssw0rd!` | LotteryManager |
+The seed job runs `scripts/e2e/seed.mjs` (the fixtures the E2E suites use), then
+`scripts/demo/seed-demo.mjs`. Both are idempotent.
 
-The seed also adds the NFL game Cowboys @ Eagles with a spread, Pick 3 / Pick 4 drawings
-for the next 7 days and the tables reports-service reads.
+- **Agent hierarchy:** `demomaster` (MasterAgent) has two sub-agents, `demosub1` and `demosub2`.
+- **Players:** `player01`–`player05` under `demosub1` and `player06`–`player10` under
+  `demosub2`, with credit limits from 500 to 5,000. They log in to the betting, lottery and
+  casino UIs.
+- **Games:** 17 games over the next week in NFL, NCAAF, NBA, NCAAB, MLB, NHL, soccer,
+  boxing/MMA and tennis. Each has the lines its sport uses: spread (run line or puck line),
+  total and moneyline. The e2e seed adds Cowboys @ Eagles.
+- **Lottery:** Pick 3 / Pick 4 drawings for the next 7 days, plus one drawing that has
+  already been held, waiting for its result.
+
+### Logins
+
+All use the password `P@ssw0rd!`, except `admin` (`Admin123!`).
+
+| Login | Role | Use it in |
+|-------|------|-----------|
+| `admin`, `demoadmin` | Admin | every UI |
+| `demomaster`, `agent1` | MasterAgent | accounts-ui (all agents and players below it) |
+| `demosub1`, `demosub2` | SubAgent | accounts-ui (its own players) |
+| `player01`…`player10`, `seedcust1` | Customer (CustomerWeb) | betting-ui, lottery-ui, casino-ui |
+| `linesmgr1` | LinesManager | betting-ui (create games, set lines) |
+| `lotterymgr1` | LotteryManager | lottery-ui (Results, Prizes) |
+| `reports1` | ReportsViewer | reports-ui |
+| `superadmin1` | SuperAdmin | admin-ui (users, roles, configuration) |
+| `betmaker1`, `betmaker2` | TicketWriter (bet maker) | see below |
+| `linesmaker1` | LinesMaker | see below |
+| `supervisor1` | Supervisor | see below |
+| `agentmgr1` | AgentManager | see below |
+| `cashier1` | Cashier | see below |
+| `readonly1` | ReadOnly | see below |
+
+**What the staff roles can do today.** The roles added in finding #20, phase 4b (SuperAdmin,
+Supervisor, TicketWriter, AgentManager, Cashier, LinesMaker, ReadOnly) have permissions in
+auth-service. Of the services, only admin-service and reports-service check permissions.
+accounts-, betting- and lottery-service check role names, and they give only Admin and
+service tokens access to every account.
+
+So these logins sign in and can browse the game board, and SuperAdmin can use admin-ui.
+Otherwise they get 403. For example, a TicketWriter cannot yet place a wager for a player,
+and a Cashier cannot yet post a deposit.
+
+These logins are seeded so the gap is easy to show and to test once it is closed.
+
+| Login | accounts | admin | betting: board | betting: set lines | lottery results | reports |
+|-------|:-:|:-:|:-:|:-:|:-:|:-:|
+| admin / demoadmin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| demomaster | ✓ (own tree) | – | ✓ | – | – | – |
+| demosub1 | ✓ (own players) | – | ✓ | – | – | – |
+| linesmgr1 | – | – | ✓ | ✓ | – | – |
+| lotterymgr1 | – | – | ✓ | – | ✓ | – |
+| reports1 | – | – | ✓ | – | – | ✓ |
+| superadmin1 | – | ✓ | ✓ | – | – | – |
+| supervisor1, betmaker1, linesmaker1, agentmgr1, cashier1, readonly1 | – | – | ✓ | – | – | – |
 
 ## Notes
 
