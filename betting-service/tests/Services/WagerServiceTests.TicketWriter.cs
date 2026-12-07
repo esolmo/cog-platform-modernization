@@ -7,7 +7,8 @@ namespace BettingService.Tests.Services;
 
 /// <summary>
 /// Ticket writers (legacy BetMaker) answer players' calls and post their wagers, for any customer.
-/// They see those customers' wagers but are no agents: they cancel nothing and read no agent lists.
+/// With Wagers.Read they review any customer's wagers and any agent's lists, but they are no
+/// agents: they cancel nothing.
 /// </summary>
 public partial class WagerServiceTests
 {
@@ -54,7 +55,7 @@ public partial class WagerServiceTests
     }
 
     [Fact]
-    public async Task TicketWriter_SeesTheCustomersWagers_ButCannotCancelThem_NorReadAgentLists()
+    public async Task TicketWriter_SeesTheCustomersWagers_AndAgentLists_ButCannotCancelThem()
     {
         var placed = (await _sut.CreateWagerAsync(Straight(customerId: 3), CancellationToken.None)).Value!;
         SetTicketWriter();
@@ -65,8 +66,19 @@ public partial class WagerServiceTests
         (await _sut.CancelWagerAsync(placed.Id, CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
         (await _db.Wagers.AsNoTracking().SingleAsync()).Status.Should().Be(WagerStatus.Pending);
         _ledger.Released.Should().BeEmpty();
+        // Wagers.Read: a ticket writer reviews any agent's wagers (legacy BetMaker's ticket lookup).
+        (await _sut.GetPendingWagersByAgentAsync(9, 1, 25, CancellationToken.None)).Value!.Items.Should().ContainSingle();
+        (await _sut.GetGradedWagersAsync(9, null, 1, 25, CancellationToken.None)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task WriterWithoutWagersRead_PlacesWagers_ButReadsNoAgentLists()
+    {
+        // An administrator may edit the TicketWriter role: rights follow its permissions.
+        _principal.SetWithPermissions("writer", CogUserType.Employee, "PhoneDesk", [CogPermissions.WagersCreate]);
+
+        (await _sut.CreateWagerAsync(Straight(customerId: 3), CancellationToken.None)).IsSuccess.Should().BeTrue();
         (await _sut.GetPendingWagersByAgentAsync(9, 1, 25, CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
-        (await _sut.GetGradedWagersAsync(9, null, 1, 25, CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
     }
 
     [Theory]

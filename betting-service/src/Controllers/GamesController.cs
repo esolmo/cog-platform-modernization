@@ -1,3 +1,4 @@
+using BettingService.Authorization;
 using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using BettingService.Services;
@@ -177,7 +178,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     // ── Grading ───────────────────────────────────────────────────────────────
 
     [HttpPost("{id:int}/grade")]
-    [Authorize(Roles = "Admin,LinesManager")]
+    [Authorize(Policy = BettingPolicies.GradeGames)]
     [ProducesResponseType(typeof(GradeGameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

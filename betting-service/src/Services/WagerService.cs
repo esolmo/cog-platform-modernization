@@ -188,9 +188,10 @@ public class WagerService(
         var scope = await access.GetScopeAsync(Caller, ct);
         if (scope.IsUnavailable)
             return AccountsUnavailable<DirectoryCustomer>();
-        if (!scope.CanSeeCustomer(customer.Id, customer.AgentId))
+        if (!scope.CanWagerFor(customer.Id, customer.AgentId))
         {
             // Same answer as an unknown customer, so callers cannot probe which customer ids exist.
+            // Staff who only view wagers (Wagers.Read) land here too: they place none.
             logger.LogWarning("Wager refused: {Caller} may not wager for customer {CustomerId}", Caller.AuditName, customer.Id);
             return Result<DirectoryCustomer>.Failure("Customer not found", "NOT_FOUND");
         }
@@ -386,7 +387,7 @@ public class WagerService(
         var scope = await access.GetScopeAsync(Caller, ct);
         if (scope.IsUnavailable)
             return AccountsUnavailable<PagedResult<WagerResponse>>();
-        if (!scope.CanSeeAgent(agentId))
+        if (!scope.CanViewAgentWagers(agentId))
             return Result<PagedResult<WagerResponse>>.Failure("You may not view this agent's wagers.", "FORBIDDEN");
 
         var query = WagersWithDetails()
@@ -574,7 +575,7 @@ public class WagerService(
         var scope = await access.GetScopeAsync(Caller, ct);
         if (scope.IsUnavailable)
             return AccountsUnavailable<PagedResult<WagerResponse>>();
-        if (agentId is { } requested && !scope.CanSeeAgent(requested))
+        if (agentId is { } requested && !scope.CanViewAgentWagers(requested))
             return Result<PagedResult<WagerResponse>>.Failure("You may not view this agent's wagers.", "FORBIDDEN");
 
         var query = WagersWithDetails()
@@ -584,7 +585,7 @@ public class WagerService(
 
         if (agentId.HasValue)
             query = query.Where(w => w.AgentId == agentId.Value);
-        else if (!scope.IsUnrestricted)
+        else if (!scope.ViewsAllWagers)
         {
             var agentIds = scope.AgentIds.ToList();
             var ownCustomerId = scope.OwnCustomerId;
@@ -746,7 +747,7 @@ public class WagerService(
             ? limits.MaxParlayPayout
             : winAmount;
 
-    /// <summary><see cref="ViewOnly"/>: a ticket writer, who sees any customer's wagers but changes none.</summary>
+    /// <summary><see cref="ViewOnly"/>: staff who see any customer's wagers (ticket writers, viewers) but cancel none.</summary>
     private enum CustomerAccess { Allowed, OwnWager, ViewOnly, Hidden, Unavailable }
 
     /// <summary>
@@ -757,9 +758,9 @@ public class WagerService(
     /// </summary>
     private async Task<CustomerAccess> CheckCustomerAccessAsync(BettingScope scope, int customerId, CancellationToken ct)
     {
-        if (scope.IsUnrestricted) return CustomerAccess.Allowed;
+        if (scope.IsUnrestricted || scope.CancelsAnyWager) return CustomerAccess.Allowed;
         if (scope.OwnCustomerId == customerId) return CustomerAccess.OwnWager;
-        if (scope.ActsForAnyCustomer) return CustomerAccess.ViewOnly;
+        if (scope.ActsForAnyCustomer || scope.ViewsAnyCustomer) return CustomerAccess.ViewOnly;
         if (scope.AgentIds.Count == 0) return CustomerAccess.Hidden;
 
         var lookup = await directory.GetCustomerAsync(customerId, ct);

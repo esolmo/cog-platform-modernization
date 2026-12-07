@@ -56,9 +56,18 @@ public class CustomerLookupServiceTests
     }
 
     [Fact]
-    public async Task OtherStaff_OpenNoCustomer_WithoutAskingAccountsService()
+    public async Task WagerViewers_OpenAnyCustomer()
     {
-        _principal.Set("supervisor1", CogUserType.Employee, CogRoles.Supervisor);
+        _principal.Set("supervisor1", CogUserType.Employee, CogRoles.Supervisor);   // Wagers.Read
+
+        (await _sut.GetByIdAsync(3, CancellationToken.None)).IsSuccess.Should().BeTrue();
+        (await _sut.GetByLoginAsync("cust1", CancellationToken.None)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task StaffWithoutWagerPermissions_OpenNoCustomer_WithoutAskingAccountsService()
+    {
+        _principal.Set("linesmgr1", CogUserType.Employee, CogRoles.LinesManager);
         _directory.Available = false;   // a call would answer ACCOUNTS_UNAVAILABLE
 
         (await _sut.GetByLoginAsync("cust1", CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");

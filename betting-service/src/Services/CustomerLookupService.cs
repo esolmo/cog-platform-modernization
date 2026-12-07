@@ -55,7 +55,7 @@ public sealed class CustomerLookupService(
 
     /// <summary>The caller sees at most its own customer record (a customer, or staff who see none).</summary>
     private static bool IsLimitedToItself(BettingScope scope) =>
-        !scope.IsUnrestricted && !scope.ActsForAnyCustomer && scope.AgentIds.Count == 0;
+        !scope.IsUnrestricted && !scope.ActsForAnyCustomer && !scope.ViewsAnyCustomer && scope.AgentIds.Count == 0;
 
     private Result<CustomerSummaryResponse> ToVisible(
         DirectoryLookup<DirectoryCustomer> lookup, BettingScope scope, string asked)

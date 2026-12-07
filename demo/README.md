@@ -92,7 +92,10 @@ never widen the agent's hierarchy or the customer's own account.
   ReadOnly also agents) and change nothing. SuperAdmin does everything.
 - **betting-ui:** a TicketWriter opens any player and posts its wagers (legacy BetMaker). The
   wager records the ticket writer in `placedBy`; it cannot cancel wagers or change a player's
-  teasers.
+  teasers. A LinesMaker sets spreads, moneylines and totals and any agent's shades, but neither
+  sets up nor grades games (LinesManager). Supervisor, ReadOnly, AgentManager, LinesMaker and
+  TicketWriter review any agent's pending wagers (Pending Wagers asks for the agent). SuperAdmin
+  also cancels any wager and grades games.
 
 | Login | accounts | admin | betting: board | betting: set lines | lottery results | reports |
 |-------|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -102,13 +105,13 @@ never widen the agent's hierarchy or the customer's own account.
 | linesmgr1 | – | – | ✓ | ✓ | – | – |
 | lotterymgr1 | – | – | ✓ | – | ✓ | – |
 | reports1 | – | – | ✓ | – | – | ✓ |
-| superadmin1 | ✓ | ✓ | ✓ | – | – | ✓ |
-| betmaker1, betmaker2 | view | – | ✓ + wagers for any player | – | – | – |
-| supervisor1 | view | – | ✓ | – | – | ✓ |
-| agentmgr1 | ✓ | – | ✓ | – | – | – |
+| superadmin1 | ✓ | ✓ | ✓ + any wager, grading | ✓ | – | ✓ |
+| betmaker1, betmaker2 | view | – | ✓ + wagers for any player, review wagers | – | – | – |
+| supervisor1 | view | – | ✓ + review wagers | – | – | ✓ |
+| agentmgr1 | ✓ | – | ✓ + review wagers | – | – | – |
 | cashier1 | deposits, withdrawals | – | ✓ | – | – | – |
-| readonly1 | view | – | ✓ | – | – | – |
-| linesmaker1 | – | – | ✓ | – | – | – |
+| readonly1 | view | – | ✓ + review wagers | – | – | – |
+| linesmaker1 | – | – | ✓ + line shades (any agent), review wagers | ✓ | – | – |
 
 ## Notes
 

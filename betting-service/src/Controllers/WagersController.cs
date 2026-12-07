@@ -1,3 +1,4 @@
+using BettingService.Authorization;
 using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using BettingService.Services;
@@ -100,7 +101,7 @@ public class WagersController(IWagerService wagerService) : ControllerBase
 
     /// <summary>Re-sends a graded wager's settlement to accounts-service (idempotent).</summary>
     [HttpPost("{id:int}/settle")]
-    [Authorize(Roles = "Admin,LinesManager")]
+    [Authorize(Policy = BettingPolicies.GradeGames)]
     public async Task<IActionResult> RetrySettlement(int id, CancellationToken cancellationToken)
     {
         var result = await wagerService.RetrySettlementAsync(id, cancellationToken);

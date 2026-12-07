@@ -8,6 +8,27 @@ Core revenue path service for the COG platform. Manages wager creation, game/lin
 
 ---
 
+## Staff roles
+
+Staff (Employee logins) are authorized by the permissions auth-service gives their role, not by
+role name (`src/Authorization/BettingPolicies.cs`, `BettingScope`), and act on any customer and
+agent. An Employee that also holds an agent or customer role gets no staff rights.
+
+| Permission | What staff with it may do | Staff roles holding it by default |
+|---|---|---|
+| `Wagers.Create` | Open any customer and post its wagers (legacy BetMaker); `placedBy` records the writer | TicketWriter, SuperAdmin |
+| `Wagers.Read` | See any customer's wagers and any agent's pending and graded lists; place and cancel nothing | TicketWriter, Supervisor, ReadOnly, AgentManager, LinesMaker, SuperAdmin |
+| `Wagers.Cancel` | Cancel any pending wager (legacy "Delete Wagers") | SuperAdmin |
+| `Wagers.Grade` | Grade games, re-send settlements | SuperAdmin |
+| `Lines.Write` | Set spreads, moneylines and totals (legacy "Set and Change Lines") | LinesMaker, SuperAdmin |
+| `Lines.Shade` | Set and remove any agent's shades | LinesMaker, SuperAdmin |
+| `Lines.Read` | See any agent's offered lines | most staff roles |
+
+Setting up games, periods, sports and teasers stays with LinesManager and Admin: legacy kept
+"Setup Games" and "Grade Game" apart from "Set and Change Lines", and no permission names them.
+Agent and customer tokens carry permissions too (an agent's `Wagers.Cancel`, a customer's
+`Wagers.Read`), but those stay within their own tree or account.
+
 ## API Endpoints
 
 ### Wagers
@@ -15,16 +36,16 @@ Core revenue path service for the COG platform. Manages wager creation, game/lin
 | Method | Route | Auth | Description |
 |---|---|---|---|
 | `GET` | `/api/wagers` | Bearer | List wagers (filterable by customer, date, status) |
-| `POST` | `/api/wagers` | Bearer (the customer, its agents, a ticket writer, Admin) | Create a new wager; `placedBy` records the login that placed it |
+| `POST` | `/api/wagers` | Bearer (the customer, its agents, staff with `Wagers.Create`, Admin) | Create a new wager; `placedBy` records the login that placed it |
 | `POST` | `/api/wagers/quote` | Bearer | The prices (customer's agent shade included) and to-win that placing the same wager now would accept; places nothing, same checks and errors as placing |
 | `GET` | `/api/wagers/{id}` | Bearer | Get wager detail |
-| `DELETE` | `/api/wagers/{id}` | Bearer (the customer's agents, Admin) | Cancel a pending wager (a customer or ticket writer gets 403) |
+| `DELETE` | `/api/wagers/{id}` | Bearer (the customer's agents, staff with `Wagers.Cancel`, Admin) | Cancel a pending wager (a customer, a ticket writer or another wager viewer gets 403) |
 
 ### Customers
 
 Opening a customer to take a wager for (legacy BetMaker). A customer finds itself, an agent its own
-customers, a ticket writer (`TicketWriter` on a staff login) and Admin any customer. Any other customer
-answers 404, so ids and logins cannot be probed.
+customers, staff with `Wagers.Create` or `Wagers.Read` (to place, or only to review) and Admin any
+customer. Any other customer answers 404, so ids and logins cannot be probed.
 
 | Method | Route | Auth | Description |
 |---|---|---|---|
@@ -43,13 +64,13 @@ answers 404, so ids and logins cannot be probed.
 
 | Method | Route | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/lines/{gamePeriodId}` | Bearer | The posted lines for a period. `?agentId=` (LinesManager, Admin; an agent for itself and the agents below it; 403 otherwise): the lines that agent's customers are offered, with its shade or, without one, the nearest agent's above it (503 if accounts-service cannot say) |
-| `PUT` | `/api/lines/{gamePeriodId}/spread` | LinesManager, Admin | Update spread line |
-| `PUT` | `/api/lines/{gamePeriodId}/total` | LinesManager, Admin | Update total (over/under) line |
-| `PUT` | `/api/lines/{gamePeriodId}/moneyline` | LinesManager, Admin | Update money line |
-| `POST` | `/api/lines/{gamePeriodId}/shade` | LinesManager, Admin; MasterAgent, Agent for their own tree | Set an agent's shade: `spreadAdjustment` / `totalAdjustment` in half points (max 10), `homeMoneyLineAdjustment` / `awayMoneyLineAdjustment` in whole cents (max 100) |
-| `GET` | `/api/lines/{gamePeriodId}/shade/{agentId}` | LinesManager, Admin; MasterAgent, Agent for their own tree | The agent's own shade (404 when it has none of its own) |
-| `DELETE` | `/api/lines/{gamePeriodId}/shade/{agentId}` | LinesManager, Admin; MasterAgent, Agent for their own tree | Remove an agent's shade |
+| `GET` | `/api/lines/{gamePeriodId}` | Bearer | The posted lines for a period. `?agentId=` (LinesManager, Admin, staff with a `Lines.*` permission; an agent for itself and the agents below it; 403 otherwise): the lines that agent's customers are offered, with its shade or, without one, the nearest agent's above it (503 if accounts-service cannot say) |
+| `PUT` | `/api/lines/{gamePeriodId}/spread` | LinesManager, Admin, staff with `Lines.Write` | Update spread line |
+| `PUT` | `/api/lines/{gamePeriodId}/total` | LinesManager, Admin, staff with `Lines.Write` | Update total (over/under) line |
+| `PUT` | `/api/lines/{gamePeriodId}/moneyline` | LinesManager, Admin, staff with `Lines.Write` | Update money line |
+| `POST` | `/api/lines/{gamePeriodId}/shade` | LinesManager, Admin, staff with `Lines.Shade`; MasterAgent, Agent for their own tree | Set an agent's shade: `spreadAdjustment` / `totalAdjustment` in half points (max 10), `homeMoneyLineAdjustment` / `awayMoneyLineAdjustment` in whole cents (max 100) |
+| `GET` | `/api/lines/{gamePeriodId}/shade/{agentId}` | LinesManager, Admin, staff with `Lines.Shade`; MasterAgent, Agent for their own tree | The agent's own shade (404 when it has none of its own) |
+| `DELETE` | `/api/lines/{gamePeriodId}/shade/{agentId}` | LinesManager, Admin, staff with `Lines.Shade`; MasterAgent, Agent for their own tree | Remove an agent's shade |
 
 Agents shading their lines replaces the legacy agent site's "manage lines"
 (`AgICPositionManageLines.asp` → COGLib `SetShadeAjax`), which only master agents and agents
@@ -232,7 +253,7 @@ Manifests in `k8s/`: deployment (2 replicas), ClusterIP service, HPA (2–10 rep
 - **Customers and agents come from accounts-service** (review finding #20, phase 2). `Wager.CustomerId` / `AgentId` and `LineShade.AgentId` are accounts-service ids; the wager also keeps `CustomerLoginName` as a snapshot. Placement reads the customer, its status and its wager limits from accounts-service's directory (`/api/directory`, client in `shared/service-defaults/src/Directory`, base URL `Services:AccountsService:BaseUrl`). Access to a customer's wagers (open, cancel, list by customer) follows the customer's **current** agent: an agent reaches every customer whose agent is in its accounts-service subtree, so when a customer moves, the new agent gains access and the old one loses it. The agent lists (pending/graded by agent) filter on `Wager.AgentId`, the agent that took the wager, which is what agent figures are based on. Placing a wager for a customer outside the caller's scope answers 404, the same as an unknown customer.
 - **When accounts-service is down** (503 `ACCOUNTS_UNAVAILABLE`): placing a wager, everything an agent does, and listing a customer's wagers by `customerId` (which checks the customer exists). Still working: a customer reading its own wagers, and admins opening a wager by id or using the agent lists. Lookups are cached briefly by the directory client (customers 30 s, subtrees 60 s; `Services:AccountsService:Directory`).
 - **Agent line shades** (legacy LinesManager shades, `LineShades`). A customer is offered its agent's lines: the posted line set plus the shade of the nearest agent, from the customer's agent up to its master agent, that has one on the line (accounts-service `GET /api/directory/agents/{id}/ancestry`, read at placement and cached 60 s). An agent's own shade applies whole and hides its parents' (shades are not added up); legacy copied an agent's shade setup down to its customers. If the agent tree cannot be read, placing and quoting answer 503 rather than price without the shade. The spread shade moves the home team's spread, the total shade the total, and a moneyline shade moves the price in cents across the gap between −100 and +100 (−105 moved +10 is +105); juice is not shaded. The wager records the shaded price and points (`LineAtTimeOfWager`, `PointsAtTimeOfWager`), so it is graded at the line the customer got. Customers of agents without a shade get the posted lines.
-- **Grading** (`POST /api/games/{id}/grade`, Admin or LinesManager, one score per period). Each leg is graded against the points it was accepted at, `WagerItems.PointsAtTimeOfWager` (the home team's spread, or the total), never the game's current line, which can move after the wager. Spread: `home − away + spread`, > 0 home covers, < 0 away covers, 0 push. Total: combined score vs. the total. Moneyline: the winner; a tie pushes. A spread or total leg without recorded points is graded no action and its stake released. Straight: won pays risk + win, push returns the risk. Parlay: any loss loses; otherwise the risk plus `risk × (product of the winning legs' decimal odds − 1)`, rounded toward zero like the quote, and never more than the to-win accepted at placement (which the customer's maximum parlay payout may have capped); pushes and no-action legs drop out. Teaser: every leg is graded at its teased points, and the price comes from the pay card recorded with the wager (`Wagers.TeaserTerms`), not from the legs' odds; any loss loses; a leg on its number follows the teaser's tie rule (Push: it drops out and the smaller card pays; Win: it counts as won; Loss: the teaser loses); no-action legs drop out; with no card price for the legs left (a two-team teaser down to one leg) the stake is returned; never more than the to-win accepted; a teaser without recorded terms is no action. If-bet: the legs play in `LegNumber` order, each risking its own `RiskAmount` to win its `WinAmount`; a win plays the next leg, a loss ends the chain, a push or no-action leg continues only with `ContinueOnPush`; the result is the sum won minus the sum lost; the if-bet is settled as soon as its chain stops, and legs it never reached become no action. The request must account for **every period with a pending leg**, with its score or with `"noAction": true` for a period that was not played (an abandoned half: its legs are no action and their stakes are released); otherwise 422 `MISSING_SCORES` and nothing changes, because a graded game is final and cannot be graded again. Scores are required and never negative, and a no-action period takes none (400 `INVALID_SCORE`); a period scored twice is 400 `INVALID_PERIOD`. `Games.Status` is a concurrency token: when two requests grade the same game at once, only the first is saved and settled, and the other gets 409 `CONFLICT` (as does a game edit or status change that races with grading).
+- **Grading** (`POST /api/games/{id}/grade`, Admin, LinesManager or staff with `Wagers.Grade`, one score per period). Each leg is graded against the points it was accepted at, `WagerItems.PointsAtTimeOfWager` (the home team's spread, or the total), never the game's current line, which can move after the wager. Spread: `home − away + spread`, > 0 home covers, < 0 away covers, 0 push. Total: combined score vs. the total. Moneyline: the winner; a tie pushes. A spread or total leg without recorded points is graded no action and its stake released. Straight: won pays risk + win, push returns the risk. Parlay: any loss loses; otherwise the risk plus `risk × (product of the winning legs' decimal odds − 1)`, rounded toward zero like the quote, and never more than the to-win accepted at placement (which the customer's maximum parlay payout may have capped); pushes and no-action legs drop out. Teaser: every leg is graded at its teased points, and the price comes from the pay card recorded with the wager (`Wagers.TeaserTerms`), not from the legs' odds; any loss loses; a leg on its number follows the teaser's tie rule (Push: it drops out and the smaller card pays; Win: it counts as won; Loss: the teaser loses); no-action legs drop out; with no card price for the legs left (a two-team teaser down to one leg) the stake is returned; never more than the to-win accepted; a teaser without recorded terms is no action. If-bet: the legs play in `LegNumber` order, each risking its own `RiskAmount` to win its `WinAmount`; a win plays the next leg, a loss ends the chain, a push or no-action leg continues only with `ContinueOnPush`; the result is the sum won minus the sum lost; the if-bet is settled as soon as its chain stops, and legs it never reached become no action. The request must account for **every period with a pending leg**, with its score or with `"noAction": true` for a period that was not played (an abandoned half: its legs are no action and their stakes are released); otherwise 422 `MISSING_SCORES` and nothing changes, because a graded game is final and cannot be graded again. Scores are required and never negative, and a no-action period takes none (400 `INVALID_SCORE`); a period scored twice is 400 `INVALID_PERIOD`. `Games.Status` is a concurrency token: when two requests grade the same game at once, only the first is saved and settled, and the other gets 409 `CONFLICT` (as does a game edit or status change that races with grading).
 - **Wager limits:** none configured means no restriction; a maximum of 0 means no limit for that bet type. A parlay's to-win is capped at the customer's maximum parlay payout (legacy BetMaker rule), not refused. A reverse's stake on each if-bet is held to the if-bet maximum (`MaxIfBet`): accounts-service has no reverse limit of its own. Legacy per-customer reverse charts (`CustActionReverse`, which team counts a customer may reverse) have no equivalent yet.
 - **Accounts-ids migration guard** — `20261205120000_AccountsServiceIds` refuses to run (SQL error 50020) while `Wagers` or `LineShades` hold rows with the old betting-service ids. On Development startup (the only place the service migrates itself), `Data/AccountsIdsMigrationGuard.cs` deletes those test rows first, with a warning. Rolling the migration back refuses too (50021) while rows exist. Dev and E2E databases are simply reseeded (`scripts/e2e/seed.mjs`).
 - **No copies of customers or agents** (phase 3). Migration `20261205150000_DropAccountsCopies` drops `Agents`, `AgentPermissions`, `Customers`, `CustomerBalances`, `CustomerLimits` and the old `Transactions` table, and `/api/internal/*` provisioning is gone. The migration refuses (SQL error 50022) if the old `Transactions` table still has rows, since those were money movements.
