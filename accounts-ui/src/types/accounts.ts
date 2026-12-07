@@ -6,6 +6,8 @@ export interface BalanceSummary {
   pendingWagerBalance: number;
   pendingWagerCount: number;
   freePlayBalance: number;
+  /** One customer's detail and its updates carry it (null in lists); saving credit limits keeps it. */
+  hardCreditLimit?: number | null;
 }
 
 export interface Customer {

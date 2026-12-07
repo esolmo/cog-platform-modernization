@@ -7,6 +7,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { createCustomer, listAgents } from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
 import { accountLoginName } from '../lib/loginName';
+import { apiErrorMessage } from '../lib/apiError';
 
 const createSchema = z.object({
   loginName:       accountLoginName,
@@ -138,8 +139,8 @@ export default function CreateCustomerPage() {
         </section>
 
         {mutation.isError && (
-          <p className="text-sm text-red-500">
-            {(mutation.error as Error)?.message ?? 'Failed to create customer.'}
+          <p role="alert" className="text-sm text-red-500">
+            {apiErrorMessage(mutation.error, 'The customer was not created.')}
           </p>
         )}
 

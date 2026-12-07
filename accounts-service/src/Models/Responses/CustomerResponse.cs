@@ -27,6 +27,11 @@ public class BalanceSummary
     public decimal PendingWagerBalance  { get; set; }
     public int     PendingWagerCount    { get; set; }
     public decimal FreePlayBalance      { get; set; }
+    /// <summary>
+    /// The hard credit limit, when the customer's limits were loaded (one customer's detail and its
+    /// updates); null in lists. Editors prefill it, so saving credit limits keeps it.
+    /// </summary>
+    public decimal? HardCreditLimit     { get; set; }
 }
 
 public record CustomerBalanceResponse(decimal CreditLimit, decimal CurrentBalance, decimal AvailableCredit);

@@ -11,7 +11,7 @@ const typeColour = (t: string) =>
   ({ Master: 'text-purple-700', Agent: 'text-blue-700', SubAgent: 'text-gray-500' }[t] ?? 'text-gray-500');
 
 export default function PositionPage() {
-  const { data: agents = [], isLoading, refetch, isFetching } = useQuery({
+  const { data: agents = [], isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['agent-position-summary'],
     queryFn:  getAgentPositionSummary,
     staleTime: 60_000,
@@ -60,7 +60,8 @@ export default function PositionPage() {
 
       {/* Agents table */}
       {isLoading && <p className="text-sm text-gray-500">Loading…</p>}
-      {!isLoading && agents.length === 0 && (
+      {isError && <p role="alert" className="text-sm text-red-500">Could not load the position report.</p>}
+      {!isLoading && !isError && agents.length === 0 && (
         <p className="text-sm text-gray-500 text-center py-12">No active agents found.</p>
       )}
 

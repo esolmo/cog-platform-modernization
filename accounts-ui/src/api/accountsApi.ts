@@ -41,7 +41,7 @@ export const getCustomer = (id: number) =>
   apiClient.get<Customer>(`/customers/${id}`).then((r) => r.data);
 
 export const getCustomerByLogin = (loginName: string) =>
-  apiClient.get<Customer>(`/customers/by-login/${loginName}`).then((r) => r.data);
+  apiClient.get<Customer>(`/customers/by-login/${encodeURIComponent(loginName)}`).then((r) => r.data);
 
 export const getCustomersByAgent = (agentId: number, page = 1, pageSize = 25) =>
   apiClient
@@ -141,7 +141,7 @@ export const getDistributionHistory = (id: number, weeksBack = 12) =>
 export const calculateDistribution = (id: number, weekEnding: string, calculatedBy: string) =>
   apiClient
     .post<AgentDistribution>(
-      `/agents/${id}/distribution/${weekEnding}/calculate`,
+      `/agents/${id}/distribution/${encodeURIComponent(weekEnding)}/calculate`,
       null,
       { params: { calculatedBy } }
     )
@@ -150,7 +150,7 @@ export const calculateDistribution = (id: number, weekEnding: string, calculated
 export const confirmDistribution = (id: number, weekEnding: string, confirmedBy: string) =>
   apiClient
     .post<AgentDistribution>(
-      `/agents/${id}/distribution/${weekEnding}/confirm`,
+      `/agents/${id}/distribution/${encodeURIComponent(weekEnding)}/confirm`,
       null,
       { params: { confirmedBy } }
     )

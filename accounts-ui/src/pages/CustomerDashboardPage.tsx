@@ -9,6 +9,7 @@ import {
 } from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
 import { useAccountsAccess } from '../lib/useAccountsAccess';
+import { apiErrorMessage, isNotFound } from '../lib/apiError';
 import PersonalTab from './customer-tabs/PersonalTab';
 import LimitsTab from './customer-tabs/LimitsTab';
 import TransactionsTab from './customer-tabs/TransactionsTab';
@@ -26,7 +27,7 @@ export default function CustomerDashboardPage() {
   const loginName = useAuthStore((s) => s.loginName) ?? 'system';
   const { canManageCustomers } = useAccountsAccess();
 
-  const { data: customer, isLoading } = useQuery({
+  const { data: customer, isLoading, isError, error } = useQuery({
     queryKey: ['customer', customerId],
     queryFn:  () => getCustomer(customerId),
     enabled:  customerId > 0,
@@ -58,7 +59,10 @@ export default function CustomerDashboardPage() {
   ];
 
   if (isLoading) return <p className="text-sm text-gray-500">Loading...</p>;
+  if (isError && !isNotFound(error)) return <p role="alert" className="text-sm text-red-500">Could not load the customer.</p>;
   if (!customer) return <p className="text-sm text-red-500">Customer not found.</p>;
+
+  const statusError = suspendMutation.error ?? activateMutation.error;
 
   return (
     <div>
@@ -97,6 +101,12 @@ export default function CustomerDashboardPage() {
           </button>
         )}
       </div>
+
+      {statusError && (
+        <p role="alert" className="mb-4 text-sm text-red-600">
+          {apiErrorMessage(statusError, 'The customer status was not changed.')}
+        </p>
+      )}
 
       {/* Balance summary cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">

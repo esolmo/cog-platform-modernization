@@ -236,8 +236,10 @@ public class CustomerService(
     public async Task<Result<CustomerResponse>> UpdateCustomerAsync(
         int customerId, UpdateCustomerRequest request, CancellationToken ct)
     {
+        // Limits too: the response replaces the client's copy of the customer, hard credit limit included.
         var customer = await db.Customers
             .Include(c => c.Balance)
+            .Include(c => c.Limits)
             .Include(c => c.Agent)
             .FirstOrDefaultAsync(c => c.Id == customerId, ct);
 
@@ -758,7 +760,8 @@ public class CustomerService(
                 AvailableCredit     = customer.Balance.AvailableCredit,
                 PendingWagerBalance = customer.Balance.PendingWagerBalance,
                 PendingWagerCount   = customer.Balance.PendingWagerCount,
-                FreePlayBalance     = customer.Balance.FreePlayBalance
+                FreePlayBalance     = customer.Balance.FreePlayBalance,
+                HardCreditLimit     = customer.Limits?.HardCreditLimit
             }
         };
 

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
 import apiClient from '../api/client';
+import { isAxiosError } from 'axios';
 
 const loginSchema = z.object({
   loginName: z.string().min(1, 'Login name is required'),
@@ -47,8 +48,11 @@ export default function LoginPage() {
       setUser(userType === 'Agent' ? domainEntityId : null, loginName, roles, userType, permissions ?? []);
 
       navigate(from, { replace: true });
-    } catch {
-      setError('root', { message: 'Invalid credentials. Please try again.' });
+    } catch (error) {
+      const refused = isAxiosError(error) && error.response?.status === 401;
+      setError('root', {
+        message: refused ? 'Invalid credentials. Please try again.' : 'Could not sign in right now. Please try again.',
+      });
     }
   };
 
@@ -87,7 +91,7 @@ export default function LoginPage() {
             )}
           </div>
           {errors.root && (
-            <p className="text-sm text-red-500">{errors.root.message}</p>
+            <p role="alert" className="text-sm text-red-500">{errors.root.message}</p>
           )}
           <button
             type="submit"

@@ -6,6 +6,7 @@ import { getCustomerPermissions, updateCustomerPermissions } from '../../api/acc
 import { useAuthStore } from '../../stores/authStore';
 import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { Customer, UpdateCustomerPermissionsRequest } from '../../types/accounts';
+import { apiErrorMessage } from '../../lib/apiError';
 
 type PermissionKey = keyof Omit<UpdateCustomerPermissionsRequest, 'updatedBy'>;
 
@@ -196,7 +197,7 @@ export default function PermissionsTab({ customer }: { customer: Customer }) {
       )}
 
       {mutation.isError && (
-        <p className="text-xs text-red-500 mb-2">{String(mutation.error)}</p>
+        <p role="alert" className="text-xs text-red-500 mb-2">{apiErrorMessage(mutation.error, 'The change was not saved.')}</p>
       )}
       {mutation.isSuccess && (
         <p className="text-xs text-green-600 mb-2">Permissions saved.</p>

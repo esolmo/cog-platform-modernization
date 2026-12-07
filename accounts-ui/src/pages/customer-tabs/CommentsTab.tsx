@@ -8,6 +8,7 @@ import { addCustomerComment, getCustomerComments } from '../../api/accountsApi';
 import { useAuthStore } from '../../stores/authStore';
 import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { Customer } from '../../types/accounts';
+import { apiErrorMessage } from '../../lib/apiError';
 
 const commentSchema = z.object({
   body:              z.string().min(1, 'Comment cannot be empty'),
@@ -56,6 +57,7 @@ export default function CommentsTab({ customer }: { customer: Customer }) {
               {...register('body')}
               rows={3}
               placeholder="Enter comment…"
+              aria-label="Comment"
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm resize-none focus:ring-1 focus:ring-blue-500 focus:outline-none"
             />
             {errors.body && <p className="text-xs text-red-500 mt-0.5">{errors.body.message}</p>}
@@ -70,7 +72,7 @@ export default function CommentsTab({ customer }: { customer: Customer }) {
               <span className="text-gray-600">Visible to customer</span>
             </label>
           </div>
-          {mutation.isError   && <p className="text-xs text-red-500">{String(mutation.error)}</p>}
+          {mutation.isError   && <p role="alert" className="text-xs text-red-500">{apiErrorMessage(mutation.error, 'The change was not saved.')}</p>}
           <button type="submit" disabled={mutation.isPending}
             className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
             {mutation.isPending ? 'Posting…' : 'Post Comment'}

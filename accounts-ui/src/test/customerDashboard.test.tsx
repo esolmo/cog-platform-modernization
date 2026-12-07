@@ -7,6 +7,7 @@ import CustomerDashboardPage from '../pages/CustomerDashboardPage';
 import * as accountsApi from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
 import type { Customer } from '../types/accounts';
+import { httpError } from './helpers';
 
 const mockCustomer: Customer = {
   id: 1,
@@ -101,10 +102,17 @@ describe('CustomerDashboardPage', () => {
     expect(screen.getByText('Loading...')).toBeInTheDocument();
   });
 
-  it('shows a not-found state when the customer query fails', async () => {
-    vi.spyOn(accountsApi, 'getCustomer').mockRejectedValue(new Error('404'));
+  it('shows a not-found state when the service has no such customer (404)', async () => {
+    vi.spyOn(accountsApi, 'getCustomer').mockRejectedValue(httpError(404));
     renderWithProviders(<CustomerDashboardPage />);
     expect(await screen.findByText('Customer not found.')).toBeInTheDocument();
+  });
+
+  it('says the customer could not be loaded when the service fails, rather than "not found"', async () => {
+    vi.spyOn(accountsApi, 'getCustomer').mockRejectedValue(httpError(500));
+    renderWithProviders(<CustomerDashboardPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the customer.');
+    expect(screen.queryByText('Customer not found.')).not.toBeInTheDocument();
   });
 
   it('the Personal tab is active by default', async () => {

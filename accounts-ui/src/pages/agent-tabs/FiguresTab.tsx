@@ -3,35 +3,23 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getAgentPosition, getAgentFigures } from '../../api/accountsApi';
 import type { Agent } from '../../types/accounts';
+import { formatDay, localIsoDate, mondayOfWeekIso } from '../../lib/dates';
 
 const fmtMoney = (n: number) =>
   n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 
-const fmtDate = (s: string) =>
-  new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-
-function mondayOfCurrentWeek(): string {
-  const d = new Date();
-  const day = d.getDay();
-  d.setDate(d.getDate() - (day === 0 ? 6 : day - 1));
-  return d.toISOString().split('T')[0];
-}
-
-function todayIso(): string {
-  return new Date().toISOString().split('T')[0];
-}
 
 export default function FiguresTab({ agent }: { agent: Agent }) {
-  const [from, setFrom] = useState(mondayOfCurrentWeek());
-  const [to,   setTo]   = useState(todayIso());
+  const [from, setFrom] = useState(() => mondayOfWeekIso());
+  const [to,   setTo]   = useState(() => localIsoDate(new Date()));
 
-  const { data: position, isLoading: loadingPos } = useQuery({
+  const { data: position, isLoading: loadingPos, isError: positionFailed } = useQuery({
     queryKey: ['agent-position', agent.id],
     queryFn:  () => getAgentPosition(agent.id),
     staleTime: 60_000,
   });
 
-  const { data: figures, isLoading: loadingFig, refetch } = useQuery({
+  const { data: figures, isLoading: loadingFig, isError: figuresFailed, refetch } = useQuery({
     queryKey: ['agent-figures', agent.id, from, to],
     queryFn:  () => getAgentFigures(agent.id, from, to),
   });
@@ -43,6 +31,8 @@ export default function FiguresTab({ agent }: { agent: Agent }) {
         <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Current Position</h2>
         {loadingPos ? (
           <p className="text-sm text-gray-400">Loading…</p>
+        ) : positionFailed ? (
+          <p role="alert" className="text-sm text-red-500">Could not load the position.</p>
         ) : position ? (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
@@ -66,7 +56,7 @@ export default function FiguresTab({ agent }: { agent: Agent }) {
             &nbsp;&middot;&nbsp;
             {position.totalPendingWagerCount} pending wager{position.totalPendingWagerCount !== 1 ? 's' : ''}
             &nbsp;&middot;&nbsp;
-            As of {fmtDate(position.asOf)}
+            As of {formatDay(position.asOf)}
           </p>
         )}
       </div>
@@ -75,13 +65,13 @@ export default function FiguresTab({ agent }: { agent: Agent }) {
       <div className="bg-white rounded-lg shadow p-5">
         <div className="flex items-end gap-3 flex-wrap mb-4">
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">From</label>
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)}
+            <label htmlFor="figures-from" className="block text-xs font-medium text-gray-600 mb-1">From</label>
+            <input id="figures-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)}
               className="border border-gray-300 rounded px-3 py-1.5 text-sm" />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">To</label>
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)}
+            <label htmlFor="figures-to" className="block text-xs font-medium text-gray-600 mb-1">To</label>
+            <input id="figures-to" type="date" value={to} onChange={(e) => setTo(e.target.value)}
               className="border border-gray-300 rounded px-3 py-1.5 text-sm" />
           </div>
           <button onClick={() => refetch()}
@@ -92,6 +82,7 @@ export default function FiguresTab({ agent }: { agent: Agent }) {
 
         {/* Period summary */}
         {loadingFig && <p className="text-sm text-gray-400">Loading figures…</p>}
+        {figuresFailed && <p role="alert" className="text-sm text-red-500">Could not load the figures.</p>}
         {figures && (
           <>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-5">

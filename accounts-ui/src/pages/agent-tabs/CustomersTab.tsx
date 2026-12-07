@@ -11,7 +11,7 @@ export default function CustomersTab({ agent }: { agent: Agent }) {
   const [page, setPage] = useState(1);
   const navigate = useNavigate();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ['customers-by-agent', agent.id, page],
     queryFn:  () => getCustomersByAgent(agent.id, page, PAGE_SIZE),
   });
@@ -25,6 +25,7 @@ export default function CustomersTab({ agent }: { agent: Agent }) {
       </div>
 
       {isLoading && <p className="text-sm text-gray-500">Loading…</p>}
+      {isError && <p role="alert" className="text-sm text-red-500">Could not load the customers.</p>}
 
       {data && data.items.length === 0 && (
         <p className="text-sm text-gray-500 text-center py-8">No customers assigned to this agent.</p>

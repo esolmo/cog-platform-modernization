@@ -26,5 +26,13 @@ export default defineConfig({
     setupFiles: './src/test/setup.ts',
     pool: 'forks',
     exclude: ['**/node_modules/**', '**/e2e/**'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'lcov'],
+      include: ['src/**'],
+      exclude: ['src/test/**', 'src/main.tsx', 'src/types/**', 'src/**/*.d.ts'],
+      // CI fails below these: every page, edge cases included, is under test.
+      thresholds: { lines: 90, statements: 90, functions: 90, branches: 90 },
+    },
   },
 });
