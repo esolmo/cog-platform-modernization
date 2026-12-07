@@ -232,6 +232,8 @@ public class ReportsControllerTests
     [InlineData(CogRoles.Supervisor)]
     [InlineData(CogRoles.SuperAdmin)]
     [InlineData(CogRoles.ReportsViewer)]
+    [InlineData(CogRoles.ReadOnly)]
+    [InlineData(CogRoles.LinesManager)]
     public async Task ReviewingStaff_ReadEveryReport(string role)
     {
         var controller = CreateController(TestUsers.Staff(role));
@@ -246,9 +248,10 @@ public class ReportsControllerTests
 
     [Theory]
     [InlineData(CogRoles.TicketWriter)]
-    [InlineData("ReadOnly")]
-    [InlineData("AgentManager")]
-    public async Task OtherStaff_ReadNoAgentsReports(string role)
+    [InlineData(CogRoles.AgentManager)]
+    [InlineData(CogRoles.Cashier)]
+    [InlineData(CogRoles.LinesMaker)]
+    public async Task StaffWithoutReportsPermission_ReadNoAgentsReports(string role)
     {
         var controller = CreateController(TestUsers.Staff(role));
 
@@ -270,14 +273,16 @@ public class ReportsControllerTests
         (await controller.GetPackageTracker(0, null, null, 0, default)).Should().BeOfType<ForbidResult>();
     }
 
-    [Fact]
-    public async Task SearchAgents_EmployeeWithoutReportsViewer_ReturnsForbid()
+    [Theory]
+    [InlineData(CogRoles.MasterAgent)]
+    [InlineData(CogRoles.Agent)]
+    public async Task EmployeeHoldingAnAgentRole_IsNoStaff_AndSeesNoOtherAgent(string role)
     {
-        var controller = CreateController(TestUsers.LinesManager());
+        // Its role carries Reports.View, but an agent role makes it no staff; with no agent id it sees nothing.
+        var controller = CreateController(TestUsers.EmployeeWithRole(role));
 
-        var result = await controller.SearchAgents(1, "", default);
-
-        result.Should().BeOfType<ForbidResult>();
+        (await controller.SearchAgents(1, "", default)).Should().BeOfType<ForbidResult>();
+        (await controller.GetPackageTracker(0, null, null, 0, default)).Should().BeOfType<ForbidResult>();
     }
 
     [Fact]

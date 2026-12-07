@@ -52,6 +52,8 @@ export interface LoginResponse {
   refreshToken: string;
   loginName: string;
   roles: string[];
+  userType?: string;
+  permissions?: string[];
 }
 
 /** A drawing that has taken place: its result, if posted, and how many tickets are still pending. */

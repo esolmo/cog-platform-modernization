@@ -1,3 +1,4 @@
+using LotteryService.Authorization;
 using Cog.ServiceDefaults.Security;
 using LotteryService.Common;
 using LotteryService.Models;
@@ -82,11 +83,10 @@ public class DrawingsController(ILotteryGradingService grading) : ControllerBase
         return ToResponse(await grading.GradeDrawingAsync(id, ct));
     }
 
-    private static bool CanGrade(CogPrincipal caller) =>
-        caller.HasUnrestrictedAccess || caller.IsInRole(CogRoles.LotteryManager);
+    private static bool CanGrade(CogPrincipal caller) => caller.CanManageLottery();
 
     private ObjectResult Forbidden() =>
-        Problem(title: "Only Admin or LotteryManager can see and post results or grade tickets.", statusCode: StatusCodes.Status403Forbidden);
+        Problem(title: "Only Admin and lottery managers can see and post results or grade tickets.", statusCode: StatusCodes.Status403Forbidden);
 
     private IActionResult ToResponse(Result<GradingSummaryDto> result)
     {

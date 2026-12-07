@@ -1,3 +1,4 @@
+using LotteryService.Authorization;
 using Cog.ServiceDefaults.Security;
 using LotteryService.Models;
 using LotteryService.Services;
@@ -41,13 +42,13 @@ public class TicketsController(ILotteryService lotteryService) : ControllerBase
         return CreatedAtAction(nameof(GetTicket), new { id = result.Value!.Id }, result.Value);
     }
 
-    /// <summary>Customers see their own tickets; Admin, LotteryManager and services see all.</summary>
+    /// <summary>Customers see their own tickets; Admin, lottery managers and services see all.</summary>
     [HttpGet("{id:long}")]
     public async Task<IActionResult> GetTicket(long id, CancellationToken ct)
     {
         var caller = Caller;
         int? owner;
-        if (caller.HasUnrestrictedAccess || caller.IsInRole(CogRoles.LotteryManager))
+        if (caller.CanManageLottery())
             owner = null;
         else if (caller.CustomerId is { } customerId)
             owner = customerId;

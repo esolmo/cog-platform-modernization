@@ -1,3 +1,4 @@
+using LotteryService.Authorization;
 using Cog.ServiceDefaults.Security;
 using LotteryService.Data;
 using LotteryService.Models;
@@ -67,9 +68,8 @@ public class GamesController(LotteryDbContext db, ILotteryService lotteryService
         return result.ErrorCode == "NOT_FOUND" ? NotFound(body) : BadRequest(body);
     }
 
-    private static bool CanManagePrizes(CogPrincipal caller) =>
-        caller.HasUnrestrictedAccess || caller.IsInRole(CogRoles.LotteryManager);
+    private static bool CanManagePrizes(CogPrincipal caller) => caller.CanManageLottery();
 
     private ObjectResult Forbidden() =>
-        Problem(title: "Only Admin or LotteryManager can see and change prizes.", statusCode: StatusCodes.Status403Forbidden);
+        Problem(title: "Only Admin and lottery managers can see and change prizes.", statusCode: StatusCodes.Status403Forbidden);
 }
