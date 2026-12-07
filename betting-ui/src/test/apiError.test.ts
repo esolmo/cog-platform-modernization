@@ -19,6 +19,10 @@ describe('apiErrorMessage', () => {
     expect(apiErrorMessage(refused(400, { error: 'Bad sport' }), 'fallback')).toBe('Bad sport')
   })
 
+  it('names a role refusal, which has no body', () => {
+    expect(apiErrorMessage(refused(403, ''), 'fallback')).toBe('You are not allowed to make this change.')
+  })
+
   it('falls back when there is no message', () => {
     expect(apiErrorMessage(refused(500, ''), 'fallback')).toBe('fallback')
     expect(apiErrorMessage(new Error('network'), 'fallback')).toBe('fallback')

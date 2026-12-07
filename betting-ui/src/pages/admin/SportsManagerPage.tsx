@@ -6,8 +6,8 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { bettingApi } from '@/api/bettingApi'
-import type { SportTypeDetail, CreateSportTypeRequest, UpdateSportTypeRequest } from '@/types/betting'
 import { apiErrorMessage } from '@/lib/apiError'
+import type { SportTypeDetail, CreateSportTypeRequest, UpdateSportTypeRequest } from '@/types/betting'
 
 const schema = z.object({
   name: z.string().min(1, 'Name required'),
