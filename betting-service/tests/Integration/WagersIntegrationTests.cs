@@ -315,6 +315,46 @@ public class WagersIntegrationTests : IAsyncLifetime
             .StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Theory]
+    [InlineData("Final")]
+    [InlineData("Cancelled")]
+    [InlineData("Postponed")]
+    public async Task Lines_OnAClosedGame_Are409_AndUnchanged(string status)
+    {
+        var (gameId, periodId) = await _factory.SeedGameAsync();
+        (await _client.PutAsJsonAsync($"/api/lines/{periodId}/spread", new { Spread = -3.5m, Juice = -110m }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _client.PatchAsJsonAsync($"/api/games/{gameId}/status", new { Status = status }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // _client is Admin: even it cannot move the lines of a game that is over.
+        var spread = await _client.PutAsJsonAsync($"/api/lines/{periodId}/spread", new { Spread = 7.5m, Juice = -110m });
+        spread.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await spread.Content.ReadAsStringAsync()).Should().Contain("INVALID_STATE");
+        (await _client.PutAsJsonAsync($"/api/lines/{periodId}/moneyline", new { HomeMoneyLine = -150m, AwayMoneyLine = 130m }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await _client.PutAsJsonAsync($"/api/lines/{periodId}/total", new { Total = 44.5m, OverJuice = -110m, UnderJuice = -110m }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await _client.PostAsJsonAsync($"/api/lines/{periodId}/shade", new { AgentId = BettingApiFactory.BaseAgentId, SpreadAdjustment = 0.5m }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var lines = await _client.GetFromJsonAsync<LinesBody>($"/api/lines/{periodId}");
+        lines!.Spread.Should().Be(-3.5m);
+    }
+
+    [Fact]
+    public async Task Lines_OnALiveGame_StillMove()
+    {
+        var (gameId, periodId) = await _factory.SeedGameAsync();
+        (await _client.PatchAsJsonAsync($"/api/games/{gameId}/status", new { Status = "InProgress" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await _client.PutAsJsonAsync($"/api/lines/{periodId}/spread", new { Spread = -1.5m, Juice = -110m }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private record LinesBody(decimal? Spread);
+
     private record GameBody(int Id, int SportTypeId, string Status, List<PeriodBody> Periods);
     private record PeriodBody(int Id);
 

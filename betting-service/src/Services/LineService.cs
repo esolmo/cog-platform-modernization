@@ -57,8 +57,9 @@ public class LineService(
     public async Task<Result<LineSetResponse>> SetSpreadAsync(
         int gamePeriodId, SetSpreadRequest request, CancellationToken ct)
     {
-        if (await GetOrCreateLineSet(gamePeriodId, ct) is not { } lineSet)
-            return PeriodNotFound(gamePeriodId);
+        var open = await OpenLineSetAsync(gamePeriodId, ct);
+        if (!open.IsSuccess) return Result<LineSetResponse>.Failure(open.Error!, open.ErrorCode!);
+        var lineSet = open.Value!;
         lineSet.Spread = request.Spread;
         lineSet.SpreadJuice = request.Juice;
         lineSet.OfferingSpread = true;
@@ -72,8 +73,9 @@ public class LineService(
     public async Task<Result<LineSetResponse>> SetMoneyLineAsync(
         int gamePeriodId, SetMoneyLineRequest request, CancellationToken ct)
     {
-        if (await GetOrCreateLineSet(gamePeriodId, ct) is not { } lineSet)
-            return PeriodNotFound(gamePeriodId);
+        var open = await OpenLineSetAsync(gamePeriodId, ct);
+        if (!open.IsSuccess) return Result<LineSetResponse>.Failure(open.Error!, open.ErrorCode!);
+        var lineSet = open.Value!;
         lineSet.HomeMoneyLine = request.HomeMoneyLine;
         lineSet.AwayMoneyLine = request.AwayMoneyLine;
         lineSet.OfferingMoneyLine = true;
@@ -86,8 +88,9 @@ public class LineService(
     public async Task<Result<LineSetResponse>> SetTotalAsync(
         int gamePeriodId, SetTotalRequest request, CancellationToken ct)
     {
-        if (await GetOrCreateLineSet(gamePeriodId, ct) is not { } lineSet)
-            return PeriodNotFound(gamePeriodId);
+        var open = await OpenLineSetAsync(gamePeriodId, ct);
+        if (!open.IsSuccess) return Result<LineSetResponse>.Failure(open.Error!, open.ErrorCode!);
+        var lineSet = open.Value!;
         lineSet.Total = request.Total;
         lineSet.OverJuice = request.OverJuice;
         lineSet.UnderJuice = request.UnderJuice;
@@ -108,6 +111,8 @@ public class LineService(
             .FirstOrDefaultAsync(l => l.GamePeriodId == gamePeriodId, ct);
 
         if (lineSet is null) return Result.Failure("Line set not found", "NOT_FOUND");
+        if (await ClosedGameRefusalAsync(gamePeriodId, ct) is { } closed)
+            return Result.Failure(closed.Error!, closed.ErrorCode!);
 
         // Shades are per accounts-service agent (finding #20); refuse ids accounts does not know.
         var agent = await directory.GetAgentSubtreeAsync(request.AgentId, ct);
@@ -167,17 +172,44 @@ public class LineService(
         return Result.Success();
     }
 
-    /// <summary>The period's line set, a new one for a period without lines, or null when there is no such period.</summary>
-    private async Task<LineSet?> GetOrCreateLineSet(int gamePeriodId, CancellationToken ct)
-    {
-        var lineSet = await db.LineSets.FirstOrDefaultAsync(l => l.GamePeriodId == gamePeriodId, ct);
-        if (lineSet is not null) return lineSet;
-        // Without this check the insert fails on the GamePeriods foreign key: a 500, not a 404.
-        if (!await db.GamePeriods.AnyAsync(p => p.Id == gamePeriodId, ct)) return null;
+    /// <summary>Games whose lines may still change: not yet started, or live (in-play lines).</summary>
+    internal static bool LinesCanChange(GameStatus status) => status is GameStatus.Upcoming or GameStatus.InProgress;
 
-        lineSet = new LineSet { GamePeriodId = gamePeriodId };
-        db.LineSets.Add(lineSet);
-        return lineSet;
+    /// <summary>
+    /// The period's line set (a new one for a period without lines), when its game's lines may still
+    /// change. NOT_FOUND for no such period (else the insert fails on the GamePeriods foreign key: a 500);
+    /// INVALID_STATE once the game is Final, Cancelled or Postponed, when a line would no longer mean anything.
+    /// </summary>
+    private async Task<Result<LineSet>> OpenLineSetAsync(int gamePeriodId, CancellationToken ct)
+    {
+        if (await ClosedGameRefusalAsync(gamePeriodId, ct) is { } refused)
+            return Result<LineSet>.Failure(refused.Error!, refused.ErrorCode!);
+
+        var lineSet = await db.LineSets.FirstOrDefaultAsync(l => l.GamePeriodId == gamePeriodId, ct);
+        if (lineSet is null)
+        {
+            lineSet = new LineSet { GamePeriodId = gamePeriodId };
+            db.LineSets.Add(lineSet);
+        }
+        return Result<LineSet>.Success(lineSet);
+    }
+
+    /// <summary>Null when the period exists and its game's lines may change; otherwise why not.</summary>
+    private async Task<Result?> ClosedGameRefusalAsync(int gamePeriodId, CancellationToken ct)
+    {
+        var status = await db.GamePeriods
+            .Where(p => p.Id == gamePeriodId)
+            .Select(p => (GameStatus?)p.Game.Status)
+            .FirstOrDefaultAsync(ct);
+        if (status is null)
+            return Result.Failure($"Game period {gamePeriodId} not found.", "NOT_FOUND");
+        if (!LinesCanChange(status.Value))
+        {
+            logger.LogWarning("Line change on period {GamePeriodId} refused: the game is {Status} ({Caller})",
+                gamePeriodId, status, CallerName);
+            return Result.Failure($"The game is {status}: its lines can no longer change.", "INVALID_STATE");
+        }
+        return null;
     }
 
     private static Result<LineSetResponse> PeriodNotFound(int gamePeriodId) =>
