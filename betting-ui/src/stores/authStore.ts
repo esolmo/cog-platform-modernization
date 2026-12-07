@@ -60,6 +60,13 @@ export const useAuthStore = create<AuthState>()(
     {
       name: AUTH_STORAGE_KEY,
       storage: createJSONStorage(() => sessionStorage),
+      // v1 added userType and permissions, which staff are authorized by: a session saved before
+      // them (and a staff session that stored its user id as an agent id) signs in again.
+      version: 1,
+      migrate: () => ({
+        accessToken: null, refreshToken: null, agentId: null, loginName: null, roles: [],
+        userType: null, permissions: [], isAuthenticated: false,
+      }),
       partialize: (state) => ({
         accessToken: state.accessToken,
         refreshToken: state.refreshToken,

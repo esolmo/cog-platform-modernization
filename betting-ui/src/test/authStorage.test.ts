@@ -25,4 +25,17 @@ describe('auth token storage', () => {
 
     expect(localStorage.getItem('cog-auth')).toBeNull()
   })
+
+  it('signs out a session saved before user types and permissions were kept', async () => {
+    sessionStorage.setItem('cog-auth', JSON.stringify({
+      state: { accessToken: 'old', refreshToken: 'old-r', agentId: 7, loginName: 'staff1', roles: ['Supervisor'], isAuthenticated: true },
+      version: 0,
+    }))
+
+    const { useAuthStore } = await import('../stores/authStore')
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(false)
+    expect(useAuthStore.getState().accessToken).toBeNull()
+    expect(useAuthStore.getState().agentId).toBeNull()
+  })
 })

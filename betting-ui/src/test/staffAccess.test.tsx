@@ -66,6 +66,7 @@ describe('bettingAccess', () => {
 
     expect(access.canReviewWagers).toBe(false)
     expect(access.canSetLines).toBe(false)
+    expect(access.canShade).toBe(false)
   })
 })
 

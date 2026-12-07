@@ -54,7 +54,7 @@ export function bettingAccess({ roles, permissions, userType }: AccessSubject): 
   return {
     canReviewWagers: isAgent || reviewsAnyAgent,
     picksAgentToReview: !isAgent && reviewsAnyAgent,
-    canShade: isAdmin || isLinesManager || hasRole('MasterAgent', 'Agent') || staff('Lines.Shade'),
+    canShade: isAdmin || isLinesManager || (isAgent && hasRole('MasterAgent', 'Agent')) || staff('Lines.Shade'),
     canSetLines,
     canManageGames,
     canGradeGames,
