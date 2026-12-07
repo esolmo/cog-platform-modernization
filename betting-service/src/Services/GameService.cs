@@ -145,7 +145,7 @@ public class GameService(BettingDbContext db, IMapper mapper, ILogger<GameServic
 
         if (game.Status is GameStatus.Final or GameStatus.Cancelled)
             return Result<GameResponse>.Failure(
-                "Cannot edit a Final or Cancelled game.", "INVALID_STATUS");
+                "Cannot edit a Final or Cancelled game.", "INVALID_STATE");
 
         game.HomeTeam       = request.HomeTeam;
         game.AwayTeam       = request.AwayTeam;
@@ -187,7 +187,7 @@ public class GameService(BettingDbContext db, IMapper mapper, ILogger<GameServic
             return Result.Failure("Game not found.", "NOT_FOUND");
 
         if (game.Status == GameStatus.InProgress)
-            return Result.Failure("Cannot delete an in-progress game.", "INVALID_STATUS");
+            return Result.Failure("Cannot delete an in-progress game.", "INVALID_STATE");
 
         var periodIds = await db.GamePeriods
             .Where(p => p.GameId == id)
@@ -220,7 +220,7 @@ public class GameService(BettingDbContext db, IMapper mapper, ILogger<GameServic
 
         if (game.Status is GameStatus.Final or GameStatus.Cancelled)
             return Result<GamePeriodResponse>.Failure(
-                "Cannot add periods to a Final or Cancelled game.", "INVALID_STATUS");
+                "Cannot add periods to a Final or Cancelled game.", "INVALID_STATE");
 
         var period = new GamePeriod
         {

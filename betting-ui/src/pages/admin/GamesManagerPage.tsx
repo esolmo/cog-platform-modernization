@@ -7,6 +7,7 @@ import { bettingApi } from '@/api/bettingApi'
 import { GameStatusBadge } from '@/components/admin/GameStatusBadge'
 import { GameFormModal } from '@/components/admin/GameFormModal'
 import { useBettingAccess } from '@/lib/useBettingAccess'
+import { apiErrorMessage } from '@/lib/apiError'
 import type { Game, GameStatus, CreateGameRequest, UpdateGameRequest } from '@/types/betting'
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -55,7 +56,7 @@ export function GamesManagerPage(): React.ReactElement {
       setShowModal(false)
       setError(null)
     },
-    onError: (err: Error) => setError(err.message),
+    onError: (err: unknown) => setError(apiErrorMessage(err, 'The change was not saved.')),
   })
 
   const updateMutation = useMutation({
@@ -67,20 +68,20 @@ export function GamesManagerPage(): React.ReactElement {
       setEditGame(null)
       setError(null)
     },
-    onError: (err: Error) => setError(err.message),
+    onError: (err: unknown) => setError(apiErrorMessage(err, 'The change was not saved.')),
   })
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }: { id: number; status: GameStatus }) =>
       bettingApi.updateGameStatus(id, { status }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['games-admin'] }),
-    onError: (err: Error) => setError(err.message),
+    onError: (err: unknown) => setError(apiErrorMessage(err, 'The change was not saved.')),
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => bettingApi.deleteGame(id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['games-admin'] }),
-    onError: (err: Error) => setError(err.message),
+    onError: (err: unknown) => setError(apiErrorMessage(err, 'The change was not saved.')),
   })
 
   const handleSave = async (data: CreateGameRequest | UpdateGameRequest): Promise<void> => {

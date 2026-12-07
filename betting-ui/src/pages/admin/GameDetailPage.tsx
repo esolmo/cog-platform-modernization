@@ -10,6 +10,7 @@ import { bettingApi } from '@/api/bettingApi'
 import { GameStatusBadge } from '@/components/admin/GameStatusBadge'
 import { GradeGamePanel } from '@/components/admin/GradeGamePanel'
 import { useBettingAccess } from '@/lib/useBettingAccess'
+import { apiErrorMessage } from '@/lib/apiError'
 import { firstErrorMessage, moneyLineSchema, spreadSchema, totalSchema } from '@/lib/lineRules'
 import type { GamePeriod, SetSpreadRequest, SetMoneyLineRequest, SetTotalRequest } from '@/types/betting'
 
@@ -46,7 +47,7 @@ function SpreadEditor({ periodId, lines, onSaved }: SpreadEditorProps): React.Re
     try {
       await bettingApi.setSpread(periodId, req)
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'The line was not saved.')
+      setSaveError(apiErrorMessage(err, 'The line was not saved.'))
       return
     }
     onSaved()
@@ -99,7 +100,7 @@ function MoneyLineEditor({ periodId, lines, homeTeam, awayTeam, onSaved }: MLEdi
     try {
       await bettingApi.setMoneyLine(periodId, req)
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'The line was not saved.')
+      setSaveError(apiErrorMessage(err, 'The line was not saved.'))
       return
     }
     onSaved()
@@ -158,7 +159,7 @@ function TotalEditor({ periodId, lines, onSaved }: TotalEditorProps): React.Reac
     try {
       await bettingApi.setTotal(periodId, req)
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'The line was not saved.')
+      setSaveError(apiErrorMessage(err, 'The line was not saved.'))
       return
     }
     onSaved()
@@ -269,7 +270,7 @@ export function GameDetailPage(): React.ReactElement {
   const removePeriodMutation = useMutation({
     mutationFn: (periodId: number) => bettingApi.removePeriod(id, periodId),
     onSuccess: () => void qc.invalidateQueries({ queryKey }),
-    onError: (err: Error) => setError(err.message),
+    onError: (err: unknown) => setError(apiErrorMessage(err, 'The change was not saved.')),
   })
 
   const refresh = (): void => { void qc.invalidateQueries({ queryKey }) }

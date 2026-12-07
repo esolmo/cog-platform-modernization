@@ -1,4 +1,4 @@
-import { isAxiosError } from 'axios'
+import { apiErrorMessage } from './apiError'
 import type { PeriodScore } from '@/types/betting'
 
 export interface PeriodEntry {
@@ -7,14 +7,9 @@ export interface PeriodEntry {
   noAction: boolean
 }
 
-/** The service's message for a refused grading (ProblemDetails title or { error }), else a generic one. */
+/** The service's message for a refused grading, else a generic one. */
 export function gradeErrorMessage(error: unknown): string {
-  if (isAxiosError<{ title?: string; error?: string }>(error)) {
-    const data = error.response?.data
-    if (data?.title) return data.title
-    if (data?.error) return data.error
-  }
-  return 'Grading failed; please retry.'
+  return apiErrorMessage(error, 'Grading failed; please retry.')
 }
 
 /** Period scores to send: periods left blank are not sent (the service names any it still needs). */

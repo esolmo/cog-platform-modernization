@@ -353,6 +353,24 @@ public class WagersIntegrationTests : IAsyncLifetime
             .StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Fact]
+    public async Task GameEdits_OnAFinalGame_Are409ProblemDetails_WithInvalidState()
+    {
+        var (gameId, _) = await _factory.SeedGameAsync();
+        (await _client.PatchAsJsonAsync($"/api/games/{gameId}/status", new { Status = "Final" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var response = await _client.PostAsJsonAsync($"/api/games/{gameId}/periods", new { PeriodDescription = "2nd Half", PeriodNumber = 2 });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemBody>();
+        problem!.Detail.Should().Be("INVALID_STATE");
+        problem.Title.Should().Contain("Final or Cancelled");
+        (await _client.GetAsync("/api/games/999999")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private record ProblemBody(string? Title, string? Detail);
+
     private record LinesBody(decimal? Spread);
 
     private record GameBody(int Id, int SportTypeId, string Status, List<PeriodBody> Periods);
