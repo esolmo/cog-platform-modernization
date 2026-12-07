@@ -153,5 +153,5 @@ npm run build
 
 - **TanStack Query** — customer list, dashboard data, and transaction history are all server state. The `transactions` query is only enabled when the Transactions tab is active (lazy loading).
 - **Optimistic balance update** — after `POST /api/transactions` succeeds, TanStack Query invalidates both the `['transactions', customerId]` and `['customer', customerId]` cache keys so the balance cards and history table refresh automatically.
-- **Zod validation** — form validation schemas mirror the API request contracts; errors surface immediately client-side before a network call is made.
+- **Zod validation** — form validation schemas mirror the API request contracts; errors surface immediately client-side before a network call is made. Agent and customer login names share `lib/loginName.ts` (3-10 letters, digits, `.`, `_`, `-`), the rule accounts-service enforces.
 - **`data-testid` attributes** — interactive elements used in E2E tests carry `data-testid`. Do not remove these.

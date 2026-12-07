@@ -6,9 +6,10 @@ import { z } from 'zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createCustomer, listAgents } from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
+import { accountLoginName } from '../lib/loginName';
 
 const createSchema = z.object({
-  loginName:       z.string().min(1).max(10, 'Max 10 characters'),
+  loginName:       accountLoginName,
   agentId:         z.number({ invalid_type_error: 'Select an agent' }).min(1, 'Select an agent'),
   alternateLoginName: z.string().max(20).optional(),
   email:           z.string().email('Invalid email').optional().or(z.literal('')),

@@ -8,6 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { createAgent, getSubAgents } from '../../api/accountsApi';
 import type { Agent, CommissionType } from '../../types/accounts';
 import { useAccountsAccess } from '../../lib/useAccountsAccess';
+import { accountLoginName } from '../../lib/loginName';
 
 const AGENT_TYPES = ['Agent', 'SubAgent'] as const;
 const COMMISSION_TYPES: CommissionType[] = [
@@ -15,7 +16,7 @@ const COMMISSION_TYPES: CommissionType[] = [
 ];
 
 const createSchema = z.object({
-  loginName:      z.string().min(1, 'Required').max(10, 'Max 10 chars'),
+  loginName:      accountLoginName,
   name:           z.string().optional(),
   agentType:      z.enum(AGENT_TYPES),
   creditLimitMax: z.coerce.number().min(0),
