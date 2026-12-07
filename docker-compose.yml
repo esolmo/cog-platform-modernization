@@ -1,0 +1,211 @@
+# =============================================================================
+# COG platform: the whole stack on one machine, for demos and local trials.
+#
+#   docker compose up -d --build        build and start everything
+#   docker compose logs -f lottery-service
+#   docker compose down                 stop (add -v to also drop the databases)
+#
+# What runs (host ports):
+#   UIs        betting-ui 5173 · accounts-ui 5174 · admin-ui 5175 · lottery-ui 5176
+#              reports-ui 5177 · casino-ui 5178          (nginx: the SPA + its API proxy)
+#   Services   auth 5010 · accounts 5020 · admin 5030 · alerts 5040 · betting 5050
+#              lottery 5060 · reports 5070 · casino 5080 (Swagger at /swagger)
+#   Data       SQL Server 1433 · Redis 6379  (SQL_HOST_PORT / REDIS_HOST_PORT to change them)
+#
+# Ports bind to 127.0.0.1 only: SQL Server's sa password and the JWT key below are public.
+# DEMO_BIND_ADDRESS=0.0.0.0 opens them to the network (only on a trusted one).
+#
+# NOT FOR PRODUCTION. The services run in the Development environment so they apply
+# their own EF migrations on startup and accept the committed development JWT key and
+# the well-known sa password below. Production runs on EKS (terraform/), with secrets
+# from AWS Secrets Manager. See demo/README.md.
+# =============================================================================
+
+name: cog
+
+x-sql-password: &sql-password "YourStrong!Passw0rd"
+
+# Settings every .NET service shares.
+x-service: &service
+  restart: unless-stopped
+  depends_on:
+    sql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  environment: &service-env
+    ASPNETCORE_ENVIRONMENT: Development
+    ASPNETCORE_HTTP_PORTS: "8080"
+    # The committed development key (shared/service-defaults JwtSigningKeyGuard allows it
+    # only in Development and Testing).
+    Jwt__SecretKey: "6UZhMYYN1EqSmi7rtNvpRBS46WsNbVuYZwXzNft7h8c="
+    Jwt__Issuer: cog-auth-service
+    Jwt__Audience: cog-services
+    ConnectionStrings__Redis: "redis:6379"
+    Services__AuthService__BaseUrl: "http://auth-service:8080"
+    Services__AccountsService__BaseUrl: "http://accounts-service:8080"
+
+x-ui: &ui
+  restart: unless-stopped
+
+services:
+  # ── Data ────────────────────────────────────────────────────────────────────
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: *sql-password
+      MSSQL_PID: Developer
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${SQL_HOST_PORT:-1433}:1433"]
+    volumes: [sql-data:/var/opt/mssql]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  redis:
+    image: redis:7-alpine
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:${REDIS_HOST_PORT:-6379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── Services (each built from the repository root: see <service>/Dockerfile) ─
+  auth-service:
+    <<: *service
+    build: { context: ., dockerfile: auth-service/Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5010:8080"]
+    environment:
+      <<: *service-env
+      ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Auth;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
+      # Every UI and the seed log in through nginx / one container IP: the production
+      # per-IP limits (20 logins a minute, lockout after 5 failures) would get in the way.
+      Security__LoginRateLimit__PermitLimit: "1000"
+      Security__Lockout__MaxFailedAttempts: "25"
+      Security__Lockout__WindowMinutes: "5"
+
+  accounts-service:
+    <<: *service
+    build: { context: ., dockerfile: accounts-service/Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5020:8080"]
+    environment:
+      <<: *service-env
+      ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=CogAccounts;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
+
+  admin-service:
+    <<: *service
+    build: { context: ., dockerfile: admin-service/Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5030:8080"]
+    environment:
+      <<: *service-env
+      ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Admin;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
+
+  alerts-service:
+    <<: *service
+    build: { context: ., dockerfile: alerts-service/Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5040:8080"]
+    environment:
+      <<: *service-env
+      ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Alerts;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
+
+  betting-service:
+    <<: *service
+    build: { context: ., dockerfile: betting-service/Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5050:8080"]
+    environment:
+      <<: *service-env
+      ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Betting;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
+
+  lottery-service:
+    <<: *service
+    build: { context: ., dockerfile: lottery-service/Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5060:8080"]
+    environment:
+      <<: *service-env
+      ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=CogLottery;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
+
+  reports-service:
+    <<: *service
+    build: { context: ., dockerfile: reports-service/Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5070:8080"]
+    environment:
+      <<: *service-env
+      # The legacy COGDB stand-in: its tables come from database/seed/e2e/01_reports_legacy_compat.sql.
+      ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
+
+  casino-service:
+    <<: *service
+    build: { context: ., dockerfile: casino-service/Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5080:8080"]
+    environment:
+      <<: *service-env
+      ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Casino;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
+
+  # ── Seed (one-shot): logins, sports, lottery drawings, the reports stand-in ───
+  seed:
+    build: { context: demo, dockerfile: seed.Dockerfile }
+    platform: linux/amd64
+    depends_on: [auth-service, accounts-service, admin-service, betting-service, lottery-service, reports-service]
+    restart: "no"
+    working_dir: /repo
+    volumes:
+      - ./scripts:/repo/scripts:ro
+      - ./database:/repo/database:ro
+    environment:
+      AUTH_URL: http://auth-service:8080
+      ACCOUNTS_URL: http://accounts-service:8080
+      BETTING_URL: http://betting-service:8080
+      LOTTERY_URL: http://lottery-service:8080
+      SQLCMD: "sqlcmd -S sql,1433 -U sa -P YourStrong!Passw0rd -C -b"
+    command: ["node", "scripts/e2e/seed.mjs"]
+
+  # ── UIs (demo/ui.Dockerfile: vite build served by nginx; demo/nginx/<ui>.conf proxies the APIs) ─
+  betting-ui:
+    <<: *ui
+    build: { context: betting-ui, dockerfile: ../demo/ui.Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5173:80"]
+    volumes: ["./demo/nginx/betting-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [auth-service, betting-service, alerts-service]
+
+  accounts-ui:
+    <<: *ui
+    build: { context: accounts-ui, dockerfile: ../demo/ui.Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5174:80"]
+    volumes: ["./demo/nginx/accounts-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [auth-service, accounts-service]
+
+  admin-ui:
+    <<: *ui
+    build: { context: admin-ui, dockerfile: ../demo/ui.Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5175:80"]
+    volumes: ["./demo/nginx/admin-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [auth-service, admin-service]
+
+  lottery-ui:
+    <<: *ui
+    build: { context: lottery-ui, dockerfile: ../demo/ui.Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5176:80"]
+    volumes: ["./demo/nginx/lottery-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [auth-service, lottery-service]
+
+  reports-ui:
+    <<: *ui
+    build: { context: reports-ui, dockerfile: ../demo/ui.Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5177:80"]
+    volumes: ["./demo/nginx/reports-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [auth-service, reports-service]
+
+  casino-ui:
+    <<: *ui
+    build: { context: casino-ui, dockerfile: ../demo/ui.Dockerfile }
+    ports: ["${DEMO_BIND_ADDRESS:-127.0.0.1}:5178:80"]
+    volumes: ["./demo/nginx/casino-ui.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [auth-service, casino-service]
+
+volumes:
+  sql-data:
