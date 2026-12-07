@@ -59,6 +59,10 @@ public record PostResultRequest(string WinningNumbers);
 /// </param>
 /// <param name="TicketsRegraded">Graded tickets whose status or payout a correction changed.</param>
 /// <param name="NetAdjustment">Credited minus taken back by those changes.</param>
+/// <param name="TicketsRemaining">
+/// Tickets still to grade or re-grade because the request reached its ticket limit; the
+/// background worker grades them.
+/// </param>
 /// <param name="TicketsAwaitingAdjustment">
 /// Tickets whose change accounts-service did not accept (e.g. not enough credit to take winnings
 /// back); they keep their previous grading until graded again.
@@ -73,7 +77,8 @@ public record GradingSummaryDto(
     int ResultVersion = 1,
     int TicketsRegraded = 0,
     decimal NetAdjustment = 0,
-    int TicketsAwaitingAdjustment = 0);
+    int TicketsAwaitingAdjustment = 0,
+    int TicketsRemaining = 0);
 
 /// <summary>An Admin's correction of a posted result.</summary>
 public record CorrectResultRequest(string WinningNumbers, string Reason);

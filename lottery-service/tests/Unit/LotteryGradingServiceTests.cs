@@ -385,6 +385,48 @@ public class LotteryGradingServiceTests : IDisposable
         _debits.Should().BeEmpty();
     }
 
+    // ── Request ticket limit and the background round ──────────────────────────
+
+    [Fact]
+    public async Task PostResult_StopsAtTheRequestTicketLimit_AndTheWorkerRoundFinishes()
+    {
+        var sut = new LotteryGradingService(_db, _ledger.Object, new FixedClock(Now), NullLogger<LotteryGradingService>.Instance,
+            Microsoft.Extensions.Options.Options.Create(new LotteryGradingOptions { MaxTicketsPerRequest = 3 }));
+        for (var i = 0; i < 5; i++) AddTicket(Pick3Drawing, customerId: 7, Pick(1, 2, i, prize: 10m));
+
+        var posted = await sut.PostResultAsync(Pick3Drawing, "120", "manager1", default);
+
+        posted.Value.Should().BeEquivalentTo(new { TicketsGraded = 3, Winners = 1, TicketsRemaining = 2 });
+        (await _db.LotteryTickets.CountAsync(t => t.Status == TicketStatus.Pending)).Should().Be(2);
+
+        (await sut.GradeOutstandingDrawingsAsync(10, 0, default)).Should().Equal(Pick3Drawing);
+        (await _db.LotteryTickets.CountAsync(t => t.Status == TicketStatus.Pending)).Should().Be(0);
+        (await sut.GradeOutstandingDrawingsAsync(10, 0, default)).Should().BeEmpty("nothing is left");
+        _credits.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task WorkerRound_ReGradesAfterACorrection_AndIgnoresDrawingsWithoutAResult()
+    {
+        var sut = new LotteryGradingService(_db, _ledger.Object, new FixedClock(Now), NullLogger<LotteryGradingService>.Instance,
+            Microsoft.Extensions.Options.Options.Create(new LotteryGradingOptions { MaxTicketsPerRequest = 1 }));
+        var first = AddTicket(Pick3Drawing, customerId: 7, Pick(1, 2, 3, prize: 100m));
+        var second = AddTicket(Pick3Drawing, customerId: 8, Pick(4, 5, 6, prize: 100m));
+        AddTicket(Pick4Drawing, customerId: 9, Pick(1, 2, 3, 4, prize: 100m));   // no result yet
+        await sut.PostResultAsync(Pick3Drawing, "123", "manager1", default);
+        await sut.GradeOutstandingDrawingsAsync(10, 0, default);
+        (await sut.GradeOutstandingDrawingsAsync(10, afterDrawingId: Pick3Drawing, default)).Should().BeEmpty();
+
+        var corrected = await sut.CorrectResultAsync(Pick3Drawing, "456", "wrong draw", "admin", default);
+        corrected.Value!.TicketsRemaining.Should().Be(1);
+
+        (await sut.GradeOutstandingDrawingsAsync(10, 0, default)).Should().Equal(Pick3Drawing);
+        var tickets = await _db.LotteryTickets.AsNoTracking().ToDictionaryAsync(t => t.Id);
+        tickets[first].Should().BeEquivalentTo(new { Status = TicketStatus.Lost, GradedVersion = 2 });
+        tickets[second].Should().BeEquivalentTo(new { Status = TicketStatus.Won, GradedVersion = 2 });
+        tickets.Values.Count(t => t.Status == TicketStatus.Pending).Should().Be(1, "the Pick 4 drawing has no result");
+    }
+
     [Fact]
     public void TicketPayout_SumsWinningPrizes_ToTheCent()
     {
