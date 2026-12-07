@@ -64,7 +64,7 @@ public class LineService(
         lineSet.OfferingSpread = true;
         lineSet.LastModified = DateTime.UtcNow;
 
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveLinesAsync(ct)) return PeriodNotFound(gamePeriodId);
         logger.LogInformation("Spread set on period {GamePeriodId}: {Spread} ({Juice})", gamePeriodId, request.Spread, request.Juice);
         return Result<LineSetResponse>.Success(mapper.Map<LineSetResponse>(lineSet));
     }
@@ -79,7 +79,7 @@ public class LineService(
         lineSet.OfferingMoneyLine = true;
         lineSet.LastModified = DateTime.UtcNow;
 
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveLinesAsync(ct)) return PeriodNotFound(gamePeriodId);
         return Result<LineSetResponse>.Success(mapper.Map<LineSetResponse>(lineSet));
     }
 
@@ -94,7 +94,7 @@ public class LineService(
         lineSet.OfferingTotal = true;
         lineSet.LastModified = DateTime.UtcNow;
 
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveLinesAsync(ct)) return PeriodNotFound(gamePeriodId);
         return Result<LineSetResponse>.Success(mapper.Map<LineSetResponse>(lineSet));
     }
 
@@ -182,4 +182,18 @@ public class LineService(
 
     private static Result<LineSetResponse> PeriodNotFound(int gamePeriodId) =>
         Result<LineSetResponse>.Failure($"Game period {gamePeriodId} not found.", "NOT_FOUND");
+
+    /// <summary>False when the period was deleted after the check (the GamePeriods foreign key, SQL error 547).</summary>
+    private async Task<bool> TrySaveLinesAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 547 })
+        {
+            return false;
+        }
+    }
 }
