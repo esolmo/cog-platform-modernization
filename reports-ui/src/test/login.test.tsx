@@ -86,4 +86,57 @@ describe('sign-in', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Wrong login or password.');
   });
+
+  it.each([
+    [400, 'Wrong login or password.'],
+    [429, 'Too many attempts; wait a moment and retry.'],
+    [503, 'Sign-in failed; please retry.'],
+  ])('answers a %s with the right message', async (status, message) => {
+    vi.mocked(axios.post).mockRejectedValue(httpError(status));
+    renderAt('/login');
+    await signIn();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(readSession()).toBeNull();
+  });
+
+  it('asks to retry when the service cannot be reached', async () => {
+    vi.mocked(axios.post).mockRejectedValue(new Error('Network Error'));
+    renderAt('/login');
+    await signIn();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed; please retry.');
+  });
+
+  it('keeps no token when the answer is not a token it can read', async () => {
+    vi.mocked(axios.post).mockResolvedValue({ data: { accessToken: 'not-a-token' } });
+    renderAt('/login');
+    await signIn();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The sign-in answer could not be read; please retry.');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('trims the login, and needs both fields before it can sign in', async () => {
+    vi.mocked(axios.post).mockResolvedValue({ data: { accessToken: fakeToken(AGENT_CLAIMS) } });
+    renderAt('/login');
+    const button = screen.getByRole('button', { name: 'Sign in' });
+    expect(button).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Login'), '   ');
+    await userEvent.type(screen.getByLabelText('Password'), 'x');
+    expect(button).toBeDisabled();
+
+    await userEvent.clear(screen.getByLabelText('Login'));
+    await userEvent.type(screen.getByLabelText('Login'), '  demomaster  ');
+    await userEvent.click(button);
+    expect(vi.mocked(axios.post)).toHaveBeenCalledWith('/api/auth/login', { loginName: 'demomaster', password: 'x' });
+  });
+
+  it('shows it is signing in and blocks a second attempt', async () => {
+    vi.mocked(axios.post).mockReturnValue(new Promise(() => {}));
+    renderAt('/login');
+    await signIn();
+
+    expect(screen.getByRole('button', { name: 'Signing in...' })).toBeDisabled();
+  });
 });

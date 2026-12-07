@@ -104,6 +104,8 @@ export default function AgentsReport() {
 
   const isLoading = mode === 'agents' ? agentsLoading : customersLoading;
   const error = mode === 'agents' ? agentsError : customersError;
+  // Only the chosen search's rows: the other one may hold an earlier search's results.
+  const resultCount = mode === 'agents' ? agentData.length : customerData.length;
 
   return (
     <div className="space-y-6">
@@ -160,11 +162,11 @@ export default function AgentsReport() {
         </div>
       </div>
 
-      {submitted && (agentData.length > 0 || customerData.length > 0) && (
+      {submitted && resultCount > 0 && (
         <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
           <div className="px-5 py-3 border-b border-gray-100">
             <span className="text-sm font-medium text-gray-700">
-              {mode === 'agents' ? agentData.length : customerData.length} results
+              {resultCount} results
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -181,8 +183,7 @@ export default function AgentsReport() {
         </div>
       )}
 
-      {submitted && !isLoading && !error &&
-        (mode === 'agents' ? agentData : customerData).length === 0 && (
+      {submitted && !isLoading && !error && resultCount === 0 && (
         <div className="text-center py-12 text-gray-500">No results found.</div>
       )}
     </div>
