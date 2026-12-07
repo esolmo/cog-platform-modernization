@@ -17,6 +17,12 @@ public interface ILotteryGradingService
 
     /// <summary>Grades the drawing's pending tickets against its posted result (retries unpaid winners).</summary>
     Task<Result<GradingSummaryDto>> GradeDrawingAsync(long drawingId, CancellationToken ct);
+
+    /// <summary>
+    /// Drawings held in the last <paramref name="days"/> days, newest first, with their results and
+    /// how many of their tickets are still pending.
+    /// </summary>
+    Task<List<DrawingResultDto>> GetRecentDrawingsAsync(int days, CancellationToken ct);
 }
 
 /// <summary>
@@ -35,6 +41,9 @@ public sealed class LotteryGradingService(
 {
     /// <summary>Tickets loaded per round trip while grading.</summary>
     public const int GradingBatchSize = 500;
+
+    /// <summary>The longest look-back for <see cref="GetRecentDrawingsAsync"/>, and the most drawings it returns.</summary>
+    public const int MaxRecentDays = 31, MaxRecentDrawings = 200;
 
     public static string PayoutReference(long ticketId) => $"lottery:ticket:{ticketId}:payout";
 
@@ -104,6 +113,23 @@ public sealed class LotteryGradingService(
             return Failure($"No result is posted for drawing {drawing.Name}.", "RESULT_NOT_POSTED");
 
         return Result<GradingSummaryDto>.Success(await GradeAsync(drawing, ct));
+    }
+
+    public async Task<List<DrawingResultDto>> GetRecentDrawingsAsync(int days, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var since = now.AddDays(-Math.Clamp(days, 1, MaxRecentDays));
+
+        return await db.DrawingDetails.AsNoTracking()
+            .Where(d => d.DrawingDate <= now && d.DrawingDate >= since)
+            .OrderByDescending(d => d.DrawingDate).ThenByDescending(d => d.Id)
+            .Take(MaxRecentDrawings)
+            .Select(d => new DrawingResultDto(
+                d.Id, d.LotteryGame.Name, d.LotteryGame.GameType, d.Name, d.DrawingDate,
+                d.WinningNumbers, d.ResultPostedAt, d.ResultPostedBy,
+                d.Tickets.Count(),
+                d.Tickets.Count(t => t.Status == TicketStatus.Pending)))
+            .ToListAsync(ct);
     }
 
     private async Task<GradingSummaryDto> GradeAsync(DrawingDetail drawing, CancellationToken ct)

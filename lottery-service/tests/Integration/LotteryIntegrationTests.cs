@@ -247,6 +247,10 @@ public class LotteryIntegrationTests : IAsyncLifetime
         _factory.Ledger.Credits.Should().ContainSingle()
             .Which.Should().Be(($"lottery:ticket:{winner}:payout", 1, 200m));
 
+        var listed = await manager.GetFromJsonAsync<List<RecentDrawing>>("/api/lottery/drawings/results");
+        listed!.Should().ContainSingle(d => d.Id == drawing.Id)
+            .Which.Should().Be(new RecentDrawing(drawing.Id, "123", 2, 0));
+
         var mine = await _client.GetFromJsonAsync<GradedTicket>($"/api/lottery/tickets/{winner}");
         mine.Should().BeEquivalentTo(new { Status = "Won", Payout = 200m, WinningNumbers = "123" });
         (await _client.GetFromJsonAsync<GradedTicket>($"/api/lottery/tickets/{loser}"))!.Status.Should().Be("Lost");
@@ -270,6 +274,7 @@ public class LotteryIntegrationTests : IAsyncLifetime
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await _client.PostAsync($"/api/lottery/drawings/{drawing.Id}/grade", null))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await _client.GetAsync("/api/lottery/drawings/results")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
         var manager = ClientFor(_factory.GenerateTestJwt(userType: "Employee", role: "LotteryManager"));
         var early = await manager.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result", new { WinningNumbers = "123" });
@@ -358,6 +363,7 @@ public class LotteryIntegrationTests : IAsyncLifetime
     private record PurchaseError(string Error, string Code);
     private record TicketSummary(int Id, decimal Total);
     private record GradingSummary(long DrawingId, string WinningNumbers, int TicketsGraded, int Winners, decimal TotalPaid, int TicketsAwaitingPayout);
+    private record RecentDrawing(long Id, string? WinningNumbers, int TicketCount, int PendingTicketCount);
     private record GradedTicket(long Id, string Status, decimal? Payout, string? WinningNumbers);
 }
 

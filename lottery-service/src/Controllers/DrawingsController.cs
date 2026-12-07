@@ -17,6 +17,19 @@ namespace LotteryService.Controllers;
 public class DrawingsController(ILotteryGradingService grading) : ControllerBase
 {
     /// <summary>
+    /// Drawings held in the last <paramref name="days"/> days (1-31, default 7), newest first, with
+    /// their results and pending tickets: the results screen's list.
+    /// </summary>
+    [HttpGet("results")]
+    [ProducesResponseType<List<DrawingResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetRecentResults([FromQuery] int days = 7, CancellationToken ct = default)
+    {
+        if (!CanGrade(User.ToCogPrincipal())) return Forbidden();
+        return Ok(await grading.GetRecentDrawingsAsync(days, ct));
+    }
+
+    /// <summary>
     /// Posts the drawing's result (the drawn digits in order) and grades its tickets. Posting the
     /// same result again re-runs grading; a different result is refused (409).
     /// </summary>
@@ -52,7 +65,7 @@ public class DrawingsController(ILotteryGradingService grading) : ControllerBase
         caller.HasUnrestrictedAccess || caller.IsInRole(CogRoles.LotteryManager);
 
     private ObjectResult Forbidden() =>
-        Problem(title: "Only Admin or LotteryManager can post results and grade tickets.", statusCode: StatusCodes.Status403Forbidden);
+        Problem(title: "Only Admin or LotteryManager can see and post results or grade tickets.", statusCode: StatusCodes.Status403Forbidden);
 
     private IActionResult ToResponse(Result<GradingSummaryDto> result)
     {
