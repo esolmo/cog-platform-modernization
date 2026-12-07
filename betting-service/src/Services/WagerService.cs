@@ -96,6 +96,7 @@ public class WagerService(
             TicketNumber   = ticketNumber,
             Teaser         = teaserTerms,
             ContinueOnPush = ContinuesOnPush(request),
+            PlacedBy       = Caller.AuditName,
             Items = request.Items.Select((item, index) => new WagerItem
             {
                 GamePeriodId        = item.GamePeriodId,
@@ -611,7 +612,7 @@ public class WagerService(
                 return Result.Failure("The wager could not be cancelled right now; please retry.", "ACCOUNTS_UNAVAILABLE");
             case CustomerAccess.Hidden:
                 return Result.Failure("Not found", "NOT_FOUND");
-            case CustomerAccess.OwnWager:
+            case CustomerAccess.OwnWager or CustomerAccess.ViewOnly:
                 return Result.Failure("Only the customer's agent or an administrator can cancel a wager.", "FORBIDDEN");
         }
         if (wager.Status != WagerStatus.Pending)
@@ -745,7 +746,8 @@ public class WagerService(
             ? limits.MaxParlayPayout
             : winAmount;
 
-    private enum CustomerAccess { Allowed, OwnWager, Hidden, Unavailable }
+    /// <summary><see cref="ViewOnly"/>: a ticket writer, who sees any customer's wagers but changes none.</summary>
+    private enum CustomerAccess { Allowed, OwnWager, ViewOnly, Hidden, Unavailable }
 
     /// <summary>
     /// Whether the caller may see a customer's wagers. Agents are judged by the customer's
@@ -757,6 +759,7 @@ public class WagerService(
     {
         if (scope.IsUnrestricted) return CustomerAccess.Allowed;
         if (scope.OwnCustomerId == customerId) return CustomerAccess.OwnWager;
+        if (scope.ActsForAnyCustomer) return CustomerAccess.ViewOnly;
         if (scope.AgentIds.Count == 0) return CustomerAccess.Hidden;
 
         var lookup = await directory.GetCustomerAsync(customerId, ct);

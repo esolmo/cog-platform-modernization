@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { AxiosError, AxiosHeaders } from 'axios'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -9,7 +10,7 @@ import { bettingApi } from '@/api/bettingApi'
 import { useWagerDraftStore, type WagerDraftItem } from '@/stores/wagerDraftStore'
 
 vi.mock('@/api/bettingApi', () => ({
-  bettingApi: { getCustomerTeasers: vi.fn() },
+  bettingApi: { getCustomerTeasers: vi.fn(), findCustomer: vi.fn() },
 }))
 
 const navigate = vi.fn()
@@ -41,9 +42,20 @@ function renderPage(): void {
   )
 }
 
-async function fillCustomerAndAmount(): Promise<void> {
-  await userEvent.type(screen.getByLabelText('Customer ID'), '1')
+const CUST1 = { id: 1, loginName: 'cust1', agentId: 2, status: 'Active', canWager: true }
+
+function httpError(status: number): AxiosError {
+  const headers = new AxiosHeaders()
+  return new AxiosError('failed', String(status), { headers }, null, {
+    status, statusText: '', headers, config: { headers }, data: {},
+  })
+}
+
+/** Types the customer, leaves the field (which opens it) and types the amount; waits for the lookup to settle. */
+async function fillCustomerAndAmount(customer = '1', { opens = true } = {}): Promise<void> {
+  await userEvent.type(screen.getByLabelText('Customer (login or ID)'), customer)
   await userEvent.type(screen.getByLabelText('Risk Amount ($)'), '110')
+  if (opens) await screen.findByTestId('opened-customer')
 }
 
 describe('WagerEntryPage', () => {
@@ -51,6 +63,8 @@ describe('WagerEntryPage', () => {
     navigate.mockReset()
     useWagerDraftStore.getState().clearDraft()
     useWagerDraftStore.setState({ items: [play(1, 'Spread'), play(2, 'Total')] })
+    vi.mocked(bettingApi.findCustomer).mockReset()
+    vi.mocked(bettingApi.findCustomer).mockResolvedValue(CUST1)
     vi.mocked(bettingApi.getCustomerTeasers).mockReset()
     vi.mocked(bettingApi.getCustomerTeasers).mockResolvedValue({
       customerId: 1,
@@ -71,6 +85,50 @@ describe('WagerEntryPage', () => {
         },
       ],
     })
+  })
+
+  it('opens the customer by login, shows it, and records its id and login on the slip', async () => {
+    renderPage()
+    await fillCustomerAndAmount('CUST1')
+
+    expect(await screen.findByTestId('opened-customer')).toHaveTextContent('cust1 (#1) · Active')
+    expect(bettingApi.findCustomer).toHaveBeenCalledWith('CUST1')
+    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+
+    expect(navigate).toHaveBeenCalledWith('/wager/confirm')
+    expect(useWagerDraftStore.getState()).toMatchObject({ customerId: 1, customerLoginName: 'cust1' })
+  })
+
+  it('says when no customer has that login or ID, and does not go on', async () => {
+    vi.mocked(bettingApi.findCustomer).mockRejectedValue(httpError(404))
+    renderPage()
+    await fillCustomerAndAmount('nobody', { opens: false })
+
+    expect(await screen.findByText('No customer with that login or ID.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    expect(navigate).not.toHaveBeenCalled()
+    expect(useWagerDraftStore.getState().customerId).toBeNull()
+  })
+
+  it('does not take a wager for a customer who cannot wager', async () => {
+    vi.mocked(bettingApi.findCustomer).mockResolvedValue({ ...CUST1, status: 'Suspended', canWager: false })
+    renderPage()
+    await fillCustomerAndAmount()
+
+    expect(await screen.findByTestId('opened-customer')).toHaveTextContent('cannot wager (Suspended)')
+    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+
+    expect(await screen.findByText('cust1 cannot wager (Suspended).')).toBeInTheDocument()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('asks for the customer', async () => {
+    renderPage()
+    await userEvent.type(screen.getByLabelText('Risk Amount ($)'), '110')
+    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+
+    expect(await screen.findByText('Enter the customer login or ID')).toBeInTheDocument()
+    expect(bettingApi.findCustomer).not.toHaveBeenCalled()
   })
 
   it('lists only the teasers offered to the customer entered', async () => {

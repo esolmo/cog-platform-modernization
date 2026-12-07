@@ -337,6 +337,41 @@ public class WagersIntegrationTests : IAsyncLifetime
         wager.Items.OrderBy(i => i.LegNumber).Select(i => i.WinAmount).Should().Equal(143m, 100m);
     }
 
+    // ── Ticket writers (legacy BetMaker) ─────────────────────────────────────────
+
+    [Fact]
+    public async Task TicketWriter_OpensAnyCustomerByLogin_AndPostsItsWager_ButCannotCancelIt()
+    {
+        var (_, periodId) = await _factory.SeedGameAsync();
+        _factory.Directory.AddAgent(77);
+        await _factory.SeedCustomerAsync(31, agentId: 77);
+        using var writer = _factory.CreateClient();
+        writer.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateStaffJwt("betmaker1", "TicketWriter"));
+        using var supervisor = _factory.CreateClient();
+        supervisor.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateStaffJwt("supervisor1", "Supervisor"));
+
+        var opened = await writer.GetFromJsonAsync<CustomerBody>("/api/customers/lookup?login=cust31");
+        opened.Should().Be(new CustomerBody(31, "cust31", 77, true));
+        (await supervisor.GetAsync("/api/customers/lookup?login=cust31")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await writer.GetAsync("/api/customers/lookup?login=")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var wager = new { CustomerId = 31, WagerType = 1, RiskAmount = 110m, Items = new[] { new { GamePeriodId = periodId, ItemType = 1, Side = 1 } } };
+        (await supervisor.PostAsJsonAsync("/api/wagers", wager)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var placed = await writer.PostAsJsonAsync("/api/wagers", wager);
+        placed.StatusCode.Should().Be(HttpStatusCode.Created, await placed.Content.ReadAsStringAsync());
+        var body = (await placed.Content.ReadFromJsonAsync<PlacedWagerBody>())!;
+        body.PlacedBy.Should().Be("betmaker1");
+        body.CustomerId.Should().Be(31);
+
+        (await writer.DeleteAsync($"/api/wagers/{body.Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await writer.GetFromJsonAsync<PlacedWagerBody>($"/api/wagers/{body.Id}"))!.PlacedBy.Should().Be("betmaker1");
+    }
+
+    private record CustomerBody(int Id, string LoginName, int AgentId, bool CanWager);
+    private record PlacedWagerBody(int Id, int CustomerId, string? PlacedBy);
+
     // ── DELETE /api/wagers/{id} ──────────────────────────────────────────────────
 
     [Fact]

@@ -1,11 +1,13 @@
 'use strict'
 
 import { apiClient } from './client'
+import { isCustomerId, isCustomerNotFound } from '@/lib/customerLookup'
 import type {
   CreateGamePeriodRequest,
   CreateGameRequest,
   CreateSportTypeRequest,
   CreateWagerRequest,
+  CustomerSummary,
   CustomerTeasers,
   Game,
   GamePeriod,
@@ -50,6 +52,24 @@ export const bettingApi = {
   /** Every teaser not suspended, whoever it is offered to. */
   getTeasers: async (): Promise<Teaser[]> => {
     const { data } = await apiClient.get<Teaser[]>('/teasers')
+    return data
+  },
+
+  /**
+   * Opens a customer to take a wager for, by login or by id (legacy BetMaker). Digits are tried as an
+   * id first, then as a login. Only customers the caller may wager for are found (404 otherwise).
+   */
+  findCustomer: async (loginOrId: string): Promise<CustomerSummary> => {
+    const text = loginOrId.trim()
+    if (isCustomerId(text)) {
+      try {
+        const { data } = await apiClient.get<CustomerSummary>(`/customers/${text}`)
+        return data
+      } catch (error) {
+        if (!isCustomerNotFound(error)) throw error
+      }
+    }
+    const { data } = await apiClient.get<CustomerSummary>('/customers/lookup', { params: { login: text } })
     return data
   },
 

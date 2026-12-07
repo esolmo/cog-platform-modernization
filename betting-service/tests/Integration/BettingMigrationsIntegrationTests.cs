@@ -336,6 +336,37 @@ public class BettingMigrationsIntegrationTests(BettingApiFactory factory)
     }
 
     [Fact]
+    public async Task AddWagerPlacedBy_CompletesAfterTheScript_AndRollsBackOnlyWhileNoWagerRecordsWhoPlacedIt()
+    {
+        await using var db = NewGuardDatabase();
+        await db.Database.EnsureDeletedAsync();
+        await db.GetService<IMigrator>().MigrateAsync(AllowUnpricedTeaserLegs.Id);
+        await db.Database.ExecuteSqlRawAsync(AddWagerPlacedBy.AddColumnSql);
+
+        await db.Database.MigrateAsync();
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AddWagerPlacedBy.Id);
+
+        db.Wagers.Add(new Wager
+        {
+            CustomerId = 1, AgentId = 1, CustomerLoginName = "c", WagerType = WagerType.Straight,
+            RiskAmount = 110m, WinAmount = 100m, PlacedBy = "betmaker1"
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        (await db.Wagers.SingleAsync()).PlacedBy.Should().Be("betmaker1");
+
+        var refused = async () => await db.GetService<IMigrator>().MigrateAsync(AllowUnpricedTeaserLegs.Id);
+        (await refused.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(AddWagerPlacedBy.PlacedByRecordedError);
+        (await db.Database.GetAppliedMigrationsAsync()).Should().Contain(AddWagerPlacedBy.Id, "the refused rollback changed nothing");
+
+        await db.Database.ExecuteSqlRawAsync("UPDATE Wagers SET PlacedBy = NULL");
+        await db.GetService<IMigrator>().MigrateAsync(AllowUnpricedTeaserLegs.Id);
+        (await db.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS [Value] FROM sys.columns WHERE object_id = OBJECT_ID('Wagers') AND name = 'PlacedBy'").SingleAsync())
+            .Should().Be(0);
+    }
+
+    [Fact]
     public async Task AllowUnpricedTeaserLegs_CompletesAfterTheScript_StoresAnUnpricedLeg_AndRollsBackOnlyWithoutOne()
     {
         await using var db = NewGuardDatabase();

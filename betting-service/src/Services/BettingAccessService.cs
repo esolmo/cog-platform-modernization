@@ -12,16 +12,23 @@ namespace BettingService.Services;
 /// accounts-service could not say what the caller may see. Callers answer 503; this is never
 /// treated as "nothing visible", which would look like a missing wager.
 /// </param>
-public sealed record BettingScope(bool IsUnrestricted, int? OwnCustomerId, IReadOnlySet<int> AgentIds, bool IsUnavailable = false)
+/// <param name="ActsForAnyCustomer">
+/// A ticket writer (legacy BetMaker): opens any customer, sees its wagers and posts wagers for it,
+/// but is no agent: it cannot cancel wagers, change a customer's teasers or read agent-wide lists.
+/// </param>
+public sealed record BettingScope(
+    bool IsUnrestricted, int? OwnCustomerId, IReadOnlySet<int> AgentIds,
+    bool IsUnavailable = false, bool ActsForAnyCustomer = false)
 {
     public static readonly BettingScope Nothing = new(false, null, new HashSet<int>());
     public static readonly BettingScope Everything = new(true, null, new HashSet<int>());
     public static readonly BettingScope Unavailable = new(false, null, new HashSet<int>(), IsUnavailable: true);
+    public static readonly BettingScope AnyCustomer = new(false, null, new HashSet<int>(), ActsForAnyCustomer: true);
 
     public bool CanSeeAgent(int agentId) => IsUnrestricted || AgentIds.Contains(agentId);
 
     public bool CanSeeCustomer(int customerId, int customerAgentId) =>
-        IsUnrestricted || OwnCustomerId == customerId || AgentIds.Contains(customerAgentId);
+        IsUnrestricted || ActsForAnyCustomer || OwnCustomerId == customerId || AgentIds.Contains(customerAgentId);
 }
 
 public interface IBettingAccessService
@@ -68,7 +75,10 @@ public sealed class BettingAccessService(IAccountsDirectoryClient directory, ILo
             }
         }
 
-        // Employees without Admin, and agent/customer logins not linked to an accounts record.
+        if (caller.IsEmployee && caller.IsInRole(CogRoles.TicketWriter))
+            return BettingScope.AnyCustomer;
+
+        // Other employees, and agent/customer logins not linked to an accounts record.
         return BettingScope.Nothing;
     }
 }

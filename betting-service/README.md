@@ -15,10 +15,21 @@ Core revenue path service for the COG platform. Manages wager creation, game/lin
 | Method | Route | Auth | Description |
 |---|---|---|---|
 | `GET` | `/api/wagers` | Bearer | List wagers (filterable by customer, date, status) |
-| `POST` | `/api/wagers` | Bearer | Create a new wager |
+| `POST` | `/api/wagers` | Bearer (the customer, its agents, a ticket writer, Admin) | Create a new wager; `placedBy` records the login that placed it |
 | `POST` | `/api/wagers/quote` | Bearer | The prices (customer's agent shade included) and to-win that placing the same wager now would accept; places nothing, same checks and errors as placing |
 | `GET` | `/api/wagers/{id}` | Bearer | Get wager detail |
-| `DELETE` | `/api/wagers/{id}` | Bearer | Cancel a pending wager |
+| `DELETE` | `/api/wagers/{id}` | Bearer (the customer's agents, Admin) | Cancel a pending wager (a customer or ticket writer gets 403) |
+
+### Customers
+
+Opening a customer to take a wager for (legacy BetMaker). A customer finds itself, an agent its own
+customers, a ticket writer (`TicketWriter` on a staff login) and Admin any customer. Any other customer
+answers 404, so ids and logins cannot be probed.
+
+| Method | Route | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/customers/{customerId}` | Bearer | `{ id, loginName, agentId, status, canWager }` |
+| `GET` | `/api/customers/lookup?login=` | Bearer | The same, by login (case-insensitive; 400 when empty) |
 
 ### Games
 

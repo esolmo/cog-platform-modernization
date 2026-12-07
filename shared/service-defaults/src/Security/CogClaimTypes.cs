@@ -29,6 +29,13 @@ public static class CogRoles
     public const string ReportsViewer  = "ReportsViewer";
     public const string LotteryManager = "LotteryManager";
 
+    // Staff roles (auth-service StaffRoles; legacy LoginsRoles). Held by Employee logins.
+
+    /// <summary>Answers players' calls and posts their wagers, for any customer (legacy BetMaker).</summary>
+    public const string TicketWriter   = "TicketWriter";
+    public const string Supervisor     = "Supervisor";
+    public const string SuperAdmin     = "SuperAdmin";
+
     /// <summary>
     /// Held only by tokens minted by <see cref="ServiceTokenProvider"/> for service-to-service calls.
     /// Never assigned to a human user.

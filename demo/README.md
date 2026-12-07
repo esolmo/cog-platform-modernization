@@ -71,7 +71,7 @@ All use the password `P@ssw0rd!`, except `admin` (`Admin123!`).
 | `lotterymgr1` | LotteryManager | lottery-ui (Results, Prizes) |
 | `reports1` | ReportsViewer | reports-ui |
 | `superadmin1` | SuperAdmin | admin-ui (users, roles, configuration) |
-| `betmaker1`, `betmaker2` | TicketWriter (bet maker) | see below |
+| `betmaker1`, `betmaker2` | TicketWriter (bet maker) | betting-ui: open any player by login or ID and post its wagers |
 | `linesmaker1` | LinesMaker | see below |
 | `supervisor1` | Supervisor | see below |
 | `agentmgr1` | AgentManager | see below |
@@ -85,8 +85,9 @@ accounts-, betting- and lottery-service check role names, and they give only Adm
 service tokens access to every account.
 
 So these logins sign in and can browse the game board, and SuperAdmin can use admin-ui.
-Otherwise they get 403. For example, a TicketWriter cannot yet place a wager for a player,
-and a Cashier cannot yet post a deposit.
+Otherwise they get 403. A TicketWriter is the exception: betting-service lets it open any
+player and post its wagers (legacy BetMaker). The wager records the ticket writer in
+`placedBy`; it cannot cancel wagers or change a player's teasers. A Cashier cannot yet post a deposit.
 
 These logins are seeded so the gap is easy to show and to test once it is closed.
 
@@ -99,7 +100,8 @@ These logins are seeded so the gap is easy to show and to test once it is closed
 | lotterymgr1 | – | – | ✓ | – | ✓ | – |
 | reports1 | – | – | ✓ | – | – | ✓ |
 | superadmin1 | – | ✓ | ✓ | – | – | – |
-| supervisor1, betmaker1, linesmaker1, agentmgr1, cashier1, readonly1 | – | – | ✓ | – | – | – |
+| betmaker1, betmaker2 | – | – | ✓ + wagers for any player | – | – | – |
+| supervisor1, linesmaker1, agentmgr1, cashier1, readonly1 | – | – | ✓ | – | – | – |
 
 ## Notes
 

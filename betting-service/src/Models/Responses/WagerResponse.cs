@@ -16,6 +16,9 @@ public class WagerResponse
     public DateTime CreatedAt { get; set; }
     public DateTime? GradedAt { get; set; }
     public string? GradedBy { get; set; }
+
+    /// <summary>The login that placed the wager (the customer, its agent or a ticket writer).</summary>
+    public string? PlacedBy { get; set; }
     /// <summary>Teasers: the tie rule and pay card accepted. Null for other types.</summary>
     public TeaserTermsResponse? Teaser { get; set; }
 
