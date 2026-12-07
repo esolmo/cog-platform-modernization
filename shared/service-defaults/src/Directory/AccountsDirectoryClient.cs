@@ -116,8 +116,14 @@ public sealed class AccountsDirectoryClient(
         GetCachedAsync<DirectoryCustomer>($"directory:customer:{customerId}",
             $"api/directory/customers/{customerId}", options.CustomerCacheDuration, ct);
 
+    /// <remarks>
+    /// "." and ".." are dot segments a URI resolves away (escaping leaves dots), so they would name
+    /// another directory path: no customer has such a login, and nothing is requested.
+    /// </remarks>
     public Task<DirectoryLookup<DirectoryCustomer>> GetCustomerByLoginAsync(string loginName, CancellationToken ct) =>
-        GetCachedAsync<DirectoryCustomer>($"directory:customer-login:{loginName.ToLowerInvariant()}",
+        loginName is "." or ".." || string.IsNullOrEmpty(loginName)
+            ? Task.FromResult(DirectoryLookup<DirectoryCustomer>.NotFound)
+            : GetCachedAsync<DirectoryCustomer>($"directory:customer-login:{loginName.ToLowerInvariant()}",
             $"api/directory/customers/by-login/{Uri.EscapeDataString(loginName)}", options.CustomerCacheDuration, ct);
 
     public Task<DirectoryLookup<DirectoryAgentSubtree>> GetAgentSubtreeAsync(int agentId, CancellationToken ct) =>

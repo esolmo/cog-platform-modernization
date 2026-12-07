@@ -171,6 +171,19 @@ public class AccountsDirectoryClientTests
         handler.Paths.Should().Equal("/api/directory/customers/by-login/Player%207%2Fx");
     }
 
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("")]
+    public async Task GetCustomerByLogin_DotSegmentOrEmptyLogin_IsNotFound_WithoutARequest(string login)
+    {
+        var (client, handler) = Create(_ => Json(CustomerJson));
+
+        (await client.GetCustomerByLoginAsync(login, default)).Outcome.Should().Be(DirectoryOutcome.NotFound);
+
+        handler.Paths.Should().BeEmpty("a dot segment would resolve to another directory path");
+    }
+
     [Fact]
     public async Task GetAgentSubtree_ReadsIds()
     {

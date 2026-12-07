@@ -56,11 +56,22 @@ public class CustomerLookupServiceTests
     }
 
     [Fact]
-    public async Task OtherStaff_OpenNoCustomer()
+    public async Task OtherStaff_OpenNoCustomer_WithoutAskingAccountsService()
     {
         _principal.Set("supervisor1", CogUserType.Employee, CogRoles.Supervisor);
+        _directory.Available = false;   // a call would answer ACCOUNTS_UNAVAILABLE
 
         (await _sut.GetByLoginAsync("cust1", CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
+        (await _sut.GetByIdAsync(1, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task Customer_AskingForAnotherId_IsAnsweredWithoutAskingAccountsService()
+    {
+        _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb, domainId: 1);
+        _directory.Available = false;
+
+        (await _sut.GetByIdAsync(3, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
     }
 
     [Theory]
