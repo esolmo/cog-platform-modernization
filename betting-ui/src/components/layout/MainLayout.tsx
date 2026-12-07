@@ -3,36 +3,33 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/authStore'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
+import { useBettingAccess } from '@/lib/useBettingAccess'
 
 const bettingLinks = [
   { to: '/sports',         label: 'Sports' },
 ]
 
-/** Pending wagers are listed per agent: ticket writers and lines managers have no agent. */
+/** Pending wagers, per agent: agents for their own tree; Admin and wager reviewers pick the agent. */
 const pendingLink = { to: '/wagers/pending', label: 'Pending Wagers' }
-const PENDING_ROLES = new Set(['Admin', 'MasterAgent', 'Agent', 'SubAgent'])
 
-/** Line shades: lines managers and Admin for any agent, master agents and agents for their own tree. */
+/** Line shades: lines managers, Admin and LinesMakers for any agent, master agents and agents for their own tree. */
 const shadesLink = { to: '/shades', label: 'Line Shades' }
-const SHADE_ROLES = new Set(['Admin', 'LinesManager', 'MasterAgent', 'Agent'])
 
-const adminLinks = [
-  { to: '/admin/games',  label: 'Games Manager' },
-  { to: '/admin/sports', label: 'Sport Types' },
-]
-
-const ADMIN_ROLES = new Set(['Admin', 'LinesManager'])
+const gamesLink = { to: '/admin/games',  label: 'Games Manager' }
+const sportsLink = { to: '/admin/sports', label: 'Sport Types' }
 
 export function MainLayout(): React.ReactElement {
   const navigate = useNavigate()
-  const { loginName, logout, roles } = useAuthStore()
+  const { loginName, logout } = useAuthStore()
+  const access = useBettingAccess()
   const itemCount = useWagerDraftStore((s) => s.items.length)
-  const isAdmin = roles.some(r => ADMIN_ROLES.has(r))
+  const isAdmin = access.canSeeLinesManager
   const links = [
     ...bettingLinks,
-    ...(roles.some(r => PENDING_ROLES.has(r)) ? [pendingLink] : []),
-    ...(roles.some(r => SHADE_ROLES.has(r)) ? [shadesLink] : []),
+    ...(access.canReviewWagers ? [pendingLink] : []),
+    ...(access.canShade ? [shadesLink] : []),
   ]
+  const adminLinks = [gamesLink, ...(access.canSeeSportTypes ? [sportsLink] : [])]
 
   const handleLogout = (): void => {
     logout()

@@ -1,3 +1,4 @@
+using BettingService.Authorization;
 using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using BettingService.Services;
@@ -30,7 +31,7 @@ public class LinesController(ILineService lineService) : ControllerBase
     }
 
     [HttpPut("{gamePeriodId:int}/spread")]
-    [Authorize(Roles = "LinesManager,Admin")]
+    [Authorize(Policy = BettingPolicies.SetLines)]
     [ProducesResponseType(typeof(LineSetResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> SetSpread(
@@ -45,7 +46,7 @@ public class LinesController(ILineService lineService) : ControllerBase
     }
 
     [HttpPut("{gamePeriodId:int}/moneyline")]
-    [Authorize(Roles = "LinesManager,Admin")]
+    [Authorize(Policy = BettingPolicies.SetLines)]
     [ProducesResponseType(typeof(LineSetResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> SetMoneyLine(
         int gamePeriodId,
@@ -59,7 +60,7 @@ public class LinesController(ILineService lineService) : ControllerBase
     }
 
     [HttpPut("{gamePeriodId:int}/total")]
-    [Authorize(Roles = "LinesManager,Admin")]
+    [Authorize(Policy = BettingPolicies.SetLines)]
     [ProducesResponseType(typeof(LineSetResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> SetTotal(
         int gamePeriodId,
@@ -73,11 +74,12 @@ public class LinesController(ILineService lineService) : ControllerBase
     }
 
     /// <summary>
-    /// Sets an agent's shade on the period: lines managers and Admin for any agent, master agents and
-    /// agents for themselves and the agents below them (legacy agent "manage lines"); 403 otherwise.
+    /// Sets an agent's shade on the period: lines managers, Admin and staff with Lines.Shade for any
+    /// agent, master agents and agents for themselves and the agents below them (legacy agent
+    /// "manage lines"); 403 otherwise.
     /// </summary>
     [HttpPost("{gamePeriodId:int}/shade")]
-    [Authorize(Roles = ShadingRoles)]
+    [Authorize(Policy = BettingPolicies.ShadeLines)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -93,7 +95,7 @@ public class LinesController(ILineService lineService) : ControllerBase
 
     /// <summary>The agent's own shade on the period (404 when it has none of its own).</summary>
     [HttpGet("{gamePeriodId:int}/shade/{agentId:int}")]
-    [Authorize(Roles = ShadingRoles)]
+    [Authorize(Policy = BettingPolicies.ShadeLines)]
     [ProducesResponseType(typeof(LineShadeResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -104,7 +106,7 @@ public class LinesController(ILineService lineService) : ControllerBase
     }
 
     [HttpDelete("{gamePeriodId:int}/shade/{agentId:int}")]
-    [Authorize(Roles = ShadingRoles)]
+    [Authorize(Policy = BettingPolicies.ShadeLines)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -116,7 +118,4 @@ public class LinesController(ILineService lineService) : ControllerBase
         var result = await lineService.RemoveShadeAsync(gamePeriodId, agentId, cancellationToken);
         return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
     }
-
-    /// <summary>Roles that reach the shade endpoints; the agents' scope is checked by <see cref="IShadeAccessService"/>.</summary>
-    private const string ShadingRoles = "LinesManager,Admin,MasterAgent,Agent";
 }

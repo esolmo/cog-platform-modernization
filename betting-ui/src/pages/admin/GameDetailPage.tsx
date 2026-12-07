@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { bettingApi } from '@/api/bettingApi'
 import { GameStatusBadge } from '@/components/admin/GameStatusBadge'
 import { GradeGamePanel } from '@/components/admin/GradeGamePanel'
+import { useBettingAccess } from '@/lib/useBettingAccess'
 import type { GamePeriod, SetSpreadRequest, SetMoneyLineRequest, SetTotalRequest } from '@/types/betting'
 
 // ── Inline line editor sub-forms ─────────────────────────────────────────────
@@ -232,6 +233,7 @@ function AddPeriodModal({ gameId, onSaved, onClose }: AddPeriodModalProps): Reac
 export function GameDetailPage(): React.ReactElement {
   const { gameId } = useParams<{ gameId: string }>()
   const navigate = useNavigate()
+  const { canSetLines, canManageGames, canGradeGames } = useBettingAccess()
   const qc = useQueryClient()
   const [showAddPeriod, setShowAddPeriod] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -263,7 +265,9 @@ export function GameDetailPage(): React.ReactElement {
     return <div className="p-8 text-center text-gray-500">Game not found.</div>
   }
 
-  const canEditLines = game.status === 'Upcoming' || game.status === 'InProgress'
+  const isOpen = game.status === 'Upcoming' || game.status === 'InProgress'
+  const canEditLines = canSetLines && isOpen
+  const canEditPeriods = canManageGames && isOpen
 
   return (
     <div>
@@ -295,7 +299,7 @@ export function GameDetailPage(): React.ReactElement {
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-gray-800">Periods &amp; Lines</h2>
-          {canEditLines && (
+          {canEditPeriods && (
             <button
               type="button"
               onClick={() => setShowAddPeriod(true)}
@@ -313,7 +317,7 @@ export function GameDetailPage(): React.ReactElement {
             <div key={period.id} className="bg-white rounded-lg shadow-sm border p-5">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-medium text-gray-800">{period.periodDescription}</h3>
-                {canEditLines && (
+                {canEditPeriods && (
                   <button
                     type="button"
                     onClick={() => {
@@ -355,7 +359,7 @@ export function GameDetailPage(): React.ReactElement {
         )}
       </div>
 
-      {game.status !== 'Final' && game.status !== 'Cancelled' && game.periods.length > 0 && (
+      {canGradeGames && game.status !== 'Final' && game.status !== 'Cancelled' && game.periods.length > 0 && (
         <div className="mt-8">
           <GradeGamePanel game={game} onGraded={refresh} />
         </div>

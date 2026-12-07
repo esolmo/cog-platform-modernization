@@ -22,6 +22,8 @@ interface LoginResponse {
   domainEntityId: number | null
   loginName: string
   roles: string[]
+  userType: string
+  permissions?: string[]
 }
 
 export function LoginPage(): React.ReactElement {
@@ -38,7 +40,9 @@ export function LoginPage(): React.ReactElement {
     mutationFn: (values: FormValues) =>
       apiClient.post<LoginResponse>('/auth/login', values).then((r) => r.data),
     onSuccess: (data) => {
-      login(data.accessToken, data.refreshToken, data.domainEntityId ?? data.userId, data.loginName, data.roles)
+      // Only an agent login's domain id is an agent id: staff and customers have no agent.
+      const agentId = data.userType === 'Agent' ? data.domainEntityId : null
+      login(data.accessToken, data.refreshToken, agentId, data.loginName, data.roles, data.userType, data.permissions ?? [])
       navigate('/sports', { replace: true })
     },
   })

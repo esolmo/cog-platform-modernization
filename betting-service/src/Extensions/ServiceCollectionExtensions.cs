@@ -1,3 +1,4 @@
+using BettingService.Authorization;
 using BettingService.Data;
 using BettingService.Services;
 using Cog.ServiceDefaults.Http;
@@ -62,6 +63,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddCogJwtAuthentication(configuration, environment);
         services.AddAuthorization();
+        services.AddBettingPolicies();
         return services;
     }
 
