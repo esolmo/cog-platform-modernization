@@ -1,0 +1,9 @@
+# Used with demo/ui.Dockerfile (BuildKit reads <Dockerfile>.dockerignore).
+**/node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+e2e/
+.env*
+*.tsbuildinfo
