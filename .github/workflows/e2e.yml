@@ -138,6 +138,12 @@ jobs:
             echo "::error::the demo seed is not idempotent (see the lines above)"; exit 1
           fi
 
+      # Each demo staff login against every service: what its role's permissions allow, and
+      # what they refuse (scripts/demo/verify-staff.mjs; it writes nothing).
+      - name: Demo staff roles
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/demo/verify-staff.mjs
+
       - name: Upload Playwright reports
         if: failure()
         uses: actions/upload-artifact@v4

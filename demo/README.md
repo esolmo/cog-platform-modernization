@@ -118,6 +118,19 @@ never widen the agent's hierarchy or the customer's own account.
 | readonly1 | view | – | ✓ + review wagers | – | – | ✓ |
 | linesmaker1 | – | – | ✓ + line shades (any agent), review wagers | ✓ | – | – |
 
+### Checking the staff roles
+
+`node scripts/demo/verify-staff.mjs` signs in as every staff login and calls accounts, betting,
+reports and lottery: each role must reach what its permissions allow and get 403 for the rest.
+It writes nothing (allowed calls target ids that do not exist, or send an invalid body). CI runs
+it after the demo seed. Against the demo, point it at the host ports:
+
+```bash
+node scripts/demo/verify-staff.mjs
+# when another program answers on localhost:5070 (see Troubleshooting), go through the UI's nginx:
+REPORTS_URL=http://127.0.0.1:5177 node scripts/demo/verify-staff.mjs
+```
+
 ## Notes
 
 - **Reports** (http://localhost:5177): Admin and staff holding Reports.View (ReportsViewer,
@@ -129,3 +142,15 @@ never widen the agent's hierarchy or the customer's own account.
   `casino-service/src/appsettings.json`; without access to it, games do not launch.
 - Alerts e-mail is not configured: alerts that would send mail log the failure.
 - SQL Server runs as `linux/amd64` (on Apple silicon through emulation).
+
+## Troubleshooting
+
+- **A service's host port answers as another service.** With Rancher Desktop, recreating
+  containers (`docker compose up -d --build`) can leave its port forwarder pointing a host port
+  at the wrong container: once `localhost:5070` served lottery-service. Check with
+  `curl -s http://127.0.0.1:5070/swagger/v1/swagger.json | head -5`. Restarting Rancher Desktop
+  fixes it; meanwhile each UI's nginx (`http://localhost:5173`-`5178`, `/api/...`) still reaches
+  the right service inside Docker.
+- **Calling lottery-service from Node or a browser fails on port 5060.** 5060 (SIP) is on the
+  WHATWG fetch "bad ports" list, so `fetch()` refuses it. Use lottery-ui's nginx
+  (`http://localhost:5176/api/lottery/...`) or `node:http`, as `scripts/lib/seed-client.mjs` does.
