@@ -72,6 +72,9 @@ public class LotteryGradingWorkerTests
 
         await worker.StopAsync(CancellationToken.None);
 
-        worker.ExecuteTask!.IsCompletedSuccessfully.Should().BeTrue();
+        // .NET 10 starts ExecuteAsync with Task.Run on the stopping token: stopped before it ran,
+        // the task is Canceled rather than RanToCompletion. Either way it stopped without a fault.
+        worker.ExecuteTask!.IsCompleted.Should().BeTrue();
+        worker.ExecuteTask.IsFaulted.Should().BeFalse();
     }
 }
