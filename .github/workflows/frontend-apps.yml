@@ -10,6 +10,7 @@ on:
       - 'lottery-ui/**'
       - 'reports-ui/**'
       - 'casino-ui/**'
+      - 'shared/ui-components/**'
   pull_request:
     branches: [master, main, develop]
 
@@ -23,6 +24,7 @@ jobs:
       lottery:  ${{ steps.filter.outputs.lottery }}
       reports:  ${{ steps.filter.outputs.reports }}
       casino:   ${{ steps.filter.outputs.casino }}
+      components: ${{ steps.filter.outputs.components }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -35,6 +37,29 @@ jobs:
             lottery:  ['lottery-ui/**']
             reports:  ['reports-ui/**']
             casino:   ['casino-ui/**']
+            components: ['shared/ui-components/**']
+
+  # The shared component library: type check, then tests with the coverage thresholds in
+  # shared/ui-components/vitest.config.ts (90%).
+  test-ui-components:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.components == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: shared/ui-components
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: shared/ui-components/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run type-check
+      - name: Unit tests (coverage >= 90%)
+        run: npm run test:coverage
 
   # casino-ui: build + test only. S3/CloudFront deploy is not wired up yet
   # (no bucket/distribution for it in terraform).

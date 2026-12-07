@@ -40,4 +40,26 @@ describe('Button', () => {
     render(<Button variant="danger">Delete</Button>)
     expect(screen.getByRole('button').className).toContain('bg-red-600')
   })
+
+  it('does not call onClick while loading', async () => {
+    const onClick = vi.fn()
+    render(<Button loading onClick={onClick}>Save</Button>)
+    await userEvent.click(screen.getByRole('button'))
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('applies primary/md by default, and the ghost variant and other sizes on request', () => {
+    const { rerender } = render(<Button>Go</Button>)
+    expect(screen.getByRole('button')).toHaveClass('bg-yellow-500', 'px-4')
+    rerender(<Button variant="ghost" size="sm">Go</Button>)
+    expect(screen.getByRole('button')).toHaveClass('bg-transparent', 'px-3')
+    rerender(<Button size="lg">Go</Button>)
+    expect(screen.getByRole('button')).toHaveClass('px-5')
+  })
+
+  it('forwards its ref to the button element', () => {
+    const ref = React.createRef<HTMLButtonElement>()
+    render(<Button ref={ref}>Go</Button>)
+    expect(ref.current).toBeInstanceOf(HTMLButtonElement)
+  })
 })
