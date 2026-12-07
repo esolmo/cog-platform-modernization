@@ -57,6 +57,7 @@ describe('PickPage play date', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     api.getDrawings.mockResolvedValue([drawing(1, '2026-12-05T22:00:00'), drawing(2, '2026-12-09T22:00:00')]);
+    api.getGames.mockResolvedValue([]);
   });
 
   it("defaults to the first drawing's own date", async () => {
@@ -89,5 +90,22 @@ describe('PickPage play date', () => {
     expect(await screen.findByText('Sales for this drawing closed 5 minutes before the draw.')).toBeInTheDocument();
     await waitFor(() => expect(playDate()).toHaveValue('2026-12-09'));
     expect(api.getDrawings).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('PickPage prizes', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    api.getDrawings.mockResolvedValue([drawing(1, '2026-12-05T22:00:00')]);
+  });
+
+  it("says what the game's straight and boxed picks pay", async () => {
+    api.getGames.mockResolvedValue([{
+      id: 1, name: 'Pick 3', gameType: 'Pick3', isActive: true, straightPrizeMultiplier: 600, boxedPrizeMultiplier: 90,
+    }]);
+    renderPickPage();
+
+    expect(await screen.findByTestId('pick-prizes')).toHaveTextContent(
+      'Straight pays 600× the amount. Boxed splits the amount over the permutations; the winning one pays 90× its share.');
   });
 });

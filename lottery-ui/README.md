@@ -16,6 +16,7 @@ Pick3 and Pick4 lottery ticket purchasing single-page application. Replaces the 
 | `/pick/:drawingId` | PickPage | Number selection + pick type (straight/boxed) + amount |
 | `/history` | HistoryPage | Customer's past tickets, each with its status: Pending, Won $x or No win |
 | `/results` | ResultsPage | Admin and LotteryManager only: drawings held recently, posting a result (confirmed before it is sent, since winners are paid at once) and grading again. An Admin can correct a posted result (new digits and a reason); every drawing lists its corrections |
+| `/prizes` | PrizesPage | Admin and LotteryManager only: each game's straight and boxed prize multipliers (1-10000, at most 2 decimals) and who changed them last. The games list and the pick page show customers what a game pays; sold tickets keep the prize they were bought with |
 | `/tickets/:id` | TicketDetailPage | Ticket detail: picks, status, payout and the drawing's winning numbers; the winning pick is highlighted |
 
 **Play date:** each drawing is one dated draw, and lottery-service lists only those still on sale.

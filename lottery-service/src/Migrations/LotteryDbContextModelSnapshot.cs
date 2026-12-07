@@ -128,6 +128,11 @@ namespace LotteryService.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal>("BoxedPrizeMultiplier")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(9,2)")
+                        .HasDefaultValue(100m);
+
                     b.Property<int>("GameType")
                         .HasColumnType("int");
 
@@ -139,6 +144,18 @@ namespace LotteryService.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<DateTime?>("PrizesUpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PrizesUpdatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal>("StraightPrizeMultiplier")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(9,2)")
+                        .HasDefaultValue(100m);
+
                     b.HasKey("Id");
 
                     b.ToTable("LotteryGames");
@@ -147,16 +164,20 @@ namespace LotteryService.Migrations
                         new
                         {
                             Id = 1,
+                            BoxedPrizeMultiplier = 100m,
                             GameType = 1,
                             IsActive = true,
-                            Name = "Pick 3"
+                            Name = "Pick 3",
+                            StraightPrizeMultiplier = 100m
                         },
                         new
                         {
                             Id = 2,
+                            BoxedPrizeMultiplier = 100m,
                             GameType = 2,
                             IsActive = true,
-                            Name = "Pick 4"
+                            Name = "Pick 4",
+                            StraightPrizeMultiplier = 100m
                         });
                 });
 

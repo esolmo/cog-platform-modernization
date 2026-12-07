@@ -5,6 +5,7 @@ import HistoryPage from './pages/HistoryPage';
 import TicketDetailPage from './pages/TicketDetailPage';
 import LoginPage from './pages/LoginPage';
 import ResultsPage from './pages/ResultsPage';
+import PrizesPage from './pages/PrizesPage';
 import { RequireAuth } from './components/RequireAuth';
 
 export default function App() {
@@ -20,6 +21,7 @@ export default function App() {
           <Route path="/tickets/:id" element={<TicketDetailPage />} />
           <Route element={<RequireAuth resultManager />}>
             <Route path="/results" element={<ResultsPage />} />
+            <Route path="/prizes" element={<PrizesPage />} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/games" replace />} />

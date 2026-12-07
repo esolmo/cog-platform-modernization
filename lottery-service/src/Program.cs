@@ -45,6 +45,7 @@ try
 
     builder.Services.AddScoped<ILotteryService, LotteryGameService>();
     builder.Services.AddScoped<ILotteryGradingService, LotteryGradingService>();
+    builder.Services.AddScoped<ILotteryPrizeService, LotteryPrizeService>();
     builder.Services.Configure<LotteryGradingOptions>(builder.Configuration.GetSection(LotteryGradingOptions.SectionName));
     builder.Services.AddHostedService<LotteryGradingWorker>();
     builder.Services.AddControllers(o => o.Filters.Add<Cog.ServiceDefaults.Http.AuditStampingFilter>())

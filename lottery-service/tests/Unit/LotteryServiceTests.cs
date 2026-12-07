@@ -260,6 +260,40 @@ public class LotteryServiceTests : IDisposable
         result.ErrorCode.Should().Be("DRAWING_NOT_FOUND");
     }
 
+    // ── Game prize multipliers ───────────────────────────────────────────────────
+
+    [Fact]
+    public async Task PurchaseAndPreview_PayTheGamesMultiplier_ForTheirPickType()
+    {
+        var game = await _db.LotteryGames.SingleAsync(g => g.Id == 1);
+        game.StraightPrizeMultiplier = 550m;
+        game.BoxedPrizeMultiplier = 90m;
+        await _db.SaveChangesAsync();
+
+        var straight = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(1, Now.Date, PickType.Straight, [new PickRequest(1, 2, 3, 0, 2m)]));
+        var boxedPreview = await _service.PreviewPicksAsync(
+            new PurchaseRequest(1, Now.Date, PickType.Boxed, [new PickRequest(1, 2, 3, 0, 6m)]));
+
+        straight.Value!.Picks.Should().ContainSingle().Which.Prize.Should().Be(1100m);
+        boxedPreview.Value!.Should().HaveCount(6).And.AllSatisfy(p => p.Prize.Should().Be(90m));
+    }
+
+    [Fact]
+    public async Task SoldTicket_KeepsItsPrize_WhenTheMultiplierChangesLater()
+    {
+        var sold = await _service.PurchaseTicketAsync(1, 10,
+            new PurchaseRequest(1, Now.Date, PickType.Straight, [new PickRequest(1, 2, 3, 0, 1m)]));
+        var game = await _db.LotteryGames.SingleAsync(g => g.Id == 1);
+        game.StraightPrizeMultiplier = 700m;
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        var stored = await _db.LotteryPickEntries.AsNoTracking().SingleAsync(p => p.TicketId == sold.Value!.Id);
+
+        stored.Prize.Should().Be(100m, "the prize is fixed when the ticket is bought");
+    }
+
     [Fact]
     public void ExpandPicks_StraightPick3_ReturnsSingleEntry()
     {

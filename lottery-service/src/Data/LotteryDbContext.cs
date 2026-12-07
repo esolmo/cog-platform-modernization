@@ -17,6 +17,9 @@ public class LotteryDbContext(DbContextOptions<LotteryDbContext> options) : DbCo
         {
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.StraightPrizeMultiplier).HasColumnType("decimal(9,2)").HasDefaultValue(LotteryPrizes.DefaultMultiplier);
+            e.Property(x => x.BoxedPrizeMultiplier).HasColumnType("decimal(9,2)").HasDefaultValue(LotteryPrizes.DefaultMultiplier);
+            e.Property(x => x.PrizesUpdatedBy).HasMaxLength(100);
             e.HasData(
                 new LotteryGame { Id = 1, GameType = LotteryGameType.Pick3, Name = "Pick 3" },
                 new LotteryGame { Id = 2, GameType = LotteryGameType.Pick4, Name = "Pick 4" }

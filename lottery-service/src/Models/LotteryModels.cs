@@ -2,7 +2,28 @@ using LotteryService.Entities;
 
 namespace LotteryService.Models;
 
-public record LotteryGameDto(int Id, string Name, LotteryGameType GameType, bool IsActive);
+/// <summary>A game as customers see it, with what it pays per unit staked.</summary>
+public record LotteryGameDto(
+    int Id,
+    string Name,
+    LotteryGameType GameType,
+    bool IsActive,
+    decimal StraightPrizeMultiplier,
+    decimal BoxedPrizeMultiplier);
+
+/// <summary>A game's prize multipliers as managers see them, with who changed them last.</summary>
+public record GamePrizesDto(
+    int Id,
+    string Name,
+    LotteryGameType GameType,
+    bool IsActive,
+    decimal StraightPrizeMultiplier,
+    decimal BoxedPrizeMultiplier,
+    DateTime? PrizesUpdatedAt,
+    string? PrizesUpdatedBy);
+
+/// <summary>New prize multipliers for a game: each 1-10000, at most 2 decimals.</summary>
+public record UpdatePrizesRequest(decimal StraightPrizeMultiplier, decimal BoxedPrizeMultiplier);
 
 public record DrawingDetailDto(
     long Id,
