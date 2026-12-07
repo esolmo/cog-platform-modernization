@@ -149,6 +149,35 @@ public class AccountsIntegrationTests : IAsyncLifetime
     // ── Tenancy (review finding #2) ─────────────────────────────────────────────
 
     [Fact]
+    public async Task SubAgent_ManagesItsOwnCustomers_NotItsParentsNorItsSiblings()
+    {
+        var master  = await _factory.SeedAgentAsync();
+        var sub     = await _factory.SeedAgentAsync(parentAgentId: master);
+        var sibling = await _factory.SeedAgentAsync(parentAgentId: master);
+        var ownCustomer     = await _factory.SeedCustomerAsync(agentId: sub);
+        var siblingCustomer = await _factory.SeedCustomerAsync(agentId: sibling);
+        var masterCustomer  = await _factory.SeedCustomerAsync(agentId: master);
+        using var subClient = ClientWith(_factory.GenerateAgentJwt(sub, role: "SubAgent"));
+
+        var own = await subClient.GetAsync($"/api/customers/by-agent/{sub}");
+        own.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await own.Content.ReadFromJsonAsync<PagedCustomers>())!.Items.Should().ContainSingle(c => c.Id == ownCustomer);
+        (await subClient.GetAsync($"/api/customers/{ownCustomer}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await subClient.PostAsJsonAsync("/api/transactions", new
+        {
+            CustomerId = ownCustomer, Code = "Credit", Type = "Cash", Amount = 10m, Description = "Sub-agent deposit", EnteredBy = "sub"
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await subClient.GetAsync($"/api/customers/by-agent/{sibling}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await subClient.GetAsync($"/api/customers/{siblingCustomer}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await subClient.GetAsync($"/api/customers/{masterCustomer}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await subClient.PostAsJsonAsync("/api/transactions", new
+        {
+            CustomerId = masterCustomer, Code = "Credit", Type = "Cash", Amount = 10m
+        })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task Agent_CannotReadAnotherAgentsCustomer()
     {
         var ownAgent   = await _factory.SeedAgentAsync();
@@ -380,7 +409,7 @@ public class AccountsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public string GenerateTestJwt() => GenerateJwt("testadmin", "Employee", domainId: null, "Admin");
 
     /// <summary>Token for an agent login whose domain_id is the accounts agent id.</summary>
-    public string GenerateAgentJwt(int agentId) => GenerateJwt($"agent{agentId}", "Agent", agentId, "Agent");
+    public string GenerateAgentJwt(int agentId, string role = "Agent") => GenerateJwt($"agent{agentId}", "Agent", agentId, role);
 
     /// <summary>Service token, as minted by Cog.ServiceDefaults' ServiceTokenProvider.</summary>
     public string GenerateServiceJwt() => GenerateJwt("betting-service", "Service", domainId: null, "Service");

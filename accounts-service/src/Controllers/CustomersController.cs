@@ -17,7 +17,8 @@ namespace AccountsService.Controllers;
 [Authorize]
 public class CustomersController(ICustomerService customerService, IAccountAccessService access) : ControllerBase
 {
-    private const string AgentRoles = "Admin,MasterAgent,Agent";
+    // Every agent login: AccountAccessService limits each to its own agent and the agents below it.
+    private const string AgentRoles = "Admin,MasterAgent,Agent,SubAgent";
 
     private CogPrincipal Caller => User.ToCogPrincipal();
 
