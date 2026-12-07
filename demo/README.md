@@ -96,27 +96,32 @@ never widen the agent's hierarchy or the customer's own account.
   sets up nor grades games (LinesManager). Supervisor, ReadOnly, AgentManager, LinesMaker and
   TicketWriter review any agent's pending wagers (Pending Wagers asks for the agent). SuperAdmin
   also cancels any wager and grades games.
+- **reports-ui:** staff holding Reports.View (ReportsViewer, Supervisor, SuperAdmin, ReadOnly
+  and LinesManager) read every report; TicketWriter, Cashier, AgentManager and LinesMaker hold
+  no report permission.
+- **lottery-ui:** staff holding Lottery.Manage (SuperAdmin) post results, grade drawings and set
+  prizes like a LotteryManager. Correcting a posted result stays with Admin.
 
 | Login | accounts | admin | betting: board | betting: set lines | lottery results | reports |
 |-------|:-:|:-:|:-:|:-:|:-:|:-:|
 | admin / demoadmin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | demomaster | ✓ (own tree) | – | ✓ + line shades (own tree) | – | – | ✓ (own hierarchy) |
 | demosub1 | ✓ (own players) | – | ✓ | – | – | – |
-| linesmgr1 | – | – | ✓ | ✓ | – | – |
+| linesmgr1 | – | – | ✓ | ✓ | – | ✓ |
 | lotterymgr1 | – | – | ✓ | – | ✓ | – |
 | reports1 | – | – | ✓ | – | – | ✓ |
-| superadmin1 | ✓ | ✓ | ✓ + any wager, grading | ✓ | – | ✓ |
+| superadmin1 | ✓ | ✓ | ✓ + any wager, grading | ✓ | ✓ | ✓ |
 | betmaker1, betmaker2 | view | – | ✓ + wagers for any player, review wagers | – | – | – |
 | supervisor1 | view | – | ✓ + review wagers | – | – | ✓ |
 | agentmgr1 | ✓ | – | ✓ + review wagers | – | – | – |
 | cashier1 | deposits, withdrawals | – | ✓ | – | – | – |
-| readonly1 | view | – | ✓ + review wagers | – | – | – |
+| readonly1 | view | – | ✓ + review wagers | – | – | ✓ |
 | linesmaker1 | – | – | ✓ + line shades (any agent), review wagers | ✓ | – | – |
 
 ## Notes
 
-- **Reports** (http://localhost:5177): Admin, ReportsViewer, Supervisor and SuperAdmin read
-  every report. Master agents and agents read their own hierarchy and their own login's wager
+- **Reports** (http://localhost:5177): Admin and staff holding Reports.View (ReportsViewer,
+  Supervisor, SuperAdmin, ReadOnly, LinesManager) read every report. Master agents and agents read their own hierarchy and their own login's wager
   activity; the report forms start from their agent id. Sub-agents hold no report permission,
   and logins without one are turned away at the sign-in page.
 
