@@ -1,5 +1,5 @@
-using LotteryService.Authorization;
 using Cog.ServiceDefaults.Security;
+using LotteryService.Authorization;
 using LotteryService.Models;
 using LotteryService.Services;
 using Microsoft.AspNetCore.Authorization;

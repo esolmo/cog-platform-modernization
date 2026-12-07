@@ -112,7 +112,7 @@ export interface LotteryGame {
   boxedPrizeMultiplier: number;
 }
 
-/** A game's prizes as Admin and LotteryManager see them. */
+/** A game's prizes as Admin and lottery managers see them. */
 export interface GamePrizes extends LotteryGame {
   prizesUpdatedAt: string | null;
   prizesUpdatedBy: string | null;

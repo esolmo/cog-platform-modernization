@@ -1,5 +1,5 @@
-using LotteryService.Authorization;
 using Cog.ServiceDefaults.Security;
+using LotteryService.Authorization;
 using LotteryService.Common;
 using LotteryService.Models;
 using LotteryService.Services;
@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LotteryService.Controllers;
 
 /// <summary>
-/// Drawing results and ticket grading. Only Admin, LotteryManager and service tokens: a result
+/// Drawing results and ticket grading. Only Admin, lottery managers (LotteryManager, staff with Lottery.Manage) and service tokens: a result
 /// pays customers.
 /// </summary>
 [ApiController]

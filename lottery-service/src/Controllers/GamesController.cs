@@ -1,5 +1,5 @@
-using LotteryService.Authorization;
 using Cog.ServiceDefaults.Security;
+using LotteryService.Authorization;
 using LotteryService.Data;
 using LotteryService.Models;
 using LotteryService.Services;
@@ -37,7 +37,7 @@ public class GamesController(LotteryDbContext db, ILotteryService lotteryService
     public async Task<IActionResult> GetDrawings(int id, CancellationToken ct) =>
         Ok(await lotteryService.GetAvailableDrawingsAsync(id, ct));
 
-    /// <summary>Every game's prize multipliers with who changed them last (Admin and LotteryManager).</summary>
+    /// <summary>Every game's prize multipliers with who changed them last (Admin and lottery managers).</summary>
     [HttpGet("prizes")]
     [ProducesResponseType<List<GamePrizesDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -48,7 +48,7 @@ public class GamesController(LotteryDbContext db, ILotteryService lotteryService
     }
 
     /// <summary>
-    /// Sets what the game pays per unit staked (Admin and LotteryManager). Tickets already sold
+    /// Sets what the game pays per unit staked (Admin and lottery managers). Tickets already sold
     /// keep the prize stored when they were bought.
     /// </summary>
     [HttpPut("{id:int}/prizes")]
