@@ -19,11 +19,13 @@ type FormValues = z.infer<typeof schema>
 
 interface SportFormModalProps {
   sport?: SportTypeDetail | null
+  /** Why the last save was refused, shown in the modal that is still open. */
+  error?: string | null
   onSave: (data: CreateSportTypeRequest | UpdateSportTypeRequest) => Promise<void>
   onClose: () => void
 }
 
-function SportFormModal({ sport, onSave, onClose }: SportFormModalProps): React.ReactElement {
+function SportFormModal({ sport, error, onSave, onClose }: SportFormModalProps): React.ReactElement {
   const isEdit = sport != null
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -48,23 +50,24 @@ function SportFormModal({ sport, onSave, onClose }: SportFormModalProps): React.
         </div>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Name</label>
-            <input {...register('name')} className="w-full border rounded-md px-3 py-2 text-sm" />
+            <label htmlFor="sportName" className="block text-sm font-medium text-gray-700 mb-1">Name</label>
+            <input id="sportName" {...register('name')} className="w-full border rounded-md px-3 py-2 text-sm" />
             {errors.name && <p className="text-red-600 text-xs mt-1">{errors.name.message}</p>}
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Code</label>
-            <input {...register('code')} className="w-full border rounded-md px-3 py-2 text-sm uppercase" placeholder="e.g. NFL" />
+            <label htmlFor="sportCode" className="block text-sm font-medium text-gray-700 mb-1">Code</label>
+            <input id="sportCode" {...register('code')} className="w-full border rounded-md px-3 py-2 text-sm uppercase" placeholder="e.g. NFL" />
             {errors.code && <p className="text-red-600 text-xs mt-1">{errors.code.message}</p>}
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Display Order</label>
-            <input type="number" {...register('displayOrder')} className="w-full border rounded-md px-3 py-2 text-sm" />
+            <label htmlFor="sportDisplayOrder" className="block text-sm font-medium text-gray-700 mb-1">Display Order</label>
+            <input id="sportDisplayOrder" type="number" {...register('displayOrder')} className="w-full border rounded-md px-3 py-2 text-sm" />
           </div>
           <div className="flex items-center gap-2">
             <input type="checkbox" {...register('isActive')} id="isActive" className="rounded" />
             <label htmlFor="isActive" className="text-sm text-gray-700">Active</label>
           </div>
+          {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm border rounded-md hover:bg-gray-50">Cancel</button>
             <button
@@ -115,14 +118,25 @@ export function SportsManagerPage(): React.ReactElement {
   })
 
   const handleSave = async (data: CreateSportTypeRequest | UpdateSportTypeRequest): Promise<void> => {
-    if (editSport) {
-      await updateMutation.mutateAsync({ id: editSport.id, req: data as UpdateSportTypeRequest })
-    } else {
-      await createMutation.mutateAsync(data as CreateSportTypeRequest)
+    try {
+      if (editSport) {
+        await updateMutation.mutateAsync({ id: editSport.id, req: data as UpdateSportTypeRequest })
+      } else {
+        await createMutation.mutateAsync(data as CreateSportTypeRequest)
+      }
+    } catch {
+      // onError has set the message; the modal stays open to show it.
     }
   }
 
-  const sports = sportsQuery.data ?? []
+  const openModal = (sport: SportTypeDetail | null): void => {
+    setEditSport(sport)
+    setError(null)
+    setShowModal(true)
+  }
+
+  // Sorted on a copy: the query cache's array is shared and must not be reordered in place.
+  const sports = [...(sportsQuery.data ?? [])].sort((a, b) => a.displayOrder - b.displayOrder)
 
   return (
     <div>
@@ -130,15 +144,15 @@ export function SportsManagerPage(): React.ReactElement {
         <h1 className="text-2xl font-bold text-gray-900">Sport Types</h1>
         <button
           type="button"
-          onClick={() => { setEditSport(null); setShowModal(true) }}
+          onClick={() => openModal(null)}
           className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700"
         >
           + New Sport Type
         </button>
       </div>
 
-      {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
+      {error && !showModal && (
+        <div role="alert" className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
           {error}
         </div>
       )}
@@ -146,6 +160,8 @@ export function SportsManagerPage(): React.ReactElement {
       <div className="bg-white rounded-lg shadow overflow-hidden">
         {sportsQuery.isLoading ? (
           <div className="p-8 text-center text-gray-400">Loading…</div>
+        ) : sportsQuery.isError ? (
+          <div className="p-8 text-center text-red-600">Could not load the sport types.</div>
         ) : sports.length === 0 ? (
           <div className="p-8 text-center text-gray-400">No sport types configured.</div>
         ) : (
@@ -160,9 +176,7 @@ export function SportsManagerPage(): React.ReactElement {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {sports
-                .sort((a, b) => a.displayOrder - b.displayOrder)
-                .map(sport => (
+              {sports.map(sport => (
                   <tr key={sport.id} className="hover:bg-gray-50">
                     <td className="px-4 py-3 font-mono font-medium text-gray-800">{sport.code}</td>
                     <td className="px-4 py-3 text-gray-700">{sport.name}</td>
@@ -176,7 +190,7 @@ export function SportsManagerPage(): React.ReactElement {
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        onClick={() => { setEditSport(sport); setShowModal(true) }}
+                        onClick={() => openModal(sport)}
                         className="text-xs px-2 py-1 rounded border hover:bg-gray-50"
                       >
                         Edit
@@ -192,8 +206,9 @@ export function SportsManagerPage(): React.ReactElement {
       {showModal && (
         <SportFormModal
           sport={editSport}
+          error={error}
           onSave={handleSave}
-          onClose={() => { setShowModal(false); setEditSport(null) }}
+          onClose={() => { setShowModal(false); setEditSport(null); setError(null) }}
         />
       )}
     </div>

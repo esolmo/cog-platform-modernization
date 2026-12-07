@@ -10,7 +10,7 @@ import { bettingApi } from '@/api/bettingApi'
 import { GameStatusBadge } from '@/components/admin/GameStatusBadge'
 import { GradeGamePanel } from '@/components/admin/GradeGamePanel'
 import { useBettingAccess } from '@/lib/useBettingAccess'
-import { apiErrorMessage } from '@/lib/apiError'
+import { apiErrorMessage, isNotFound } from '@/lib/apiError'
 import { firstErrorMessage, moneyLineSchema, spreadSchema, totalSchema } from '@/lib/lineRules'
 import type { GamePeriod, SetSpreadRequest, SetMoneyLineRequest, SetTotalRequest } from '@/types/betting'
 
@@ -67,8 +67,8 @@ function SpreadEditor({ periodId, lines, onSaved }: SpreadEditorProps): React.Re
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="flex items-center gap-2 flex-wrap">
-      <input {...register('spread')} placeholder="Spread" className="w-20 border rounded px-2 py-1 text-sm" />
-      <input {...register('juice')} placeholder="Juice" className="w-20 border rounded px-2 py-1 text-sm" />
+      <input {...register('spread')} placeholder="Spread" aria-label="Spread" className="w-20 border rounded px-2 py-1 text-sm" />
+      <input {...register('juice')} placeholder="Juice" aria-label="Spread juice" className="w-20 border rounded px-2 py-1 text-sm" />
       <button type="submit" disabled={isSubmitting} className="text-xs px-2 py-1 bg-indigo-600 text-white rounded disabled:opacity-50">Save</button>
       <button type="button" onClick={() => setOpen(false)} className="text-xs text-gray-500 hover:text-gray-700">Cancel</button>
       {(firstErrorMessage(errors) ?? saveError) && (
@@ -123,9 +123,9 @@ function MoneyLineEditor({ periodId, lines, homeTeam, awayTeam, onSaved }: MLEdi
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="flex items-center gap-2 flex-wrap">
       <span className="text-xs text-gray-500">{homeTeam}:</span>
-      <input {...register('homeMoneyLine')} className="w-20 border rounded px-2 py-1 text-sm" />
+      <input {...register('homeMoneyLine')} aria-label={`${homeTeam} money line`} className="w-20 border rounded px-2 py-1 text-sm" />
       <span className="text-xs text-gray-500">{awayTeam}:</span>
-      <input {...register('awayMoneyLine')} className="w-20 border rounded px-2 py-1 text-sm" />
+      <input {...register('awayMoneyLine')} aria-label={`${awayTeam} money line`} className="w-20 border rounded px-2 py-1 text-sm" />
       <button type="submit" disabled={isSubmitting} className="text-xs px-2 py-1 bg-indigo-600 text-white rounded disabled:opacity-50">Save</button>
       <button type="button" onClick={() => setOpen(false)} className="text-xs text-gray-500 hover:text-gray-700">Cancel</button>
       {(firstErrorMessage(errors) ?? saveError) && (
@@ -182,11 +182,11 @@ function TotalEditor({ periodId, lines, onSaved }: TotalEditorProps): React.Reac
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="flex items-center gap-2 flex-wrap">
       <span className="text-xs text-gray-500">Total:</span>
-      <input {...register('total')} className="w-20 border rounded px-2 py-1 text-sm" />
+      <input {...register('total')} aria-label="Total" className="w-20 border rounded px-2 py-1 text-sm" />
       <span className="text-xs text-gray-500">O-Juice:</span>
-      <input {...register('overJuice')} className="w-20 border rounded px-2 py-1 text-sm" />
+      <input {...register('overJuice')} aria-label="Over juice" className="w-20 border rounded px-2 py-1 text-sm" />
       <span className="text-xs text-gray-500">U-Juice:</span>
-      <input {...register('underJuice')} className="w-20 border rounded px-2 py-1 text-sm" />
+      <input {...register('underJuice')} aria-label="Under juice" className="w-20 border rounded px-2 py-1 text-sm" />
       <button type="submit" disabled={isSubmitting} className="text-xs px-2 py-1 bg-indigo-600 text-white rounded disabled:opacity-50">Save</button>
       <button type="button" onClick={() => setOpen(false)} className="text-xs text-gray-500 hover:text-gray-700">Cancel</button>
       {(firstErrorMessage(errors) ?? saveError) && (
@@ -211,13 +211,20 @@ interface AddPeriodModalProps {
 }
 
 function AddPeriodModal({ gameId, onSaved, onClose }: AddPeriodModalProps): React.ReactElement {
+  const [saveError, setSaveError] = useState<string | null>(null)
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<AddPeriodForm>({
     resolver: zodResolver(addPeriodSchema),
     defaultValues: { periodDescription: '', periodNumber: 0 },
   })
 
   const onSubmit = async (data: AddPeriodForm): Promise<void> => {
-    await bettingApi.addPeriod(gameId, data)
+    setSaveError(null)
+    try {
+      await bettingApi.addPeriod(gameId, data)
+    } catch (err) {
+      setSaveError(apiErrorMessage(err, 'The period was not added.'))
+      return
+    }
     onSaved()
     onClose()
   }
@@ -228,14 +235,15 @@ function AddPeriodModal({ gameId, onSaved, onClose }: AddPeriodModalProps): Reac
         <h2 className="text-lg font-semibold mb-4">Add Period</h2>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
-            <input {...register('periodDescription')} className="w-full border rounded-md px-3 py-2 text-sm" placeholder="e.g. 1st Half" />
+            <label htmlFor="periodDescription" className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+            <input id="periodDescription" {...register('periodDescription')} className="w-full border rounded-md px-3 py-2 text-sm" placeholder="e.g. 1st Half" />
             {errors.periodDescription && <p className="text-red-600 text-xs mt-1">{errors.periodDescription.message}</p>}
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Period Number</label>
-            <input type="number" {...register('periodNumber')} className="w-full border rounded-md px-3 py-2 text-sm" />
+            <label htmlFor="periodNumber" className="block text-sm font-medium text-gray-700 mb-1">Period Number</label>
+            <input id="periodNumber" type="number" {...register('periodNumber')} className="w-full border rounded-md px-3 py-2 text-sm" />
           </div>
+          {saveError && <p role="alert" className="text-red-600 text-sm">{saveError}</p>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm border rounded-md hover:bg-gray-50">Cancel</button>
             <button type="submit" disabled={isSubmitting} className="px-4 py-2 text-sm bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50">
@@ -281,6 +289,11 @@ export function GameDetailPage(): React.ReactElement {
     return <div className="p-8 text-center text-gray-400">Loading…</div>
   }
 
+  // A failed load is not a missing game: only a 404 (or an id that is not a number) says that.
+  if (gameQuery.isError && !isNotFound(gameQuery.error)) {
+    return <div className="p-8 text-center text-red-600">Could not load the game.</div>
+  }
+
   if (!game) {
     return <div className="p-8 text-center text-gray-500">Game not found.</div>
   }
@@ -310,7 +323,7 @@ export function GameDetailPage(): React.ReactElement {
       </div>
 
       {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
+        <div role="alert" className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
           {error}
         </div>
       )}

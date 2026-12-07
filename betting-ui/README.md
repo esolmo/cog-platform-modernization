@@ -95,7 +95,11 @@ In production these are baked into the static bundle at build time via the CI pi
 npm test
 ```
 
-Tests live alongside source files in `src/test/` and co-located `*.test.ts(x)` files. Uses `jsdom` for DOM simulation.
+Tests live in `src/test/` (271 tests across 20 files). They use `jsdom` for the DOM. Page tests mock `bettingApi`, and `src/test/pageHelpers.tsx` renders a page at a route with its own query client. `bettingApi.test.ts` runs the real axios client against a fake transport. That covers every endpoint's method, URL and parameters, and the token refresh:
+- requests that fail with 401 together share one refresh;
+- the user is signed out when there is no refresh token, when the refresh is refused, or when the retried request is refused again.
+
+`npm run test:coverage` fails below **90%** for lines, statements, functions and branches (`vite.config.ts`), and CI runs it. Currently: about 99% lines, 97% branches and 99% functions. `src/main.tsx` and `src/types/` are excluded.
 
 ### E2E tests (Playwright)
 ```bash

@@ -23,6 +23,7 @@ export function MainLayout(): React.ReactElement {
   const { loginName, logout } = useAuthStore()
   const access = useBettingAccess()
   const itemCount = useWagerDraftStore((s) => s.items.length)
+  const clearDraft = useWagerDraftStore((s) => s.clearDraft)
   const isAdmin = access.canSeeLinesManager
   const links = [
     ...bettingLinks,
@@ -31,7 +32,9 @@ export function MainLayout(): React.ReactElement {
   ]
   const adminLinks = [gamesLink, ...(access.canSeeSportTypes ? [sportsLink] : [])]
 
+  // The draft (customer and legs) belongs to whoever wrote it: the next sign-in starts clean.
   const handleLogout = (): void => {
+    clearDraft()
     logout()
     navigate('/login', { replace: true })
   }

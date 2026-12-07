@@ -1,7 +1,8 @@
 'use strict'
 
 import { apiClient } from './client'
-import { isCustomerId, isCustomerNotFound, isNotFound } from '@/lib/customerLookup'
+import { isNotFound } from '@/lib/apiError'
+import { isCustomerId, isCustomerNotFound } from '@/lib/customerLookup'
 import type {
   CreateGamePeriodRequest,
   CreateGameRequest,

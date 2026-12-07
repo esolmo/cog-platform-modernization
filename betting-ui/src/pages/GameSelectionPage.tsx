@@ -12,6 +12,16 @@ function priceLabel(juice: number | null): string {
   return juice === null ? '' : ` (${juice})`
 }
 
+/** Points with their sign: "+3.0", "-3.0", "0.0". */
+function signedPoints(points: number): string {
+  return points > 0 ? `+${points.toFixed(1)}` : points.toFixed(1)
+}
+
+/** An American price with its sign: "+130", "-150". */
+function signedPrice(price: number): string {
+  return price > 0 ? `+${price}` : `${price}`
+}
+
 export function GameSelectionPage(): React.ReactElement {
   const { sportId } = useParams<{ sportId: string }>()
   const navigate = useNavigate()
@@ -44,12 +54,13 @@ export function GameSelectionPage(): React.ReactElement {
 
   if (isLoading) return <div className="p-8 text-center">Loading games...</div>
   if (isError) return <div className="p-8 text-center text-red-600">Failed to load games.</div>
+  if (!data?.items.length) return <div className="p-8 text-center text-gray-500">No games are scheduled for this sport.</div>
 
   return (
     <div className="p-6">
       <h1 className="text-2xl font-bold text-gray-900 mb-6">Select Game</h1>
       <div className="space-y-3">
-        {data?.items.map((game) => (
+        {data.items.map((game) => (
           <div key={game.id} className="rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
             <div className="bg-gray-50 px-4 py-2 text-sm text-gray-500 flex items-center justify-between">
               <span>{format(new Date(game.gameDate), 'EEE MMM d, h:mm a')}</span>
@@ -69,6 +80,11 @@ export function GameSelectionPage(): React.ReactElement {
               game.periods.map((period) => {
                 const lines = period.lines
                 if (!lines) return null
+                // A market is offered only when it has a number to bet on.
+                const spread = lines.offeringSpread ? lines.spread : null
+                const awayMoneyLine = lines.offeringMoneyLine ? lines.awayMoneyLine : null
+                const homeMoneyLine = lines.offeringMoneyLine ? lines.homeMoneyLine : null
+                const total = lines.offeringTotal ? lines.total : null
                 return (
                   <div key={period.id} className="px-4 py-3 border-t border-gray-100 first:border-0">
                     <div className="text-xs text-gray-400 uppercase mb-2">{period.periodDescription}</div>
@@ -77,53 +93,59 @@ export function GameSelectionPage(): React.ReactElement {
                         <div>{game.awayTeam}</div>
                         <div>{game.homeTeam}</div>
                       </div>
-                      {lines.offeringSpread && (
+                      {spread !== null && (
                         <div className="space-y-1">
                           <button
-                            onClick={() => handleSelectLine(game, period, 'Spread', 'Away', lines.spread! * -1)}
+                            type="button"
+                            onClick={() => handleSelectLine(game, period, 'Spread', 'Away', -spread)}
                             data-testid="line-button"
                             className="w-full rounded bg-gray-100 px-2 py-1 text-xs hover:bg-blue-100 hover:text-blue-800"
                           >
-                            {lines.spread! > 0 ? '+' : ''}{(lines.spread! * -1).toFixed(1)}{priceLabel(lines.spreadJuice)}
+                            {signedPoints(-spread)}{priceLabel(lines.spreadJuice)}
                           </button>
                           <button
-                            onClick={() => handleSelectLine(game, period, 'Spread', 'Home', lines.spread!)}
+                            type="button"
+                            onClick={() => handleSelectLine(game, period, 'Spread', 'Home', spread)}
                             data-testid="line-button"
                             className="w-full rounded bg-gray-100 px-2 py-1 text-xs hover:bg-blue-100 hover:text-blue-800"
                           >
-                            {lines.spread! > 0 ? '+' : ''}{lines.spread!.toFixed(1)}{priceLabel(lines.spreadJuice)}
+                            {signedPoints(spread)}{priceLabel(lines.spreadJuice)}
                           </button>
                         </div>
                       )}
-                      {lines.offeringMoneyLine && (
+                      {awayMoneyLine !== null && homeMoneyLine !== null && (
                         <div className="space-y-1">
                           <button
-                            onClick={() => handleSelectLine(game, period, 'MoneyLine', 'Away', lines.awayMoneyLine!)}
+                            type="button"
+                            onClick={() => handleSelectLine(game, period, 'MoneyLine', 'Away', awayMoneyLine)}
                             className="w-full rounded bg-gray-100 px-2 py-1 text-xs hover:bg-blue-100 hover:text-blue-800"
                           >
-                            {lines.awayMoneyLine! > 0 ? '+' : ''}{lines.awayMoneyLine}
+                            {signedPrice(awayMoneyLine)}
                           </button>
                           <button
-                            onClick={() => handleSelectLine(game, period, 'MoneyLine', 'Home', lines.homeMoneyLine!)}
+                            type="button"
+                            onClick={() => handleSelectLine(game, period, 'MoneyLine', 'Home', homeMoneyLine)}
                             className="w-full rounded bg-gray-100 px-2 py-1 text-xs hover:bg-blue-100 hover:text-blue-800"
                           >
-                            {lines.homeMoneyLine! > 0 ? '+' : ''}{lines.homeMoneyLine}
+                            {signedPrice(homeMoneyLine)}
                           </button>
                         </div>
                       )}
-                      {lines.offeringTotal && (
+                      {total !== null && (
                         <div className="space-y-1">
                           <button
-                            onClick={() => handleSelectLine(game, period, 'Total', 'Over', lines.total!)}
+                            type="button"
+                            onClick={() => handleSelectLine(game, period, 'Total', 'Over', total)}
                             className="w-full rounded bg-gray-100 px-2 py-1 text-xs hover:bg-blue-100 hover:text-blue-800"
                           >
-                            O {lines.total}{priceLabel(lines.overJuice)}
+                            O {total}{priceLabel(lines.overJuice)}
                           </button>
                           <button
-                            onClick={() => handleSelectLine(game, period, 'Total', 'Under', lines.total!)}
+                            type="button"
+                            onClick={() => handleSelectLine(game, period, 'Total', 'Under', total)}
                             className="w-full rounded bg-gray-100 px-2 py-1 text-xs hover:bg-blue-100 hover:text-blue-800"
                           >
-                            U {lines.total}{priceLabel(lines.underJuice)}
+                            U {total}{priceLabel(lines.underJuice)}
                           </button>
                         </div>
                       )}

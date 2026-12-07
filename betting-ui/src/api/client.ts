@@ -1,6 +1,6 @@
 'use strict'
 
-import axios, { type AxiosInstance } from 'axios'
+import axios, { type AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
 import { useAuthStore } from '@/stores/authStore'
 
 export const apiClient: AxiosInstance = axios.create({
@@ -16,24 +16,47 @@ apiClient.interceptors.request.use((config) => {
   return config
 })
 
+// One refresh at a time: auth-service rotates refresh tokens and treats a reused one as stolen,
+// so requests that fail together wait for the same refresh instead of each sending one.
+let refreshInFlight: Promise<string> | null = null
+
+export function refreshAccessToken(refreshToken: string): Promise<string> {
+  refreshInFlight ??= axios
+    .post<{ accessToken: string; refreshToken: string }>('/api/auth/refresh', { refreshToken })
+    .then(({ data }) => {
+      useAuthStore.getState().setTokens(data.accessToken, data.refreshToken)
+      return data.accessToken
+    })
+    .finally(() => {
+      refreshInFlight = null
+    })
+  return refreshInFlight
+}
+
+// An expired access token is refreshed once and the request retried; a retried request that is
+// refused again comes back through here with _retry set. When nothing can help (no refresh token,
+// the refresh refused, or a second 401) the user signs in again.
 apiClient.interceptors.response.use(
   (response) => response,
-  async (error) => {
-    const originalRequest = error.config
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true
-      const refreshToken = useAuthStore.getState().refreshToken
-      if (refreshToken) {
-        try {
-          const { data } = await axios.post('/api/auth/refresh', { refreshToken })
-          useAuthStore.getState().setTokens(data.accessToken, data.refreshToken)
-          originalRequest.headers.Authorization = `Bearer ${data.accessToken}`
-          return apiClient(originalRequest)
-        } catch {
-          useAuthStore.getState().logout()
-        }
-      }
+  async (error: AxiosError) => {
+    const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined
+    if (error.response?.status !== 401 || !original) return Promise.reject(error)
+
+    const refreshToken = useAuthStore.getState().refreshToken
+    if (original._retry || !refreshToken) {
+      useAuthStore.getState().logout()
+      return Promise.reject(error)
     }
-    return Promise.reject(error)
+
+    original._retry = true
+    let accessToken: string
+    try {
+      accessToken = await refreshAccessToken(refreshToken)
+    } catch {
+      useAuthStore.getState().logout()
+      return Promise.reject(error)
+    }
+    original.headers.Authorization = `Bearer ${accessToken}`
+    return apiClient(original)
   }
 )

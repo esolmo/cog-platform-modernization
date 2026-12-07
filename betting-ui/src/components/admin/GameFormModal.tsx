@@ -25,11 +25,13 @@ type FormValues = z.infer<typeof schema>
 interface Props {
   game?: Game | null
   sports: SportTypeDetail[]
+  /** Why the last save was refused, shown in the modal that is still open. */
+  error?: string | null
   onSave: (data: CreateGameRequest | UpdateGameRequest) => Promise<void>
   onClose: () => void
 }
 
-export function GameFormModal({ game, sports, onSave, onClose }: Props): React.ReactElement {
+export function GameFormModal({ game, sports, error, onSave, onClose }: Props): React.ReactElement {
   const isEdit = game != null
 
   const { register, control, handleSubmit, reset, formState: { errors, isSubmitting } } =
@@ -97,8 +99,8 @@ export function GameFormModal({ game, sports, onSave, onClose }: Props): React.R
         <form onSubmit={handleSubmit(onSubmit)} className="flex-1 overflow-auto px-6 py-4 space-y-4">
           {!isEdit && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Sport</label>
-              <select {...register('sportTypeId')} className="w-full border rounded-md px-3 py-2 text-sm">
+              <label htmlFor="gameSport" className="block text-sm font-medium text-gray-700 mb-1">Sport</label>
+              <select id="gameSport" {...register('sportTypeId')} className="w-full border rounded-md px-3 py-2 text-sm">
                 <option value={0}>Select sport…</option>
                 {sports.filter(s => s.isActive).map(s => (
                   <option key={s.id} value={s.id}>{s.name}</option>
@@ -110,26 +112,26 @@ export function GameFormModal({ game, sports, onSave, onClose }: Props): React.R
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Home Team</label>
-              <input {...register('homeTeam')} className="w-full border rounded-md px-3 py-2 text-sm" />
+              <label htmlFor="gameHomeTeam" className="block text-sm font-medium text-gray-700 mb-1">Home Team</label>
+              <input id="gameHomeTeam" {...register('homeTeam')} className="w-full border rounded-md px-3 py-2 text-sm" />
               {errors.homeTeam && <p className="text-red-600 text-xs mt-1">{errors.homeTeam.message}</p>}
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Away Team</label>
-              <input {...register('awayTeam')} className="w-full border rounded-md px-3 py-2 text-sm" />
+              <label htmlFor="gameAwayTeam" className="block text-sm font-medium text-gray-700 mb-1">Away Team</label>
+              <input id="gameAwayTeam" {...register('awayTeam')} className="w-full border rounded-md px-3 py-2 text-sm" />
               {errors.awayTeam && <p className="text-red-600 text-xs mt-1">{errors.awayTeam.message}</p>}
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Game Date / Time</label>
-              <input type="datetime-local" {...register('gameDate')} className="w-full border rounded-md px-3 py-2 text-sm" />
+              <label htmlFor="gameDate" className="block text-sm font-medium text-gray-700 mb-1">Game Date / Time</label>
+              <input id="gameDate" type="datetime-local" {...register('gameDate')} className="w-full border rounded-md px-3 py-2 text-sm" />
               {errors.gameDate && <p className="text-red-600 text-xs mt-1">{errors.gameDate.message}</p>}
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Rotation #</label>
-              <input {...register('rotationNumber')} className="w-full border rounded-md px-3 py-2 text-sm" placeholder="Optional" />
+              <label htmlFor="gameRotation" className="block text-sm font-medium text-gray-700 mb-1">Rotation #</label>
+              <input id="gameRotation" {...register('rotationNumber')} className="w-full border rounded-md px-3 py-2 text-sm" placeholder="Optional" />
             </div>
           </div>
 
@@ -150,21 +152,26 @@ export function GameFormModal({ game, sports, onSave, onClose }: Props): React.R
                   <input
                     {...register(`periods.${idx}.periodDescription`)}
                     placeholder="Description (e.g. 1st Half)"
+                    aria-label={`Period ${idx + 1} description`}
                     className="flex-1 border rounded-md px-3 py-1.5 text-sm"
                   />
                   <input
                     type="number"
                     {...register(`periods.${idx}.periodNumber`)}
                     placeholder="#"
+                    aria-label={`Period ${idx + 1} number`}
                     className="w-16 border rounded-md px-2 py-1.5 text-sm"
                   />
                   {fields.length > 1 && (
-                    <button type="button" onClick={() => remove(idx)} className="text-red-400 hover:text-red-600 text-lg leading-none mt-1">&times;</button>
+                    <button type="button" onClick={() => remove(idx)} aria-label={`Remove period ${idx + 1}`} className="text-red-400 hover:text-red-600 text-lg leading-none mt-1">&times;</button>
                   )}
                 </div>
               ))}
             </div>
           )}
+
+          {errors.periods && <p className="text-red-600 text-xs">Every period needs a description.</p>}
+          {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
 
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm border rounded-md hover:bg-gray-50">Cancel</button>
