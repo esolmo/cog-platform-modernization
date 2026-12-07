@@ -11,21 +11,15 @@ import {
 import { useAuthStore } from '../stores/authStore';
 import { useAccountsAccess } from '../lib/useAccountsAccess';
 import type { Agent, AgentDistribution } from '../types/accounts';
+import { apiErrorMessage } from '../lib/apiError';
+import { formatDay, nextSundayIso } from '../lib/dates';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function nextSundayIso(): string {
-  const d = new Date();
-  const diff = d.getDay() === 0 ? 0 : 7 - d.getDay();
-  d.setDate(d.getDate() + diff);
-  return d.toISOString().split('T')[0];
-}
 
 const fmtMoney = (n: number) =>
   n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 
-const fmtDate = (s: string) =>
-  new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const fmtDate = formatDay;
 
 const typeColour = (t: string) =>
   ({ Master: 'text-purple-700', Agent: 'text-blue-700', SubAgent: 'text-gray-500' }[t] ?? 'text-gray-500');
@@ -36,14 +30,19 @@ function AgentRow({
   agent,
   weekEnding,
   loginName,
+  result,
+  onResult,
 }: {
   agent: Agent;
   weekEnding: string;
   loginName: string;
+  /** This week's distribution, whether calculated here or by Calculate All. */
+  result: AgentDistribution | undefined;
+  onResult: (distribution: AgentDistribution) => void;
 }) {
   const { canManageAgents } = useAccountsAccess();
   const qc = useQueryClient();
-  const [result, setResult] = useState<AgentDistribution | null>(null);
+  const setResult = onResult;
 
   const { data: makeup } = useQuery({
     queryKey: ['agent-makeup', agent.id],
@@ -131,7 +130,11 @@ function AgentRow({
             </button>
           )}
           {(calcMutation.isError || confirmMutation.isError) && (
-            <span className="text-xs text-red-500">Error</span>
+            <span role="alert" className="text-xs text-red-500">
+              {calcMutation.isError
+                ? apiErrorMessage(calcMutation.error, 'Not calculated.')
+                : apiErrorMessage(confirmMutation.error, 'Not confirmed.')}
+            </span>
           )}
         </div>
       </td>
@@ -144,27 +147,43 @@ function AgentRow({
 export default function SettlementPage() {
   const { loginName } = useAuthStore();
   const { canManageAgents } = useAccountsAccess();
-  const [weekEnding, setWeekEnding] = useState(nextSundayIso());
+  const [weekEnding, setWeekEnding] = useState(() => nextSundayIso());
   const [calculating, setCalculating] = useState(false);
+  // Distributions for the week shown, by agent id: a new week starts empty.
+  const [results, setResults] = useState<Record<number, AgentDistribution>>({});
+  const [failedCount, setFailedCount] = useState<number | null>(null);
   const qc = useQueryClient();
 
-  const { data: agents = [], isLoading } = useQuery({
+  const recordResult = (agentId: number, distribution: AgentDistribution) =>
+    setResults((current) => ({ ...current, [agentId]: distribution }));
+
+  const changeWeek = (value: string) => {
+    setWeekEnding(value);
+    setResults({});
+    setFailedCount(null);
+  };
+
+  const { data: agents = [], isLoading, isError } = useQuery({
     queryKey: ['agents'],
     queryFn:  listAgents,
   });
 
   const activeAgents = agents.filter((a) => a.isActive);
 
+  // Each agent is calculated in turn; one failing does not stop the rest, but it is counted.
   const handleCalculateAll = async () => {
     setCalculating(true);
+    setFailedCount(null);
+    let failed = 0;
     for (const agent of activeAgents) {
       try {
-        await calculateDistribution(agent.id, weekEnding, loginName ?? 'system');
+        recordResult(agent.id, await calculateDistribution(agent.id, weekEnding, loginName ?? 'system'));
         qc.invalidateQueries({ queryKey: ['agent-makeup', agent.id] });
       } catch {
-        // continue with remaining agents on failure
+        failed += 1;
       }
     }
+    setFailedCount(failed);
     setCalculating(false);
   };
 
@@ -178,11 +197,14 @@ export default function SettlementPage() {
         </div>
         <div className="flex items-end gap-3 flex-wrap">
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Week Ending (Sunday)</label>
+            <label htmlFor="week-ending" className="block text-xs font-medium text-gray-600 mb-1">Week Ending (Sunday)</label>
             <input
+              id="week-ending"
               type="date"
               value={weekEnding}
-              onChange={(e) => setWeekEnding(e.target.value)}
+              onChange={(e) => changeWeek(e.target.value)}
+              // Calculate All records into the week shown: hold the week until it finishes.
+              disabled={calculating}
               className="border border-gray-300 rounded px-3 py-1.5 text-sm"
             />
           </div>
@@ -204,8 +226,17 @@ export default function SettlementPage() {
         </p>
       )}
 
-      {isLoading && <p className="text-sm text-gray-500">Loading agents\u2026</p>}
-      {!isLoading && activeAgents.length === 0 && (
+      {failedCount !== null && (
+        <p role="status" className={`text-sm ${failedCount ? 'text-red-600' : 'text-green-700'}`}>
+          {failedCount
+            ? `${failedCount} of ${activeAgents.length} agents could not be calculated. Calculate them one by one to see why.`
+            : `All ${activeAgents.length} agents calculated.`}
+        </p>
+      )}
+
+      {isLoading && <p className="text-sm text-gray-500">Loading agents…</p>}
+      {isError && <p role="alert" className="text-sm text-red-500">Could not load the agents.</p>}
+      {!isLoading && !isError && activeAgents.length === 0 && (
         <p className="text-sm text-gray-500 text-center py-12">No active agents found.</p>
       )}
 
@@ -231,6 +262,8 @@ export default function SettlementPage() {
                   agent={agent}
                   weekEnding={weekEnding}
                   loginName={loginName ?? 'system'}
+                  result={results[agent.id]}
+                  onResult={(distribution) => recordResult(agent.id, distribution)}
                 />
               ))}
             </tbody>

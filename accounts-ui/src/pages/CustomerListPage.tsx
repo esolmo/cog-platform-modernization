@@ -27,13 +27,14 @@ export default function CustomerListPage() {
   const [search, setSearch] = useState('');
   const pageSize            = 25;
 
+  const canList = canSeeAllCustomers || agentId > 0;
   const { data, isLoading, isError } = useQuery({
     queryKey: canSeeAllCustomers ? ['customers', 'all', search, page] : ['customers', agentId, page],
     queryFn:  () =>
       canSeeAllCustomers
         ? getCustomers(search, page, pageSize)
         : getCustomersByAgent(agentId, page, pageSize),
-    enabled:  canSeeAllCustomers || agentId > 0,
+    enabled:  canList,
   });
 
   return (
@@ -56,8 +57,13 @@ export default function CustomerListPage() {
           value={search}
           onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           placeholder="Search by login name..."
+          aria-label="Search customers"
           className="w-full max-w-sm mb-4 border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none"
         />
+      )}
+
+      {!canList && (
+        <p className="text-sm text-gray-500">There are no customers for this login to list.</p>
       )}
 
       {isLoading && (
@@ -65,7 +71,7 @@ export default function CustomerListPage() {
       )}
 
       {isError && (
-        <p className="text-sm text-red-500">Failed to load customers.</p>
+        <p role="alert" className="text-sm text-red-500">Failed to load customers.</p>
       )}
 
       {data && data.items.length === 0 && (

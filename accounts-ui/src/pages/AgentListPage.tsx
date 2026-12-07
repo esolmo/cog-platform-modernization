@@ -16,6 +16,7 @@ import { useAuthStore } from '../stores/authStore';
 import { useAccountsAccess } from '../lib/useAccountsAccess';
 import type { Agent } from '../types/accounts';
 import { accountLoginName } from '../lib/loginName';
+import { apiErrorMessage } from '../lib/apiError';
 
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
 
@@ -126,27 +127,27 @@ function CreateAgentModal({
         <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Login Name *</label>
-              <input {...register('loginName')} autoComplete="off"
+              <label htmlFor="create-agent-loginName" className="block text-xs font-medium text-gray-700 mb-1">Login Name *</label>
+              <input id="create-agent-loginName" {...register('loginName')} autoComplete="off"
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none" />
               {errors.loginName && <p className="text-xs text-red-500 mt-0.5">{errors.loginName.message}</p>}
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Display Name</label>
-              <input {...register('name')} autoComplete="off"
+              <label htmlFor="create-agent-name" className="block text-xs font-medium text-gray-700 mb-1">Display Name</label>
+              <input id="create-agent-name" {...register('name')} autoComplete="off"
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none" />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Agent Type *</label>
-              <select {...register('agentType')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none">
+              <label htmlFor="create-agent-agentType" className="block text-xs font-medium text-gray-700 mb-1">Agent Type *</label>
+              <select id="create-agent-agentType" {...register('agentType')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none">
                 {AGENT_TYPES.map((t) => <option key={t}>{t}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Parent Agent</label>
-              <select {...register('parentAgentId')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none">
+              <label htmlFor="create-agent-parentAgentId" className="block text-xs font-medium text-gray-700 mb-1">Parent Agent</label>
+              <select id="create-agent-parentAgentId" {...register('parentAgentId')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none">
                 <option value="">— None (top-level) —</option>
                 {agents.map((a) => (
                   <option key={a.id} value={a.id}>{a.loginName}</option>
@@ -156,36 +157,36 @@ function CreateAgentModal({
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Credit Limit Max *</label>
-              <input {...register('creditLimitMax')} type="number" min="0"
+              <label htmlFor="create-agent-creditLimitMax" className="block text-xs font-medium text-gray-700 mb-1">Credit Limit Max *</label>
+              <input id="create-agent-creditLimitMax" {...register('creditLimitMax')} type="number" min="0"
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none" />
               {errors.creditLimitMax && <p className="text-xs text-red-500 mt-0.5">{errors.creditLimitMax.message}</p>}
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Wager Limit Max *</label>
-              <input {...register('wagerLimitMax')} type="number" min="0"
+              <label htmlFor="create-agent-wagerLimitMax" className="block text-xs font-medium text-gray-700 mb-1">Wager Limit Max *</label>
+              <input id="create-agent-wagerLimitMax" {...register('wagerLimitMax')} type="number" min="0"
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none" />
               {errors.wagerLimitMax && <p className="text-xs text-red-500 mt-0.5">{errors.wagerLimitMax.message}</p>}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Commission Type *</label>
-              <select {...register('commissionType')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none">
+              <label htmlFor="create-agent-commissionType" className="block text-xs font-medium text-gray-700 mb-1">Commission Type *</label>
+              <select id="create-agent-commissionType" {...register('commissionType')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none">
                 {COMMISSION_TYPES.map((t) => <option key={t}>{t}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Commission Rate % *</label>
-              <input {...register('commissionRate')} type="number" min="0" max="100" step="0.5"
+              <label htmlFor="create-agent-commissionRate" className="block text-xs font-medium text-gray-700 mb-1">Commission Rate % *</label>
+              <input id="create-agent-commissionRate" {...register('commissionRate')} type="number" min="0" max="100" step="0.5"
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none" />
               {errors.commissionRate && <p className="text-xs text-red-500 mt-0.5">{errors.commissionRate.message}</p>}
             </div>
           </div>
 
           {mutation.isError && (
-            <p className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">
-              {(mutation.error as Error).message}
+            <p role="alert" className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">
+              {apiErrorMessage(mutation.error, 'The change was not saved.')}
             </p>
           )}
 
@@ -243,42 +244,42 @@ function EditAgentModal({
         <p className="text-sm text-gray-500 mb-4">{agent.loginName}</p>
         <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Display Name</label>
-            <input {...register('name')}
+            <label htmlFor="edit-agent-name" className="block text-xs font-medium text-gray-700 mb-1">Display Name</label>
+            <input id="edit-agent-name" {...register('name')}
               className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none" />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Credit Limit Max</label>
-              <input {...register('creditLimitMax')} type="number" min="0"
+              <label htmlFor="edit-agent-creditLimitMax" className="block text-xs font-medium text-gray-700 mb-1">Credit Limit Max</label>
+              <input id="edit-agent-creditLimitMax" {...register('creditLimitMax')} type="number" min="0"
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none" />
               {errors.creditLimitMax && <p className="text-xs text-red-500 mt-0.5">{errors.creditLimitMax.message}</p>}
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Wager Limit Max</label>
-              <input {...register('wagerLimitMax')} type="number" min="0"
+              <label htmlFor="edit-agent-wagerLimitMax" className="block text-xs font-medium text-gray-700 mb-1">Wager Limit Max</label>
+              <input id="edit-agent-wagerLimitMax" {...register('wagerLimitMax')} type="number" min="0"
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none" />
               {errors.wagerLimitMax && <p className="text-xs text-red-500 mt-0.5">{errors.wagerLimitMax.message}</p>}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Commission Type</label>
-              <select {...register('commissionType')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none">
+              <label htmlFor="edit-agent-commissionType" className="block text-xs font-medium text-gray-700 mb-1">Commission Type</label>
+              <select id="edit-agent-commissionType" {...register('commissionType')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none">
                 {COMMISSION_TYPES.map((t) => <option key={t}>{t}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Commission Rate %</label>
-              <input {...register('commissionRate')} type="number" min="0" max="100" step="0.5"
+              <label htmlFor="edit-agent-commissionRate" className="block text-xs font-medium text-gray-700 mb-1">Commission Rate %</label>
+              <input id="edit-agent-commissionRate" {...register('commissionRate')} type="number" min="0" max="100" step="0.5"
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none" />
               {errors.commissionRate && <p className="text-xs text-red-500 mt-0.5">{errors.commissionRate.message}</p>}
             </div>
           </div>
 
           {mutation.isError && (
-            <p className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">
-              {(mutation.error as Error).message}
+            <p role="alert" className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">
+              {apiErrorMessage(mutation.error, 'The change was not saved.')}
             </p>
           )}
 
@@ -334,8 +335,8 @@ function MoveAgentModal({
         <p className="text-sm text-gray-500 mb-4">Move <strong>{agent.loginName}</strong> under a new parent</p>
         <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">New Parent Agent *</label>
-            <select {...register('newParentAgentId')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none">
+            <label htmlFor="move-agent-newParentAgentId" className="block text-xs font-medium text-gray-700 mb-1">New Parent Agent *</label>
+            <select id="move-agent-newParentAgentId" {...register('newParentAgentId')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none">
               <option value={0}>— Select —</option>
               {eligible.map((a) => (
                 <option key={a.id} value={a.id}>{a.loginName}{a.name ? ` — ${a.name}` : ''}</option>
@@ -345,8 +346,8 @@ function MoveAgentModal({
           </div>
 
           {mutation.isError && (
-            <p className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">
-              {(mutation.error as Error).message}
+            <p role="alert" className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">
+              {apiErrorMessage(mutation.error, 'The change was not saved.')}
             </p>
           )}
 
@@ -390,7 +391,7 @@ export default function AgentListPage() {
   const visible = showInactive ? agents : agents.filter((a) => a.isActive);
 
   if (isLoading) return <p className="text-sm text-gray-500 py-8">Loading agents...</p>;
-  if (isError)   return <p className="text-sm text-red-500 py-8">Failed to load agents.</p>;
+  if (isError)   return <p role="alert" className="text-sm text-red-500 py-8">Failed to load agents.</p>;
 
   return (
     <div>
@@ -416,6 +417,12 @@ export default function AgentListPage() {
           )}
         </div>
       </div>
+
+      {deactivateMutation.isError && (
+        <p role="alert" className="mb-4 text-sm text-red-600">
+          {apiErrorMessage(deactivateMutation.error, 'The agent was not deactivated.')}
+        </p>
+      )}
 
       {/* Table */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">

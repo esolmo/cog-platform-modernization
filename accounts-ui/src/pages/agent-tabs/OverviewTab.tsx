@@ -8,6 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { updateAgent, updateAgentCreditLimits, deactivateAgent } from '../../api/accountsApi';
 import type { Agent, CommissionType } from '../../types/accounts';
 import { useAccountsAccess } from '../../lib/useAccountsAccess';
+import { apiErrorMessage } from '../../lib/apiError';
 
 const COMMISSION_TYPES: CommissionType[] = [
   'WeeklyProfit', 'Split', 'SplitVariant', 'AffiliateWeekly', 'RedFigure', 'RedFigureVariant',
@@ -57,24 +58,24 @@ function EditInfoForm({ agent, loginName, onCancel }: { agent: Agent; loginName:
   return (
     <form onSubmit={handleSubmit((d) => mutate(d))} className="space-y-4">
       <div>
-        <label className="block text-xs font-medium text-gray-600 mb-1">Display Name</label>
-        <input {...register('name')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
+        <label htmlFor="edit-info-name" className="block text-xs font-medium text-gray-600 mb-1">Display Name</label>
+        <input id="edit-info-name" {...register('name')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
       </div>
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Commission Type</label>
-          <select {...register('commissionType')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm">
+          <label htmlFor="edit-info-commissionType" className="block text-xs font-medium text-gray-600 mb-1">Commission Type</label>
+          <select id="edit-info-commissionType" {...register('commissionType')} className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm">
             {COMMISSION_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
           {errors.commissionType && <p className="text-xs text-red-500 mt-0.5">{errors.commissionType.message}</p>}
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Commission Rate (%)</label>
-          <input {...register('commissionRate')} type="number" step="0.5" className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
+          <label htmlFor="edit-info-commissionRate" className="block text-xs font-medium text-gray-600 mb-1">Commission Rate (%)</label>
+          <input id="edit-info-commissionRate" {...register('commissionRate')} type="number" step="0.5" className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
           {errors.commissionRate && <p className="text-xs text-red-500 mt-0.5">{errors.commissionRate.message}</p>}
         </div>
       </div>
-      {error && <p className="text-xs text-red-500">{String(error)}</p>}
+      {error && <p role="alert" className="text-xs text-red-500">{apiErrorMessage(error, 'The change was not saved.')}</p>}
       <div className="flex gap-2 pt-2">
         <button type="submit" disabled={isPending} className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
           {isPending ? 'Saving…' : 'Save'}
@@ -112,17 +113,17 @@ function EditLimitsForm({ agent, loginName, onCancel }: { agent: Agent; loginNam
     <form onSubmit={handleSubmit((d) => mutate(d))} className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Credit Limit Max</label>
-          <input {...register('creditLimitMax')} type="number" className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
+          <label htmlFor="edit-limits-creditLimitMax" className="block text-xs font-medium text-gray-600 mb-1">Credit Limit Max</label>
+          <input id="edit-limits-creditLimitMax" {...register('creditLimitMax')} type="number" className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
           {errors.creditLimitMax && <p className="text-xs text-red-500 mt-0.5">{errors.creditLimitMax.message}</p>}
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Wager Limit Max</label>
-          <input {...register('wagerLimitMax')} type="number" className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
+          <label htmlFor="edit-limits-wagerLimitMax" className="block text-xs font-medium text-gray-600 mb-1">Wager Limit Max</label>
+          <input id="edit-limits-wagerLimitMax" {...register('wagerLimitMax')} type="number" className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
           {errors.wagerLimitMax && <p className="text-xs text-red-500 mt-0.5">{errors.wagerLimitMax.message}</p>}
         </div>
       </div>
-      {error && <p className="text-xs text-red-500">{String(error)}</p>}
+      {error && <p role="alert" className="text-xs text-red-500">{apiErrorMessage(error, 'The change was not saved.')}</p>}
       <div className="flex gap-2 pt-2">
         <button type="submit" disabled={isPending} className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
           {isPending ? 'Saving…' : 'Save'}
@@ -145,7 +146,7 @@ export default function OverviewTab({ agent, loginName }: { agent: Agent; loginN
   const navigate    = useNavigate();
   const qc          = useQueryClient();
 
-  const { mutate: doDeactivate, isPending: deactivating } = useMutation({
+  const { mutate: doDeactivate, isPending: deactivating, error: deactivateError } = useMutation({
     mutationFn: () => deactivateAgent(agent.id, loginName),
     onSuccess:  () => {
       qc.invalidateQueries({ queryKey: ['agent', agent.id] });
@@ -160,7 +161,7 @@ export default function OverviewTab({ agent, loginName }: { agent: Agent; loginN
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Agent Info</h2>
           {canManageAgents && !editInfo && (
-            <button onClick={() => setEditInfo(true)} className="text-xs text-blue-600 hover:text-blue-800">
+            <button aria-label="Edit agent info" onClick={() => setEditInfo(true)} className="text-xs text-blue-600 hover:text-blue-800">
               Edit
             </button>
           )}
@@ -211,7 +212,7 @@ export default function OverviewTab({ agent, loginName }: { agent: Agent; loginN
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Limits &amp; Counts</h2>
           {canManageAgents && !editLimits && (
-            <button onClick={() => setEditLimits(true)} className="text-xs text-blue-600 hover:text-blue-800">
+            <button aria-label="Edit limits" onClick={() => setEditLimits(true)} className="text-xs text-blue-600 hover:text-blue-800">
               Edit
             </button>
           )}
@@ -258,6 +259,9 @@ export default function OverviewTab({ agent, loginName }: { agent: Agent; loginN
               <button onClick={() => setConfirming(false)} className="px-4 py-1.5 text-sm bg-gray-100 text-gray-700 rounded hover:bg-gray-200">
                 Cancel
               </button>
+              {deactivateError && (
+                <p role="alert" className="text-xs text-red-500">{apiErrorMessage(deactivateError, 'The agent was not deactivated.')}</p>
+              )}
             </div>
           ) : (
             <button onClick={() => setConfirming(true)} className="px-4 py-1.5 text-sm bg-red-50 text-red-600 rounded border border-red-200 hover:bg-red-100">

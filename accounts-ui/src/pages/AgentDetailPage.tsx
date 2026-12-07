@@ -1,9 +1,10 @@
 'use strict';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getAgent } from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
+import { isNotFound } from '../lib/apiError';
 import OverviewTab    from './agent-tabs/OverviewTab';
 import SubAgentsTab   from './agent-tabs/SubAgentsTab';
 import CustomersTab   from './agent-tabs/CustomersTab';
@@ -26,17 +27,21 @@ const typeColour = (t: string) =>
 export default function AgentDetailPage() {
   const { id }     = useParams<{ id: string }>();
   const agentId    = parseInt(id ?? '0', 10);
-  const [activeTab, setActiveTab] = useState<Tab>('overview');
+  // A link can open a tab directly, e.g. the position report's /agents/7?tab=figures.
+  const [searchParams] = useSearchParams();
+  const requestedTab = TAB_LABELS.find((t) => t.id === searchParams.get('tab'))?.id;
+  const [activeTab, setActiveTab] = useState<Tab>(requestedTab ?? 'overview');
 
   const { loginName } = useAuthStore();
 
-  const { data: agent, isLoading } = useQuery({
+  const { data: agent, isLoading, isError, error } = useQuery({
     queryKey: ['agent', agentId],
     queryFn:  () => getAgent(agentId),
     enabled:  agentId > 0,
   });
 
   if (isLoading) return <p className="text-sm text-gray-500">Loading…</p>;
+  if (isError && !isNotFound(error)) return <p role="alert" className="text-sm text-red-500">Could not load the agent.</p>;
   if (!agent)    return <p className="text-sm text-red-500">Agent not found.</p>;
 
   return (

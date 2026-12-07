@@ -90,7 +90,20 @@ VITE_API_BASE_URL=http://localhost:5001
 ### Unit tests (Vitest)
 ```bash
 npm test
+npm run test:coverage   # what CI runs: fails below 90% lines, statements, functions or branches
 ```
+
+265 tests in 13 files under `src/test/`, covering every page and tab, the API layer and the
+access rules. They test the failure paths as well as the happy path: refused saves (403, 409,
+`ProblemDetails` titles, `{ error }` bodies), failed loads, a 404 shown apart from a 500, form
+validation, empty lists, paging, and what each role may see and post.
+
+- `helpers.tsx`: `renderAt` (router, fresh query client, a probe of the current location),
+  `signIn` for an agent or staff login, `httpError`, `paged`, `makeCustomer`, `makeAgent`.
+- Page tests mock `src/api/accountsApi`. `accountsApi.test.ts` drives the real axios client
+  against a fake adapter, to test URLs, encoding and the single-flight token refresh.
+- Run coverage from a path with an upper-case drive letter (`F:\...` in PowerShell). Under
+  Git Bash the lower-case `/f/` path makes v8 report every file twice, once at 0%.
 
 ### E2E tests (Playwright)
 ```bash

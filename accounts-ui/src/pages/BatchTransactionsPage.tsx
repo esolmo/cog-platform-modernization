@@ -8,6 +8,7 @@ import { createBatchTransactions } from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
 import { useAccountsAccess } from '../lib/useAccountsAccess';
 import type { BatchTransactionLineResult } from '../types/accounts';
+import { apiErrorMessage } from '../lib/apiError';
 
 const TRANSACTION_TYPES = [
   'Wire', 'Cash', 'Check', 'BankTransfer', 'FreePlay',
@@ -31,10 +32,12 @@ const formSchema = z.object({
 
 type FormValues = z.infer<typeof formSchema>;
 
-const emptyRow = (): FormValues['rows'][number] => ({
+type Row = FormValues['rows'][number];
+
+const blankRow = (code: Row['code'], type: string): Row => ({
   customerId:    0,
-  code:          'Credit',
-  type:          'Cash',
+  code,
+  type,
   amount:        0,
   description:   '',
   reference:     '',
@@ -51,6 +54,12 @@ export default function BatchTransactionsPage() {
   const { canPost } = useAccountsAccess();
   // A cashier batches deposits and withdrawals; adjustment types need Accounts.Write.
   const postableTypes = TRANSACTION_TYPES.filter((t) => canPost('Credit', t) || canPost('Debit', t));
+  // A cashier who may only deposit sees no Debit; a new row starts on something the user can post
+  // (it started on Cash, which the select hid from a user who may not post cash, and was refused).
+  const postableCodes = (['Credit', 'Debit'] as const).filter((c) => postableTypes.some((t) => canPost(c, t)));
+  const firstCode = postableCodes[0] ?? 'Credit';
+  const emptyRow = (): Row =>
+    blankRow(firstCode, postableTypes.find((t) => canPost(firstCode, t)) ?? postableTypes[0] ?? 'Cash');
   const [submitted, setSubmitted] = useState(false);
   const [rowResults, setRowResults] = useState<RowResult[]>([]);
   const [summary, setSummary] = useState<{ succeeded: number; failed: number } | null>(null);
@@ -100,6 +109,13 @@ export default function BatchTransactionsPage() {
     [mutation, loginName],
   );
 
+  // Results are by row number: once rows change they no longer line up.
+  const clearResults = () => {
+    setSubmitted(false);
+    setRowResults([]);
+    setSummary(null);
+  };
+
   const getRowResult = (i: number) => rowResults.find((r) => r.index === i)?.result;
 
   const totalDebit  = rows.reduce((s, r) => s + (r.code === 'Debit'  ? (Number(r.amount) || 0) : 0), 0);
@@ -108,19 +124,19 @@ export default function BatchTransactionsPage() {
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-white">Batch Transaction Entry</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Batch Transaction Entry</h1>
         <div className="flex items-center gap-4 text-sm">
-          <span className="text-green-400">
+          <span className="text-green-700">
             Total Credits: <span className="font-mono font-semibold">${totalCredit.toFixed(2)}</span>
           </span>
-          <span className="text-red-400">
+          <span className="text-red-700">
             Total Debits: <span className="font-mono font-semibold">${totalDebit.toFixed(2)}</span>
           </span>
         </div>
       </div>
 
       {submitted && summary && (
-        <div className={`rounded-lg px-4 py-3 text-sm font-medium ${
+        <div role="status" className={`rounded-lg px-4 py-3 text-sm font-medium ${
           summary.failed === 0
             ? 'bg-green-900/40 border border-green-700 text-green-300'
             : summary.succeeded === 0
@@ -171,6 +187,7 @@ export default function BatchTransactionsPage() {
                       <input
                         type="number"
                         {...register(`rows.${i}.customerId`)}
+                        aria-label={`Row ${i + 1} customer ID`}
                         placeholder="ID"
                         className={`w-20 bg-gray-800 border rounded px-2 py-1 text-white text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 ${
                           rowError?.customerId ? 'border-red-500' : 'border-gray-600'
@@ -185,10 +202,10 @@ export default function BatchTransactionsPage() {
                         render={({ field: f }) => (
                           <select
                             {...f}
+                            aria-label={`Row ${i + 1} code`}
                             className="bg-gray-800 border border-gray-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
                           >
-                            <option value="Credit">Credit</option>
-                            <option value="Debit">Debit</option>
+                            {postableCodes.map((c) => <option key={c} value={c}>{c}</option>)}
                           </select>
                         )}
                       />
@@ -197,6 +214,7 @@ export default function BatchTransactionsPage() {
                     <td className="px-2 py-1">
                       <select
                         {...register(`rows.${i}.type`)}
+                        aria-label={`Row ${i + 1} type`}
                         className={`bg-gray-800 border rounded px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-indigo-500 ${
                           rowError?.type ? 'border-red-500' : 'border-gray-600'
                         }`}
@@ -213,6 +231,7 @@ export default function BatchTransactionsPage() {
                         step="0.01"
                         min="0.01"
                         {...register(`rows.${i}.amount`)}
+                        aria-label={`Row ${i + 1} amount`}
                         placeholder="0.00"
                         className={`w-24 bg-gray-800 border rounded px-2 py-1 text-white text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 ${
                           rowError?.amount ? 'border-red-500' : 'border-gray-600'
@@ -224,6 +243,7 @@ export default function BatchTransactionsPage() {
                       <input
                         type="text"
                         {...register(`rows.${i}.description`)}
+                        aria-label={`Row ${i + 1} description`}
                         placeholder="Description"
                         className="w-36 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
                       />
@@ -233,6 +253,7 @@ export default function BatchTransactionsPage() {
                       <input
                         type="text"
                         {...register(`rows.${i}.reference`)}
+                        aria-label={`Row ${i + 1} reference`}
                         placeholder="Ref #"
                         className="w-24 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
                       />
@@ -242,6 +263,7 @@ export default function BatchTransactionsPage() {
                       <input
                         type="text"
                         {...register(`rows.${i}.paymentMethod`)}
+                        aria-label={`Row ${i + 1} payment method`}
                         placeholder="e.g. Wire"
                         className="w-24 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
                       />
@@ -266,7 +288,8 @@ export default function BatchTransactionsPage() {
                       {fields.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => remove(i)}
+                          onClick={() => { remove(i); clearResults(); }}
+                          aria-label={`Remove row ${i + 1}`}
                           className="text-gray-500 hover:text-red-400 text-lg leading-none"
                         >
                           ×
@@ -280,14 +303,20 @@ export default function BatchTransactionsPage() {
           </table>
         </div>
 
+        {mutation.isError && (
+          <p role="alert" className="text-sm text-red-600">
+            {apiErrorMessage(mutation.error, 'The batch was not posted.')}
+          </p>
+        )}
+
         {/* Failed row error details */}
         {submitted && rowResults.some((r) => !r.result.isSuccess) && (
           <div className="space-y-1">
             {rowResults
               .filter((r) => !r.result.isSuccess)
               .map((r) => (
-                <div key={r.index} className="text-xs text-red-400">
-                  Row {r.index + 1}: {r.result.error} ({r.result.errorCode})
+                <div key={r.index} className="text-xs text-red-600">
+                  Row {r.index + 1}: {r.result.error ?? 'Not posted.'}{r.result.errorCode ? ` (${r.result.errorCode})` : ''}
                 </div>
               ))}
           </div>
@@ -298,7 +327,7 @@ export default function BatchTransactionsPage() {
             <button
               type="button"
               onClick={() => append(emptyRow())}
-              className="text-sm text-indigo-400 hover:text-indigo-300 font-medium"
+              className="text-sm text-indigo-600 hover:text-indigo-800 font-medium"
             >
               + Add Row
             </button>
@@ -307,11 +336,11 @@ export default function BatchTransactionsPage() {
               onClick={() => {
                 for (let i = 0; i < 5; i++) append(emptyRow());
               }}
-              className="text-sm text-gray-400 hover:text-gray-300"
+              className="text-sm text-gray-600 hover:text-gray-800"
             >
               + Add 5 Rows
             </button>
-            <label className="flex items-center gap-2 text-sm text-gray-400 cursor-pointer select-none">
+            <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
               <input
                 type="checkbox"
                 {...register('stopOnFirstError')}
@@ -326,9 +355,7 @@ export default function BatchTransactionsPage() {
               type="button"
               onClick={() => {
                 reset({ stopOnFirstError: false, rows: [emptyRow()] });
-                setSubmitted(false);
-                setRowResults([]);
-                setSummary(null);
+                clearResults();
               }}
               className="px-4 py-2 text-sm rounded bg-gray-700 hover:bg-gray-600 text-white"
             >

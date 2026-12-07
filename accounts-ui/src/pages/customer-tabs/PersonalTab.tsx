@@ -8,6 +8,7 @@ import { updateCustomer } from '../../api/accountsApi';
 import { useAuthStore } from '../../stores/authStore';
 import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { Customer } from '../../types/accounts';
+import { apiErrorMessage } from '../../lib/apiError';
 
 const personalSchema = z.object({
   alternateLoginName: z.string().optional(),
@@ -97,7 +98,7 @@ export default function PersonalTab({ customer }: PersonalTabProps) {
 
         <Row label="Member Since" value={format(new Date(customer.createdAt), 'PP')} />
 
-        {mutation.isError && <p className="text-xs text-red-500">{String(mutation.error)}</p>}
+        {mutation.isError && <p role="alert" className="text-xs text-red-500">{apiErrorMessage(mutation.error, 'The change was not saved.')}</p>}
         {mutation.isSuccess && <p className="text-xs text-green-600">Saved.</p>}
         <button
           type="submit"

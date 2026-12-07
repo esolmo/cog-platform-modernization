@@ -9,6 +9,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { TransactionCode } from '../../lib/access';
 import type { PagedResult, Transaction } from '../../types/accounts';
+import { apiErrorMessage } from '../../lib/apiError';
 
 const transactionSchema = z.object({
   code:          z.enum(['Credit', 'Debit']),
@@ -134,8 +135,8 @@ export default function TransactionsTab({ customerId, transactions }: Transactio
             />
           </div>
           {mutation.isError && (
-            <p className="col-span-2 text-xs text-red-500">
-              {(mutation.error as Error)?.message ?? 'Transaction failed.'}
+            <p role="alert" className="col-span-2 text-xs text-red-500">
+              {apiErrorMessage(mutation.error, 'The transaction was not posted.')}
             </p>
           )}
           <div className="col-span-2">

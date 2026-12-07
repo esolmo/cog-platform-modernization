@@ -44,7 +44,7 @@ export default function AgentHierarchyPage() {
     <div>
       <h1 className="text-xl font-semibold text-gray-800 mb-6">Agent Hierarchy</h1>
       {isLoading && <p className="text-sm text-gray-500">Loading...</p>}
-      {isError   && <p className="text-sm text-red-500">Failed to load hierarchy.</p>}
+      {isError   && <p role="alert" className="text-sm text-red-500">Failed to load hierarchy.</p>}
       {data && (
         <div className="bg-white rounded-lg shadow p-6">
           <ul>

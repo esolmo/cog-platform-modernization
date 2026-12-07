@@ -96,6 +96,33 @@ public class CustomerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetCustomerById_ReturnsTheHardCreditLimit_SoEditorsCanKeepIt()
+    {
+        var request = BuildCreateRequest("hardlim", 1);
+        request.HardCreditLimit = 750m;
+        var created = await _sut.CreateCustomerAsync(request, CancellationToken.None);
+
+        var result = await _sut.GetCustomerByIdAsync(created.Value!.Id, CancellationToken.None);
+
+        created.Value.Balance.HardCreditLimit.Should().Be(750m);
+        result.Value!.Balance.HardCreditLimit.Should().Be(750m);
+    }
+
+    [Fact]
+    public async Task UpdateCustomer_ReturnsTheHardCreditLimit()
+    {
+        var request = BuildCreateRequest("hardupd", 1);
+        request.HardCreditLimit = 900m;
+        var created = await _sut.CreateCustomerAsync(request, CancellationToken.None);
+
+        var result = await _sut.UpdateCustomerAsync(
+            created.Value!.Id, new UpdateCustomerRequest { Email = "a@b.co", UpdatedBy = "admin" }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.Balance.HardCreditLimit.Should().Be(900m);
+    }
+
+    [Fact]
     public async Task GetCustomerById_WithNonExistentId_ReturnsFailure()
     {
         var result = await _sut.GetCustomerByIdAsync(99999, CancellationToken.None);
@@ -134,6 +161,7 @@ public class CustomerServiceTests : IDisposable
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.Balance.CreditLimit.Should().Be(2000m);
+        result.Value.Balance.HardCreditLimit.Should().Be(5000m);
     }
 
     [Fact]

@@ -9,20 +9,13 @@ import {
 } from '../../api/accountsApi';
 import type { Agent, AgentDistribution } from '../../types/accounts';
 import { useAccountsAccess } from '../../lib/useAccountsAccess';
-
-// Next Sunday (week ending)
-function nextSundayIso(): string {
-  const d = new Date();
-  const day = d.getDay(); // 0=Sun
-  const diff = day === 0 ? 0 : 7 - day;
-  d.setDate(d.getDate() + diff);
-  return d.toISOString().split('T')[0];
-}
+import { formatDay, nextSundayIso } from '../../lib/dates';
+import { apiErrorMessage } from '../../lib/apiError';
 
 const fmtMoney = (n: number) =>
   n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 
-const fmtDate = (s: string) => new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const fmtDate = formatDay;
 
 // ─── Distribution row ─────────────────────────────────────────────────────────
 
@@ -39,7 +32,7 @@ function DistributionRow({
   const qc = useQueryClient();
   const [expanded, setExpanded] = useState(false);
 
-  const { mutate: doConfirm, isPending: confirming } = useMutation({
+  const { mutate: doConfirm, isPending: confirming, error: confirmError } = useMutation({
     mutationFn: () => confirmDistribution(agentId, dist.weekEnding, loginName),
     onSuccess:  () => {
       qc.invalidateQueries({ queryKey: ['distribution-history', agentId] });
@@ -76,6 +69,9 @@ function DistributionRow({
             >
               {confirming ? 'Confirming…' : 'Confirm'}
             </button>
+          )}
+          {confirmError && (
+            <p role="alert" className="text-xs text-red-500 mt-1">{apiErrorMessage(confirmError, 'The distribution was not confirmed.')}</p>
           )}
         </td>
       </tr>
@@ -146,7 +142,7 @@ function DistributionRow({
 
 export default function SettlementTab({ agent, loginName }: { agent: Agent; loginName: string }) {
   const { canManageAgents } = useAccountsAccess();
-  const [weekEnding, setWeekEnding] = useState(nextSundayIso());
+  const [weekEnding, setWeekEnding] = useState(() => nextSundayIso());
   const [weeksBack,  setWeeksBack]  = useState(12);
   const qc = useQueryClient();
 
@@ -155,7 +151,7 @@ export default function SettlementTab({ agent, loginName }: { agent: Agent; logi
     queryFn:  () => getAgentMakeup(agent.id),
   });
 
-  const { data: history, isLoading: loadingHistory } = useQuery({
+  const { data: history, isLoading: loadingHistory, isError: historyFailed } = useQuery({
     queryKey: ['distribution-history', agent.id, weeksBack],
     queryFn:  () => getDistributionHistory(agent.id, weeksBack),
   });
@@ -192,8 +188,9 @@ export default function SettlementTab({ agent, loginName }: { agent: Agent; logi
             <p className="text-xs text-gray-500 uppercase tracking-wide mb-3">Calculate Distribution</p>
             <div className="flex items-end gap-3 flex-wrap">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Week Ending (Sunday)</label>
+                <label htmlFor="settlement-week-ending" className="block text-xs font-medium text-gray-600 mb-1">Week Ending (Sunday)</label>
                 <input
+                  id="settlement-week-ending"
                   type="date"
                   value={weekEnding}
                   onChange={(e) => setWeekEnding(e.target.value)}
@@ -210,7 +207,7 @@ export default function SettlementTab({ agent, loginName }: { agent: Agent; logi
               </button>
               )}
             </div>
-            {calcError && <p className="text-xs text-red-500 mt-2">{String(calcError)}</p>}
+            {calcError && <p role="alert" className="text-xs text-red-500 mt-2">{apiErrorMessage(calcError, 'The distribution was not calculated.')}</p>}
           </div>
       </div>
 
@@ -219,6 +216,7 @@ export default function SettlementTab({ agent, loginName }: { agent: Agent; logi
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-semibold text-gray-700">Distribution History</h2>
           <select
+            aria-label="History range"
             value={weeksBack}
             onChange={(e) => setWeeksBack(parseInt(e.target.value, 10))}
             className="text-xs border border-gray-300 rounded px-2 py-1"
@@ -232,6 +230,7 @@ export default function SettlementTab({ agent, loginName }: { agent: Agent; logi
         </div>
 
         {loadingHistory && <p className="text-sm text-gray-500">Loading…</p>}
+        {historyFailed && <p role="alert" className="text-sm text-red-500">Could not load the distribution history.</p>}
 
         {history && history.length === 0 && (
           <p className="text-sm text-gray-500 text-center py-8">No distribution history found.</p>

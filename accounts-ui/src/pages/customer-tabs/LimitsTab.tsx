@@ -1,5 +1,5 @@
 'use strict';
-import { useEffect } from 'react';
+import { useEffect, useId } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -14,6 +14,7 @@ import {
 import { useAuthStore } from '../../stores/authStore';
 import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { Customer } from '../../types/accounts';
+import { apiErrorMessage } from '../../lib/apiError';
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
 
@@ -57,10 +58,12 @@ function NumField({
   error?: string;
   step?: string;
 }) {
+  const id = useId();
   return (
     <div>
-      <label className="block text-xs font-medium text-gray-600 mb-1">{label}</label>
+      <label htmlFor={id} className="block text-xs font-medium text-gray-600 mb-1">{label}</label>
       <input
+        id={id}
         {...register(name)}
         type="number"
         step={step}
@@ -81,7 +84,8 @@ function CreditLimitsSection({ customer, loginName }: { customer: Customer; logi
     defaultValues: {
       creditLimit:     customer.balance.creditLimit,
       wagerLimit:      customer.balance.wagerLimit,
-      hardCreditLimit: 0,
+      // The customer's own value: saving must not reset it (it was always sent as 0).
+      hardCreditLimit: customer.balance.hardCreditLimit ?? 0,
     },
   });
 
@@ -101,7 +105,7 @@ function CreditLimitsSection({ customer, loginName }: { customer: Customer; logi
           <NumField label="Wager Limit"       name="wagerLimit"      register={register} error={errors.wagerLimit?.message} />
           <NumField label="Hard Credit Limit" name="hardCreditLimit" register={register} error={errors.hardCreditLimit?.message} />
         </div>
-        {mutation.isError   && <p className="text-xs text-red-500">{String(mutation.error)}</p>}
+        {mutation.isError   && <p role="alert" className="text-xs text-red-500">{apiErrorMessage(mutation.error, 'The change was not saved.')}</p>}
         {mutation.isSuccess && <p className="text-xs text-green-600">Saved.</p>}
         <button type="submit" disabled={!isDirty || mutation.isPending}
           className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
@@ -167,7 +171,7 @@ function WagerLimitsSection({ customerId, loginName }: { customerId: number; log
           <NumField label="Max Parlay Legs" name="maxParlayLegs" register={register} error={errors.maxParlayLegs?.message} step="1" />
           <NumField label="Minimum Wager" name="minimumWager"    register={register} error={errors.minimumWager?.message} step="1" />
         </div>
-        {mutation.isError   && <p className="text-xs text-red-500">{String(mutation.error)}</p>}
+        {mutation.isError   && <p role="alert" className="text-xs text-red-500">{apiErrorMessage(mutation.error, 'The change was not saved.')}</p>}
         {mutation.isSuccess && <p className="text-xs text-green-600">Saved.</p>}
         <button type="submit" disabled={!isDirty || mutation.isPending}
           className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
@@ -220,7 +224,7 @@ function CasinoLimitsSection({ customerId, loginName }: { customerId: number; lo
           <NumField label="Casino Wager Limit"  name="casinoWagerLimit"  register={register} error={errors.casinoWagerLimit?.message} />
           <NumField label="Casino Credit Limit" name="casinoCreditLimit" register={register} error={errors.casinoCreditLimit?.message} />
         </div>
-        {mutation.isError   && <p className="text-xs text-red-500">{String(mutation.error)}</p>}
+        {mutation.isError   && <p role="alert" className="text-xs text-red-500">{apiErrorMessage(mutation.error, 'The change was not saved.')}</p>}
         {mutation.isSuccess && <p className="text-xs text-green-600">Saved.</p>}
         <button type="submit" disabled={!isDirty || mutation.isPending}
           className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">

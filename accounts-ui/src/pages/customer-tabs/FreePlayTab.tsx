@@ -7,6 +7,7 @@ import { awardFreePlay, getCustomerFreePlay } from '../../api/accountsApi';
 import { useAuthStore } from '../../stores/authStore';
 import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { Customer } from '../../types/accounts';
+import { apiErrorMessage } from '../../lib/apiError';
 
 const awardSchema = z.object({
   amount:      z.coerce.number().positive('Amount must be positive'),
@@ -76,24 +77,24 @@ export default function FreePlayTab({ customer }: { customer: Customer }) {
         <fieldset disabled={!canManageCustomers} className="space-y-3 min-w-0">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Amount</label>
-              <input {...register('amount')} type="number" step="0.01" min="0.01"
+              <label htmlFor="freeplay-amount" className="block text-xs font-medium text-gray-600 mb-1">Amount</label>
+              <input id="freeplay-amount" {...register('amount')} type="number" step="0.01" min="0.01"
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
               {errors.amount && <p className="text-xs text-red-500 mt-0.5">{errors.amount.message}</p>}
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Description</label>
-              <input {...register('description')} placeholder="Promo, bonus, etc."
+              <label htmlFor="freeplay-description" className="block text-xs font-medium text-gray-600 mb-1">Description</label>
+              <input id="freeplay-description" {...register('description')} placeholder="Promo, bonus, etc."
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
               {errors.description && <p className="text-xs text-red-500 mt-0.5">{errors.description.message}</p>}
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Expires At (optional)</label>
-              <input {...register('expiresAt')} type="datetime-local"
+              <label htmlFor="freeplay-expiresAt" className="block text-xs font-medium text-gray-600 mb-1">Expires At (optional)</label>
+              <input id="freeplay-expiresAt" {...register('expiresAt')} type="datetime-local"
                 className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm" />
             </div>
           </div>
-          {mutation.isError   && <p className="text-xs text-red-500">{String(mutation.error)}</p>}
+          {mutation.isError   && <p role="alert" className="text-xs text-red-500">{apiErrorMessage(mutation.error, 'The change was not saved.')}</p>}
           {mutation.isSuccess && <p className="text-xs text-green-600">Free play awarded.</p>}
           <button type="submit" disabled={mutation.isPending}
             className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">

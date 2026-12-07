@@ -6,6 +6,7 @@ import PersonalTab from '../pages/customer-tabs/PersonalTab';
 import * as accountsApi from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
 import type { Customer } from '../types/accounts';
+import { httpError } from './helpers';
 
 function makeCustomer(overrides: Partial<Customer> = {}): Customer {
   return {
@@ -134,7 +135,7 @@ describe('PersonalTab', () => {
   });
 
   it('shows an error message when the save fails', async () => {
-    vi.spyOn(accountsApi, 'updateCustomer').mockRejectedValue(new Error('Server rejected update'));
+    vi.spyOn(accountsApi, 'updateCustomer').mockRejectedValue(httpError(400, { title: 'Server rejected update' }));
     const user = userEvent.setup();
     renderWithProviders(makeCustomer());
 
