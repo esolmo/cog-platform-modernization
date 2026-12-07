@@ -18,6 +18,7 @@ public class LotteryGradingServiceTests : IDisposable
     private readonly LotteryDbContext _db;
     private readonly Mock<IAccountsLedgerClient> _ledger = new();
     private readonly List<(string Reference, int CustomerId, decimal Amount)> _credits = [];
+    private readonly List<(string Reference, int CustomerId, decimal Amount)> _debits = [];
     private readonly LotteryGradingService _sut;
 
     public LotteryGradingServiceTests()
@@ -31,6 +32,7 @@ public class LotteryGradingServiceTests : IDisposable
             .Callback((string reference, LedgerCustomer customer, decimal amount, LedgerEntryType _, string? _, CancellationToken _) =>
                 _credits.Add((reference, customer.Id!.Value, amount)))
             .ReturnsAsync(LedgerResult.Ok);
+        AcceptDebits();
 
         _sut = new LotteryGradingService(_db, _ledger.Object, new FixedClock(Now), NullLogger<LotteryGradingService>.Instance);
 
@@ -242,6 +244,147 @@ public class LotteryGradingServiceTests : IDisposable
         (await _sut.GetRecentDrawingsAsync(int.MaxValue, default)).Should().HaveCount(3, "the look-back is capped at 31 days");
     }
 
+    // ── Corrections ────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Correct_TakesBackAWrongWin_AndPaysTheRealWinner()
+    {
+        var wronglyPaid = AddTicket(Pick3Drawing, customerId: 7, Pick(1, 2, 3, prize: 100m));
+        var realWinner = AddTicket(Pick3Drawing, customerId: 8, Pick(4, 5, 6, prize: 50m));
+        var loser = AddTicket(Pick3Drawing, customerId: 9, Pick(9, 9, 9, prize: 70m));
+        await _sut.PostResultAsync(Pick3Drawing, "123", "manager1", default);
+
+        var corrected = await _sut.CorrectResultAsync(Pick3Drawing, "456", "  typo: drawn 4-5-6  ", "admin", default);
+
+        corrected.IsSuccess.Should().BeTrue(corrected.Error);
+        corrected.Value.Should().BeEquivalentTo(new
+        {
+            WinningNumbers = "456", ResultVersion = 2, TicketsGraded = 0, TicketsRegraded = 2, NetAdjustment = -50m, TicketsAwaitingAdjustment = 0
+        });
+        _debits.Should().Equal((LotteryGradingService.CorrectionReference(wronglyPaid, 2), 7, 100m));
+        _credits.Should().Contain((LotteryGradingService.CorrectionReference(realWinner, 2), 8, 50m));
+
+        var tickets = await _db.LotteryTickets.AsNoTracking().ToDictionaryAsync(t => t.Id);
+        tickets[wronglyPaid].Should().BeEquivalentTo(new { Status = TicketStatus.Lost, Payout = 0m, GradedVersion = 2 });
+        tickets[realWinner].Should().BeEquivalentTo(new { Status = TicketStatus.Won, Payout = 50m, GradedVersion = 2 });
+        tickets[loser].Should().BeEquivalentTo(new { Status = TicketStatus.Lost, Payout = 0m, GradedVersion = 2 });
+
+        var drawing = (await _sut.GetRecentDrawingsAsync(1, default)).Single(d => d.Id == Pick3Drawing);
+        drawing.Should().BeEquivalentTo(new { WinningNumbers = "456", ResultVersion = 2, PendingTicketCount = 0, ResultPostedBy = "manager1" });
+        drawing.Corrections.Should().ContainSingle().Which.Should().BeEquivalentTo(new
+        {
+            ResultVersion = 2, PreviousNumbers = "123", NewNumbers = "456", Reason = "typo: drawn 4-5-6", CorrectedBy = "admin", CorrectedAt = Now
+        });
+    }
+
+    [Fact]
+    public async Task Correct_Twice_UsesANewReferencePerVersion_AndRunsAgainSafely()
+    {
+        var ticket = AddTicket(Pick3Drawing, customerId: 7, Pick(1, 2, 3, prize: 100m));
+        await _sut.PostResultAsync(Pick3Drawing, "123", "manager1", default);
+        await _sut.CorrectResultAsync(Pick3Drawing, "456", "wrong draw", "admin", default);
+        await _sut.CorrectResultAsync(Pick3Drawing, "123", "the first was right", "admin", default);
+
+        _debits.Should().Equal((LotteryGradingService.CorrectionReference(ticket, 2), 7, 100m));
+        _credits.Select(c => c.Reference).Should().Equal(
+            LotteryGradingService.PayoutReference(ticket), LotteryGradingService.CorrectionReference(ticket, 3));
+        (await _db.LotteryTickets.AsNoTracking().SingleAsync(t => t.Id == ticket)).Should()
+            .BeEquivalentTo(new { Status = TicketStatus.Won, Payout = 100m, GradedVersion = 3 });
+
+        (await _sut.GradeDrawingAsync(Pick3Drawing, default)).Value!.TicketsRegraded.Should().Be(0);
+        _credits.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Correct_WhenTakingWinningsBackIsRefused_TheTicketKeepsItsWin_UntilGradedAgain()
+    {
+        var ticket = AddTicket(Pick3Drawing, customerId: 7, Pick(1, 2, 3, prize: 100m));
+        await _sut.PostResultAsync(Pick3Drawing, "123", "manager1", default);
+        _ledger.Setup(l => l.DebitAsync(It.IsAny<string>(), It.IsAny<LedgerCustomer>(), It.IsAny<decimal>(),
+                It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LedgerResult(LedgerOutcome.InsufficientCredit, "INSUFFICIENT_CREDIT", "available 20.00"));
+
+        var corrected = await _sut.CorrectResultAsync(Pick3Drawing, "999", "wrong draw", "admin", default);
+
+        corrected.Value.Should().BeEquivalentTo(new { TicketsRegraded = 0, TicketsAwaitingAdjustment = 1, NetAdjustment = 0m });
+        (await _db.LotteryTickets.AsNoTracking().SingleAsync(t => t.Id == ticket)).Should()
+            .BeEquivalentTo(new { Status = TicketStatus.Won, Payout = 100m, GradedVersion = 1 });
+        (await _sut.GetRecentDrawingsAsync(1, default)).Single(d => d.Id == Pick3Drawing).PendingTicketCount.Should().Be(1);
+
+        AcceptDebits();
+        var retry = await _sut.GradeDrawingAsync(Pick3Drawing, default);
+
+        retry.Value.Should().BeEquivalentTo(new { TicketsRegraded = 1, NetAdjustment = -100m, TicketsAwaitingAdjustment = 0 });
+        (await _db.LotteryTickets.AsNoTracking().SingleAsync(t => t.Id == ticket)).Should()
+            .BeEquivalentTo(new { Status = TicketStatus.Lost, Payout = 0m, GradedVersion = 2 });
+    }
+
+    [Fact]
+    public async Task Correct_GradesATicketThatWasStillPending_AgainstTheNewResult()
+    {
+        var ticket = AddTicket(Pick3Drawing, customerId: 7, Pick(4, 5, 6, prize: 100m));
+        _db.DrawingDetails.Single(d => d.Id == Pick3Drawing).WinningNumbers = "123";
+        _db.DrawingDetails.Single(d => d.Id == Pick3Drawing).ResultVersion = 1;
+        await _db.SaveChangesAsync();   // posted, but its tickets were never graded
+
+        var corrected = await _sut.CorrectResultAsync(Pick3Drawing, "456", "wrong draw", "admin", default);
+
+        corrected.Value.Should().BeEquivalentTo(new { TicketsGraded = 1, Winners = 1, TotalPaid = 100m });
+        _credits.Should().Equal((LotteryGradingService.PayoutReference(ticket), 7, 100m));
+    }
+
+    [Theory]
+    [InlineData("456", "")]
+    [InlineData("456", "   ")]
+    [InlineData("123", "same as posted")]
+    [InlineData("12", "too short")]
+    public async Task Correct_IsRefused_WithoutAReason_OrANewValidResult(string numbers, string reason)
+    {
+        await _sut.PostResultAsync(Pick3Drawing, "123", "manager1", default);
+
+        (await _sut.CorrectResultAsync(Pick3Drawing, numbers, reason, "admin", default)).ErrorCode.Should().Be("INVALID_REQUEST");
+        (await _sut.CorrectResultAsync(Pick3Drawing, "456", new string('x', LotteryGradingService.MaxReasonLength + 1), "admin", default))
+            .ErrorCode.Should().Be("INVALID_REQUEST");
+        (await _db.DrawingDetails.AsNoTracking().SingleAsync(d => d.Id == Pick3Drawing)).Should()
+            .BeEquivalentTo(new { WinningNumbers = "123", ResultVersion = 1 });
+    }
+
+    [Fact]
+    public async Task Correct_WithoutAPostedResult_OrForAnUnknownDrawing_IsRefused()
+    {
+        (await _sut.CorrectResultAsync(Pick3Drawing, "123", "x", "admin", default)).ErrorCode.Should().Be("RESULT_NOT_POSTED");
+        (await _sut.CorrectResultAsync(999, "123", "x", "admin", default)).ErrorCode.Should().Be("NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task Correct_WhenTheResultChangedMeanwhile_IsRefused_AndMovesNoMoney()
+    {
+        var databaseName = Guid.NewGuid().ToString();
+        DbContextOptions<LotteryDbContext> Options(params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors) =>
+            new DbContextOptionsBuilder<LotteryDbContext>().UseInMemoryDatabase(databaseName).AddInterceptors(interceptors).Options;
+        await using (var seed = new LotteryDbContext(Options()))
+        {
+            seed.Database.EnsureCreated();
+            seed.DrawingDetails.Add(new DrawingDetail
+            {
+                Id = 60, LotteryGameId = 1, Name = "Race", DrawingDate = Now.AddHours(-1), WinningNumbers = "123", ResultVersion = 1
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = new LotteryDbContext(Options(new RivalResultInterceptor(() => new LotteryDbContext(Options()), 60, "777")));
+        var sut = new LotteryGradingService(db, _ledger.Object, new FixedClock(Now), NullLogger<LotteryGradingService>.Instance);
+
+        (await sut.CorrectResultAsync(60, "456", "wrong draw", "admin", default)).ErrorCode.Should().Be("CONFLICT");
+
+        // The rival's result stands. (On SQL Server the correction row is rolled back with the
+        // failed update in one transaction; the in-memory provider has no transactions.)
+        await using var check = new LotteryDbContext(Options());
+        (await check.DrawingDetails.SingleAsync(d => d.Id == 60)).WinningNumbers.Should().Be("777");
+        _credits.Should().BeEmpty();
+        _debits.Should().BeEmpty();
+    }
+
     [Fact]
     public void TicketPayout_SumsWinningPrizes_ToTheCent()
     {
@@ -250,6 +393,13 @@ public class LotteryGradingServiceTests : IDisposable
         LotteryGradingService.TicketPayout(picks, "123").Should().Be(33.33m);
         LotteryGradingService.TicketPayout(picks, "999").Should().Be(0m);
     }
+
+    private void AcceptDebits() =>
+        _ledger.Setup(l => l.DebitAsync(It.IsAny<string>(), It.IsAny<LedgerCustomer>(), It.IsAny<decimal>(),
+                It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback((string reference, LedgerCustomer customer, decimal amount, LedgerEntryType _, string? _, CancellationToken _) =>
+                _debits.Add((reference, customer.Id!.Value, amount)))
+            .ReturnsAsync(LedgerResult.Ok);
 
     private long AddTicket(long drawingId, int customerId, params LotteryPickEntry[] picks)
     {

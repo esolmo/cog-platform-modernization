@@ -9,6 +9,7 @@ public class LotteryDbContext(DbContextOptions<LotteryDbContext> options) : DbCo
     public DbSet<DrawingDetail> DrawingDetails => Set<DrawingDetail>();
     public DbSet<LotteryTicket> LotteryTickets => Set<LotteryTicket>();
     public DbSet<LotteryPickEntry> LotteryPickEntries => Set<LotteryPickEntry>();
+    public DbSet<DrawingResultCorrection> DrawingResultCorrections => Set<DrawingResultCorrection>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -29,6 +30,7 @@ public class LotteryDbContext(DbContextOptions<LotteryDbContext> options) : DbCo
             e.Property(x => x.TimeZoneId).HasMaxLength(100);
             // A concurrency token: two results posted at once cannot both be saved.
             e.Property(x => x.WinningNumbers).HasMaxLength(4).IsConcurrencyToken();
+            e.Property(x => x.ResultVersion).IsConcurrencyToken();
             e.Property(x => x.ResultPostedBy).HasMaxLength(100);
             e.HasOne(x => x.LotteryGame)
              .WithMany(x => x.Drawings)
@@ -46,6 +48,20 @@ public class LotteryDbContext(DbContextOptions<LotteryDbContext> options) : DbCo
             e.HasIndex(x => new { x.DrawingDetailId, x.Status });
             e.HasOne(x => x.DrawingDetail)
              .WithMany(x => x.Tickets)
+             .HasForeignKey(x => x.DrawingDetailId)
+             .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DrawingResultCorrection>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PreviousNumbers).HasMaxLength(4).IsRequired();
+            e.Property(x => x.NewNumbers).HasMaxLength(4).IsRequired();
+            e.Property(x => x.Reason).HasMaxLength(500).IsRequired();
+            e.Property(x => x.CorrectedBy).HasMaxLength(100).IsRequired();
+            e.HasIndex(x => new { x.DrawingDetailId, x.ResultVersion }).IsUnique();
+            e.HasOne(x => x.DrawingDetail)
+             .WithMany(x => x.Corrections)
              .HasForeignKey(x => x.DrawingDetailId)
              .OnDelete(DeleteBehavior.Restrict);
         });

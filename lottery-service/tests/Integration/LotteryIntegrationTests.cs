@@ -304,11 +304,42 @@ public class LotteryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Correction_ByAnAdmin_TakesBackTheWrongWin_AndIsRefusedToOthers()
+    {
+        var drawing = await _factory.SeedDrawingAsync(LotteryGameType.Pick3);
+        var ticket = await BuyAsync(drawing, 1, 2, 3, amount: 1m);
+        await _factory.MoveDrawingToThePastAsync(drawing.Id);
+        var manager = ClientFor(_factory.GenerateTestJwt(userType: "Employee", role: "LotteryManager"));
+        (await manager.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result", new { WinningNumbers = "123" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = new { WinningNumbers = "321", Reason = "posted the wrong drawing" };
+        (await manager.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result/correction", body))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await _client.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result/correction", body))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var admin = ClientFor(_factory.GenerateTestJwt(userType: "Employee", role: "Admin"));
+        var response = await admin.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result/correction", body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _factory.Ledger.Debits.Should().Contain(($"lottery:ticket:{ticket}:correction:v2", 1, 100m));
+        (await _client.GetFromJsonAsync<GradedTicket>($"/api/lottery/tickets/{ticket}")).Should()
+            .BeEquivalentTo(new { Status = "Lost", Payout = 0m, WinningNumbers = "321" });
+        (await admin.PutAsJsonAsync($"/api/lottery/drawings/{drawing.Id}/result/correction", new { WinningNumbers = "321", Reason = "again" }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // The correction history cannot be rolled back.
+        var rollback = () => _factory.MigrateToAsync(LotteryService.Migrations.AddTicketGrading.Id);
+        (await rollback.Should().ThrowAsync<SqlException>()).Which.Number.Should().Be(LotteryService.Migrations.AddResultCorrections.CorrectedResultsError);
+    }
+
+    [Fact]
     public async Task Migration_RollsBackAndForward_WithoutGradingData()
     {
         await _factory.MigrateToAsync("20260716221027_WidenTicketDescription");
-        await _factory.MigrateToAsync(LotteryService.Migrations.AddTicketGrading.Id);
-        await _factory.MigrateToAsync(LotteryService.Migrations.AddTicketGrading.Id);   // already applied: no-op
+        await _factory.MigrateToAsync(LotteryService.Migrations.AddResultCorrections.Id);
+        await _factory.MigrateToAsync(LotteryService.Migrations.AddResultCorrections.Id);   // already applied: no-op
     }
 
     private async Task<long> BuyAsync(LotteryApiFactory.SeededDrawing drawing, int n1, int n2, int n3, decimal amount)
@@ -418,13 +449,19 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public sealed class RecordingLedger : IAccountsLedgerClient
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<(string Reference, int CustomerId, decimal Amount)> _credits = new();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(string Reference, int CustomerId, decimal Amount)> _debits = new();
         public IReadOnlyList<(string Reference, int CustomerId, decimal Amount)> Credits => [.. _credits];
-        public void Reset() => _credits.Clear();
+        public IReadOnlyList<(string Reference, int CustomerId, decimal Amount)> Debits => [.. _debits];
+        public void Reset() { _credits.Clear(); _debits.Clear(); }
 
         public Task<LedgerResult> HoldAsync(string reference, LedgerCustomer customer, decimal amount, string? description, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
         public Task<LedgerResult> SettleAsync(string reference, decimal netAmount, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
         public Task<LedgerResult> ReleaseAsync(string reference, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
-        public Task<LedgerResult> DebitAsync(string reference, LedgerCustomer customer, decimal amount, LedgerEntryType type, string? description, CancellationToken ct) => Task.FromResult(LedgerResult.Ok);
+        public Task<LedgerResult> DebitAsync(string reference, LedgerCustomer customer, decimal amount, LedgerEntryType type, string? description, CancellationToken ct)
+        {
+            _debits.Enqueue((reference, customer.Id!.Value, amount));
+            return Task.FromResult(LedgerResult.Ok);
+        }
         public Task<LedgerResult> CreditAsync(string reference, LedgerCustomer customer, decimal amount, LedgerEntryType type, string? description, CancellationToken ct)
         {
             _credits.Enqueue((reference, customer.Id!.Value, amount));

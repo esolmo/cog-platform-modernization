@@ -11,16 +11,25 @@ public interface ILotteryGradingService
 {
     /// <summary>
     /// Records a drawing's result and grades its tickets. Posting the same result again only
-    /// grades again (a retry); a different result is refused: a posted result never changes.
+    /// grades again (a retry); a different result is refused: use <see cref="CorrectResultAsync"/>.
     /// </summary>
     Task<Result<GradingSummaryDto>> PostResultAsync(long drawingId, string? winningNumbers, string postedBy, CancellationToken ct);
 
-    /// <summary>Grades the drawing's pending tickets against its posted result (retries unpaid winners).</summary>
+    /// <summary>
+    /// Replaces a posted result (Admin): records the correction, then re-grades every ticket of the
+    /// drawing, crediting or taking back the difference in each ticket's payout.
+    /// </summary>
+    Task<Result<GradingSummaryDto>> CorrectResultAsync(long drawingId, string? winningNumbers, string? reason, string correctedBy, CancellationToken ct);
+
+    /// <summary>
+    /// Grades the drawing's pending tickets, and re-grades tickets graded under an earlier result,
+    /// against its current result (retries payouts and adjustments that were not accepted).
+    /// </summary>
     Task<Result<GradingSummaryDto>> GradeDrawingAsync(long drawingId, CancellationToken ct);
 
     /// <summary>
-    /// Drawings held in the last <paramref name="days"/> days, newest first, with their results and
-    /// how many of their tickets are still pending.
+    /// Drawings held in the last <paramref name="days"/> days, newest first, with their results,
+    /// corrections and how many of their tickets still need grading.
     /// </summary>
     Task<List<DrawingResultDto>> GetRecentDrawingsAsync(int days, CancellationToken ct);
 }
@@ -32,6 +41,12 @@ public interface ILotteryGradingService
 /// winning picks' prizes, credited through accounts-service with the reference
 /// <c>lottery:ticket:{id}:payout</c>, so grading can run again after any failure without paying
 /// twice. A ticket is marked won only after its payout was accepted.
+/// <para>
+/// A correction gives the drawing a new result version. Tickets graded under an older version are
+/// re-graded: the difference between the new and the old payout is credited or debited with the
+/// reference <c>lottery:ticket:{id}:correction:v{version}</c>, and the ticket changes only once
+/// the ledger accepted it.
+/// </para>
 /// </summary>
 public sealed class LotteryGradingService(
     LotteryDbContext db,
@@ -45,7 +60,11 @@ public sealed class LotteryGradingService(
     /// <summary>The longest look-back for <see cref="GetRecentDrawingsAsync"/>, and the most drawings it returns.</summary>
     public const int MaxRecentDays = 31, MaxRecentDrawings = 200;
 
+    public const int MaxReasonLength = 500;
+
     public static string PayoutReference(long ticketId) => $"lottery:ticket:{ticketId}:payout";
+
+    public static string CorrectionReference(long ticketId, int resultVersion) => $"lottery:ticket:{ticketId}:correction:v{resultVersion}";
 
     public static int DigitCount(LotteryGameType gameType) => gameType == LotteryGameType.Pick4 ? 4 : 3;
 
@@ -63,13 +82,11 @@ public sealed class LotteryGradingService(
     public async Task<Result<GradingSummaryDto>> PostResultAsync(
         long drawingId, string? winningNumbers, string postedBy, CancellationToken ct)
     {
-        var drawing = await db.DrawingDetails.Include(d => d.LotteryGame).FirstOrDefaultAsync(d => d.Id == drawingId, ct);
+        var drawing = await LoadDrawingAsync(drawingId, ct);
         if (drawing is null)
             return Failure("Drawing not found.", "NOT_FOUND");
-
-        var digits = DigitCount(drawing.LotteryGame.GameType);
-        if (winningNumbers is null || winningNumbers.Length != digits || !winningNumbers.All(char.IsAsciiDigit))
-            return Failure($"A {drawing.LotteryGame.Name} result is {digits} digits (0-9), e.g. \"{new string('7', digits)}\".", "INVALID_REQUEST");
+        if (ValidateNumbers(drawing, winningNumbers) is { } invalid)
+            return Failure(invalid, "INVALID_REQUEST");
 
         var now = clock.GetUtcNow().UtcDateTime;
         if (drawing.DrawingDate > now)
@@ -78,6 +95,7 @@ public sealed class LotteryGradingService(
         if (drawing.WinningNumbers is null)
         {
             drawing.WinningNumbers = winningNumbers;
+            drawing.ResultVersion = 1;
             drawing.ResultPostedAt = now;
             drawing.ResultPostedBy = postedBy;
             try
@@ -97,16 +115,64 @@ public sealed class LotteryGradingService(
         {
             logger.LogWarning("Lottery drawing {DrawingId}: {PostedBy} posted {Attempted}, but {WinningNumbers} is already posted",
                 drawing.Id, postedBy, winningNumbers, drawing.WinningNumbers);
-            return Failure($"The result {drawing.WinningNumbers} is already posted for drawing {drawing.Name}; a posted result is not changed.",
+            return Failure($"The result {drawing.WinningNumbers} is already posted for drawing {drawing.Name}; an Admin can correct it.",
                 "RESULT_ALREADY_POSTED");
         }
 
         return Result<GradingSummaryDto>.Success(await GradeAsync(drawing, ct));
     }
 
+    public async Task<Result<GradingSummaryDto>> CorrectResultAsync(
+        long drawingId, string? winningNumbers, string? reason, string correctedBy, CancellationToken ct)
+    {
+        var drawing = await LoadDrawingAsync(drawingId, ct);
+        if (drawing is null)
+            return Failure("Drawing not found.", "NOT_FOUND");
+        if (ValidateNumbers(drawing, winningNumbers) is { } invalid)
+            return Failure(invalid, "INVALID_REQUEST");
+        reason = reason?.Trim();
+        if (string.IsNullOrEmpty(reason) || reason.Length > MaxReasonLength)
+            return Failure($"A reason is required (at most {MaxReasonLength} characters).", "INVALID_REQUEST");
+        if (drawing.WinningNumbers is null)
+            return Failure($"No result is posted for drawing {drawing.Name}; post it instead.", "RESULT_NOT_POSTED");
+        if (drawing.WinningNumbers == winningNumbers)
+            return Failure($"{winningNumbers} is already the result of drawing {drawing.Name}.", "INVALID_REQUEST");
+
+        var previous = drawing.WinningNumbers;
+        var now = clock.GetUtcNow().UtcDateTime;
+        drawing.WinningNumbers = winningNumbers;
+        drawing.ResultVersion++;
+        db.DrawingResultCorrections.Add(new DrawingResultCorrection
+        {
+            DrawingDetailId = drawing.Id,
+            ResultVersion = drawing.ResultVersion,
+            PreviousNumbers = previous,
+            NewNumbers = winningNumbers!,
+            Reason = reason,
+            CorrectedBy = correctedBy,
+            CorrectedAt = now
+        });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another correction (or the first post) changed the result meanwhile; nothing was saved.
+            db.ChangeTracker.Clear();
+            return Failure($"The result of drawing {drawing.Name} changed meanwhile; reload and try again.", "CONFLICT");
+        }
+
+        logger.LogWarning(
+            "Lottery drawing {DrawingId} ({DrawingName}) result corrected from {Previous} to {WinningNumbers} (version {Version}) by {CorrectedBy}: {Reason}",
+            drawing.Id, drawing.Name, previous, winningNumbers, drawing.ResultVersion, correctedBy, reason);
+
+        return Result<GradingSummaryDto>.Success(await GradeAsync(drawing, ct));
+    }
+
     public async Task<Result<GradingSummaryDto>> GradeDrawingAsync(long drawingId, CancellationToken ct)
     {
-        var drawing = await db.DrawingDetails.Include(d => d.LotteryGame).FirstOrDefaultAsync(d => d.Id == drawingId, ct);
+        var drawing = await LoadDrawingAsync(drawingId, ct);
         if (drawing is null)
             return Failure("Drawing not found.", "NOT_FOUND");
         if (drawing.WinningNumbers is null)
@@ -128,23 +194,40 @@ public sealed class LotteryGradingService(
                 d.Id, d.LotteryGame.Name, d.LotteryGame.GameType, d.Name, d.DrawingDate,
                 d.WinningNumbers, d.ResultPostedAt, d.ResultPostedBy,
                 d.Tickets.Count(),
-                d.Tickets.Count(t => t.Status == TicketStatus.Pending)))
+                d.Tickets.Count(t => t.Status == TicketStatus.Pending || t.GradedVersion < d.ResultVersion),
+                d.ResultVersion,
+                d.Corrections.OrderBy(c => c.ResultVersion)
+                    .Select(c => new ResultCorrectionDto(c.ResultVersion, c.PreviousNumbers, c.NewNumbers, c.Reason, c.CorrectedBy, c.CorrectedAt))
+                    .ToList()))
             .ToListAsync(ct);
+    }
+
+    private Task<DrawingDetail?> LoadDrawingAsync(long drawingId, CancellationToken ct) =>
+        db.DrawingDetails.Include(d => d.LotteryGame).FirstOrDefaultAsync(d => d.Id == drawingId, ct);
+
+    private static string? ValidateNumbers(DrawingDetail drawing, string? winningNumbers)
+    {
+        var digits = DigitCount(drawing.LotteryGame.GameType);
+        return winningNumbers is null || winningNumbers.Length != digits || !winningNumbers.All(char.IsAsciiDigit)
+            ? $"A {drawing.LotteryGame.Name} result is {digits} digits (0-9), e.g. \"{new string('7', digits)}\"."
+            : null;
     }
 
     private async Task<GradingSummaryDto> GradeAsync(DrawingDetail drawing, CancellationToken ct)
     {
         var winningNumbers = drawing.WinningNumbers!;
-        int graded = 0, winners = 0, awaitingPayout = 0;
-        decimal totalPaid = 0;
+        var version = drawing.ResultVersion;
+        var tally = new GradingTally();
         long afterTicketId = 0;
 
         while (true)
         {
-            // Keyset paging: a winner left pending (payout refused) is not read again in this run.
+            // Keyset paging: a ticket left as it was (ledger refused) is not read again in this run.
             var batch = await db.LotteryTickets
                 .Include(t => t.Picks)
-                .Where(t => t.DrawingDetailId == drawing.Id && t.Status == TicketStatus.Pending && t.Id > afterTicketId)
+                .Where(t => t.DrawingDetailId == drawing.Id
+                            && (t.Status == TicketStatus.Pending || t.GradedVersion < version)
+                            && t.Id > afterTicketId)
                 .OrderBy(t => t.Id)
                 .Take(GradingBatchSize)
                 .ToListAsync(ct);
@@ -153,31 +236,15 @@ public sealed class LotteryGradingService(
 
             foreach (var ticket in batch)
             {
-                var payout = TicketPayout(ticket.Picks, winningNumbers);
-                if (payout > 0)
-                {
-                    var credit = await ledger.CreditAsync(PayoutReference(ticket.Id), LedgerCustomer.ById(ticket.CustomerId),
-                        payout, LedgerEntryType.WagerSettlement,
-                        $"Lottery {drawing.Name} {drawing.DrawingDate:yyyy-MM-dd} win, ticket {ticket.Id}", ct);
-                    if (!credit.IsSuccess)
-                    {
-                        awaitingPayout++;
-                        logger.LogWarning(
-                            "Lottery ticket {TicketId} won {Payout:F2} but the payout was not accepted ({Outcome}: {Error}); it stays pending",
-                            ticket.Id, payout, credit.Outcome, credit.Error);
-                        continue;
-                    }
-                    winners++;
-                    totalPaid += payout;
-                }
+                var (changed, moneyMoved) = ticket.Status == TicketStatus.Pending
+                    ? await GradePendingAsync(ticket, drawing, winningNumbers, tally, ct)
+                    : await RegradeAsync(ticket, drawing, winningNumbers, tally, ct);
+                if (!changed) continue;
 
-                ticket.Status = payout > 0 ? TicketStatus.Won : TicketStatus.Lost;
-                ticket.Payout = payout;
+                ticket.GradedVersion = version;
                 ticket.GradedAt = clock.GetUtcNow().UtcDateTime;
-                graded++;
-
-                // Save each winner as soon as it is paid; losers are saved with the batch.
-                if (payout > 0) await db.SaveChangesAsync(ct);
+                // Save each ticket whose money moved as soon as the ledger accepted it; the rest with the batch.
+                if (moneyMoved) await db.SaveChangesAsync(ct);
             }
 
             await db.SaveChangesAsync(ct);
@@ -185,11 +252,85 @@ public sealed class LotteryGradingService(
         }
 
         logger.LogInformation(
-            "Lottery drawing {DrawingId} graded against {WinningNumbers}: {Graded} tickets, {Winners} winners, {TotalPaid:F2} paid, {AwaitingPayout} awaiting payout",
-            drawing.Id, winningNumbers, graded, winners, totalPaid, awaitingPayout);
+            "Lottery drawing {DrawingId} graded against {WinningNumbers} (version {Version}): {Graded} graded, {Winners} winners, {TotalPaid:F2} paid, " +
+            "{AwaitingPayout} awaiting payout, {Regraded} re-graded, {NetAdjustment:F2} adjusted, {AwaitingAdjustment} awaiting adjustment",
+            drawing.Id, winningNumbers, version, tally.Graded, tally.Winners, tally.TotalPaid,
+            tally.AwaitingPayout, tally.Regraded, tally.NetAdjustment, tally.AwaitingAdjustment);
 
-        return new GradingSummaryDto(drawing.Id, winningNumbers, graded, winners, totalPaid, awaitingPayout);
+        return new GradingSummaryDto(drawing.Id, winningNumbers, tally.Graded, tally.Winners, tally.TotalPaid, tally.AwaitingPayout,
+            version, tally.Regraded, tally.NetAdjustment, tally.AwaitingAdjustment);
+    }
+
+    /// <summary>A never-graded ticket: pay it if it won. Not changed when the payout was not accepted.</summary>
+    private async Task<(bool Changed, bool MoneyMoved)> GradePendingAsync(
+        LotteryTicket ticket, DrawingDetail drawing, string winningNumbers, GradingTally tally, CancellationToken ct)
+    {
+        var payout = TicketPayout(ticket.Picks, winningNumbers);
+        if (payout > 0)
+        {
+            var credit = await ledger.CreditAsync(PayoutReference(ticket.Id), LedgerCustomer.ById(ticket.CustomerId),
+                payout, LedgerEntryType.WagerSettlement,
+                $"Lottery {drawing.Name} {drawing.DrawingDate:yyyy-MM-dd} win, ticket {ticket.Id}", ct);
+            if (!credit.IsSuccess)
+            {
+                tally.AwaitingPayout++;
+                logger.LogWarning(
+                    "Lottery ticket {TicketId} won {Payout:F2} but the payout was not accepted ({Outcome}: {Error}); it stays pending",
+                    ticket.Id, payout, credit.Outcome, credit.Error);
+                return (false, false);
+            }
+            tally.Winners++;
+            tally.TotalPaid += payout;
+        }
+
+        ticket.Status = payout > 0 ? TicketStatus.Won : TicketStatus.Lost;
+        ticket.Payout = payout;
+        tally.Graded++;
+        return (true, payout > 0);
+    }
+
+    /// <summary>
+    /// A ticket graded under an earlier result: move the difference between its new and its old
+    /// payout. Not changed when the ledger did not accept the difference (it keeps its grading).
+    /// </summary>
+    private async Task<(bool Changed, bool MoneyMoved)> RegradeAsync(
+        LotteryTicket ticket, DrawingDetail drawing, string winningNumbers, GradingTally tally, CancellationToken ct)
+    {
+        var oldPayout = ticket.Payout ?? 0;
+        var newPayout = TicketPayout(ticket.Picks, winningNumbers);
+        var difference = newPayout - oldPayout;
+
+        if (difference != 0)
+        {
+            var reference = CorrectionReference(ticket.Id, drawing.ResultVersion);
+            var description = $"Lottery {drawing.Name} {drawing.DrawingDate:yyyy-MM-dd} result corrected to {winningNumbers}, ticket {ticket.Id}";
+            var customer = LedgerCustomer.ById(ticket.CustomerId);
+            var entry = difference > 0
+                ? await ledger.CreditAsync(reference, customer, difference, LedgerEntryType.WagerSettlement, description, ct)
+                : await ledger.DebitAsync(reference, customer, -difference, LedgerEntryType.WagerSettlement, description, ct);
+            if (!entry.IsSuccess)
+            {
+                tally.AwaitingAdjustment++;
+                logger.LogWarning(
+                    "Lottery ticket {TicketId}: the correction's {Difference:F2} was not accepted ({Outcome}: {Error}); it keeps its earlier grading",
+                    ticket.Id, difference, entry.Outcome, entry.Error);
+                return (false, false);
+            }
+            tally.NetAdjustment += difference;
+        }
+
+        var newStatus = newPayout > 0 ? TicketStatus.Won : TicketStatus.Lost;
+        if (newStatus != ticket.Status || difference != 0) tally.Regraded++;
+        ticket.Status = newStatus;
+        ticket.Payout = newPayout;
+        return (true, difference != 0);
     }
 
     private static Result<GradingSummaryDto> Failure(string error, string code) => Result<GradingSummaryDto>.Failure(error, code);
+
+    private sealed class GradingTally
+    {
+        public int Graded, Winners, AwaitingPayout, Regraded, AwaitingAdjustment;
+        public decimal TotalPaid, NetAdjustment;
+    }
 }

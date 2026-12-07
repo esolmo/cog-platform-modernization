@@ -54,6 +54,10 @@ namespace LotteryService.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<int>("ResultVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.Property<string>("TimeZoneId")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -69,6 +73,51 @@ namespace LotteryService.Migrations
                     b.HasIndex("LotteryGameId");
 
                     b.ToTable("DrawingDetails");
+                });
+
+            modelBuilder.Entity("LotteryService.Entities.DrawingResultCorrection", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CorrectedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CorrectedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<long>("DrawingDetailId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("NewNumbers")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)");
+
+                    b.Property<string>("PreviousNumbers")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("ResultVersion")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DrawingDetailId", "ResultVersion")
+                        .IsUnique();
+
+                    b.ToTable("DrawingResultCorrections");
                 });
 
             modelBuilder.Entity("LotteryService.Entities.LotteryGame", b =>
@@ -190,6 +239,9 @@ namespace LotteryService.Migrations
                     b.Property<DateTime?>("GradedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<int>("GradedVersion")
+                        .HasColumnType("int");
+
                     b.Property<decimal?>("Payout")
                         .HasColumnType("decimal(18,2)");
 
@@ -220,6 +272,17 @@ namespace LotteryService.Migrations
                     b.Navigation("LotteryGame");
                 });
 
+            modelBuilder.Entity("LotteryService.Entities.DrawingResultCorrection", b =>
+                {
+                    b.HasOne("LotteryService.Entities.DrawingDetail", "DrawingDetail")
+                        .WithMany("Corrections")
+                        .HasForeignKey("DrawingDetailId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("DrawingDetail");
+                });
+
             modelBuilder.Entity("LotteryService.Entities.LotteryPickEntry", b =>
                 {
                     b.HasOne("LotteryService.Entities.LotteryTicket", "Ticket")
@@ -244,6 +307,8 @@ namespace LotteryService.Migrations
 
             modelBuilder.Entity("LotteryService.Entities.DrawingDetail", b =>
                 {
+                    b.Navigation("Corrections");
+
                     b.Navigation("Tickets");
                 });
 

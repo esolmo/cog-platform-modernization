@@ -17,6 +17,7 @@ vi.mock('../api/lottery', () => ({
     getRecentResults: vi.fn(),
     postResult: vi.fn(),
     gradeDrawing: vi.fn(),
+    correctResult: vi.fn(),
   },
 }));
 const api = vi.mocked(lotteryApiModule.lotteryApi);
@@ -51,6 +52,7 @@ function drawing(overrides: Partial<DrawingResult> = {}): DrawingResult {
   return {
     id: 5, gameName: 'Pick 3', gameType: 'Pick3', name: 'Midday', drawingDate: '2026-06-01T16:00:00Z',
     winningNumbers: null, resultPostedAt: null, resultPostedBy: null, ticketCount: 4, pendingTicketCount: 4,
+    resultVersion: 0, corrections: [],
     ...overrides,
   };
 }
@@ -103,6 +105,54 @@ describe('login', () => {
   });
 });
 
+describe('result corrections', () => {
+  const posted = () => drawing({ winningNumbers: '123', resultVersion: 1, resultPostedBy: 'lotterymgr1', pendingTicketCount: 0 });
+
+  it('are offered to an Admin only', async () => {
+    useAuthStore.getState().login('a', 'r', 'lotterymgr1', ['LotteryManager']);
+    api.getRecentResults.mockResolvedValue([posted()]);
+    renderAt('/results');
+
+    expect(await screen.findByTestId('posted-result')).toHaveTextContent('1-2-3');
+    expect(screen.queryByRole('button', { name: 'Correct result' })).not.toBeInTheDocument();
+  });
+
+  it('need new digits and a reason, then show what was re-graded', async () => {
+    useAuthStore.getState().login('a', 'r', 'admin', ['Admin']);
+    api.getRecentResults.mockResolvedValue([posted()]);
+    api.correctResult.mockResolvedValue({
+      drawingId: 5, winningNumbers: '456', ticketsGraded: 0, winners: 0, totalPaid: 0, ticketsAwaitingPayout: 0,
+      resultVersion: 2, ticketsRegraded: 2, netAdjustment: -50, ticketsAwaitingAdjustment: 1,
+    });
+    renderAt('/results');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Correct result' }));
+    const submit = screen.getByRole('button', { name: 'Correct and re-grade' });
+    await userEvent.type(screen.getByLabelText('Correct numbers (3 digits)'), '123');
+    await userEvent.type(screen.getByLabelText('Reason'), 'typo');
+    expect(submit).toBeDisabled();   // the same digits as posted
+
+    await userEvent.clear(screen.getByLabelText('Correct numbers (3 digits)'));
+    await userEvent.type(screen.getByLabelText('Correct numbers (3 digits)'), '456');
+    await userEvent.click(submit);
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '0 tickets graded, 0 winners paid $0.00; 2 re-graded, net -$50.00; 1 awaiting adjustment. Grade again later.');
+    expect(api.correctResult).toHaveBeenCalledWith(5, '456', 'typo');
+  });
+
+  it('are listed under the result', async () => {
+    useAuthStore.getState().login('a', 'r', 'lotterymgr1', ['LotteryManager']);
+    api.getRecentResults.mockResolvedValue([{
+      ...posted(), winningNumbers: '456', resultVersion: 2,
+      corrections: [{ resultVersion: 2, previousNumbers: '123', newNumbers: '456', reason: 'typo', correctedBy: 'admin', correctedAt: '2026-06-01T17:00:00Z' }],
+    }]);
+    renderAt('/results');
+
+    expect(await screen.findByRole('list', { name: 'Corrections' })).toHaveTextContent(/Corrected from 123 to 456 by admin .*: typo/);
+  });
+});
+
 describe('results screen', () => {
   it('is only for Admin and LotteryManager', () => {
     expect(canManageResults(['LotteryManager'])).toBe(true);
@@ -118,7 +168,7 @@ describe('results screen', () => {
   it('posts a result only after it is confirmed, then shows the grading', async () => {
     useAuthStore.getState().login('a', 'r', 'lotterymgr1', ['LotteryManager']);
     api.getRecentResults.mockResolvedValue([drawing()]);
-    api.postResult.mockResolvedValue({ drawingId: 5, winningNumbers: '123', ticketsGraded: 4, winners: 1, totalPaid: 100, ticketsAwaitingPayout: 0 });
+    api.postResult.mockResolvedValue({ drawingId: 5, winningNumbers: '123', ticketsGraded: 4, winners: 1, totalPaid: 100, ticketsAwaitingPayout: 0, resultVersion: 1, ticketsRegraded: 0, netAdjustment: 0, ticketsAwaitingAdjustment: 0 });
     renderAt('/results');
 
     const input = await screen.findByLabelText('Winning numbers (3 digits)');
