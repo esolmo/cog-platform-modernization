@@ -10,6 +10,8 @@ import {
 } from '@tanstack/react-table';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { reportsApi, WagerActivityRow } from '../api/reports';
+import { readSession } from '../lib/session';
+import { reportErrorMessage } from '../lib/reportError';
 import { format, subDays } from 'date-fns';
 
 const columnHelper = createColumnHelper<WagerActivityRow>();
@@ -31,7 +33,11 @@ const columns = [
 ];
 
 export default function WagersReport() {
-  const [loginId, setLoginId] = useState('');
+  // An agent may read only its own login's activity: start from it.
+  const [loginId, setLoginId] = useState(() => {
+    const session = readSession();
+    return session?.userType === 'Agent' ? session.loginName : '';
+  });
   const [from, setFrom] = useState(format(subDays(new Date(), 7), 'yyyy-MM-dd'));
   const [to, setTo] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [submitted, setSubmitted] = useState(false);
@@ -113,7 +119,7 @@ export default function WagersReport() {
 
       {error && (
         <div className="p-4 bg-red-100 text-red-700 rounded-lg border border-red-200 text-sm">
-          Failed to load report.
+          {reportErrorMessage(error, 'Failed to load report.')}
         </div>
       )}
 

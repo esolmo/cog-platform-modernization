@@ -210,6 +210,32 @@ public class ReportsIntegrationTests : IAsyncLifetime
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [Theory]
+    [InlineData(CogRoles.Supervisor)]
+    [InlineData(CogRoles.SuperAdmin)]
+    public async Task SupervisorAndSuperAdmin_ReviewEveryReport(string role)
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            _factory.GenerateTestJwt(loginName: role.ToLowerInvariant() + "1", role: role));
+
+        (await client.GetAsync("/api/reports/packages")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/api/reports/agents?agentId=1&search=a")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/api/reports/wagers?loginId=agent1&from=2026-01-01&to=2026-01-31"))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task MasterAgentToken_ReadsItsOwnHierarchy()
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            _factory.GenerateTestJwt(loginName: "master40", userType: "Agent", role: CogRoles.MasterAgent, domainId: 40));
+
+        (await client.GetAsync("/api/reports/customers?agentId=40&search=a")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/api/reports/packages")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     [Fact]
     public async Task CustomerToken_IsForbiddenEvenWithReportsPermission()
     {

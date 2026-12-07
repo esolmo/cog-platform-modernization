@@ -2,11 +2,9 @@ import { test, expect, Page } from '@playwright/test'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 //
-// reports-ui has no login page of its own — it reads a bare "accessToken" out of
-// localStorage (see src/api/reports.ts) and assumes something else (another app
-// sharing the same origin/session) already put a valid JWT there. There's no such
-// flow in local dev, so this spec authenticates directly against auth-service and
-// seeds the token into this page's origin before navigating anywhere.
+// reports-ui keeps the access token in localStorage ("accessToken", see src/lib/session.ts).
+// Most tests sign in directly against auth-service and seed the token before navigating;
+// the sign-in tests below go through the login page itself.
 
 async function loginAs(page: Page, username = 'admin', password = 'Admin123!') {
   const authRes = await page.request.post('http://localhost:5010/api/auth/login', {
@@ -18,6 +16,33 @@ async function loginAs(page: Page, username = 'admin', password = 'Admin123!') {
     window.localStorage.setItem('accessToken', token as string)
   }, accessToken)
 }
+
+// ── Sign-in ──────────────────────────────────────────────────────────────────────
+
+test.describe('Sign-in', () => {
+  test('a visitor without a token is sent to the login page, signs in and out', async ({ page }) => {
+    await page.goto('/wagers')
+    await expect(page).toHaveURL('/login')
+
+    await page.getByLabel('Login').fill('admin')
+    await page.getByLabel('Password').fill('Admin123!')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page).toHaveURL('/wagers')
+    await expect(page.getByTestId('signed-in-as')).toHaveText('admin')
+
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page).toHaveURL('/login')
+  })
+
+  // An unknown login, so the failed attempt counts toward no real login's lockout.
+  test('a wrong login or password is refused', async ({ page }) => {
+    await page.goto('/login')
+    await page.getByLabel('Login').fill('no-such-login')
+    await page.getByLabel('Password').fill('not-the-password')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page.getByRole('alert')).toHaveText('Wrong login or password.')
+  })
+})
 
 // ── Navigation & layout ──────────────────────────────────────────────────────────
 
