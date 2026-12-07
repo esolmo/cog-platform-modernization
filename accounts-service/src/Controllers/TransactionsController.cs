@@ -14,7 +14,7 @@ public class TransactionsController(ITransactionService transactionService, IAcc
     private CogPrincipal Caller => User.ToCogPrincipal();
 
     [HttpPost]
-    [Authorize(Roles = "Admin,MasterAgent,Agent")]
+    [Authorize(Roles = "Admin,MasterAgent,Agent,SubAgent")]
     public async Task<IActionResult> CreateTransaction(
         [FromBody] CreateTransactionRequest request, CancellationToken ct)
     {
@@ -36,7 +36,7 @@ public class TransactionsController(ITransactionService transactionService, IAcc
     }
 
     [HttpPost("batch")]
-    [Authorize(Roles = "Admin,MasterAgent,Agent")]
+    [Authorize(Roles = "Admin,MasterAgent,Agent,SubAgent")]
     public async Task<IActionResult> CreateBatch(
         [FromBody] BatchCreateTransactionRequest request, CancellationToken ct)
     {
