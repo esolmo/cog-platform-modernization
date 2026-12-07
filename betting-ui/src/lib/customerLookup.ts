@@ -1,13 +1,12 @@
 import { isAxiosError } from 'axios'
+import { isNotFound } from './apiError'
+
+/** Re-exported for callers that already import from here. */
+export { isNotFound }
 
 /** A login made only of digits is looked up as an id first, then as a login. */
 export function isCustomerId(text: string): boolean {
   return /^[1-9]\d{0,8}$/.test(text)
-}
-
-/** Whether a request failed with 404. */
-export function isNotFound(error: unknown): boolean {
-  return isAxiosError(error) && error.response?.status === 404
 }
 
 /** Whether a lookup failed because no visible customer has that login or id. */

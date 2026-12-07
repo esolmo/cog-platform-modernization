@@ -40,7 +40,11 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
-      exclude: ['node_modules/', 'src/test/'],
+      include: ['src/**'],
+      // main.tsx only mounts <App /> into the page.
+      exclude: ['src/test/**', 'src/main.tsx', 'src/types/**', 'src/**/*.d.ts'],
+      // CI fails below these (npm run test:coverage).
+      thresholds: { lines: 90, statements: 90, functions: 90, branches: 90 },
     },
   },
 })

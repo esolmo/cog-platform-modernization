@@ -85,11 +85,21 @@ export function GamesManagerPage(): React.ReactElement {
   })
 
   const handleSave = async (data: CreateGameRequest | UpdateGameRequest): Promise<void> => {
-    if (editGame) {
-      await updateMutation.mutateAsync({ id: editGame.id, req: data as UpdateGameRequest })
-    } else {
-      await createMutation.mutateAsync(data as CreateGameRequest)
+    try {
+      if (editGame) {
+        await updateMutation.mutateAsync({ id: editGame.id, req: data as UpdateGameRequest })
+      } else {
+        await createMutation.mutateAsync(data as CreateGameRequest)
+      }
+    } catch {
+      // onError has set the message; the modal stays open to show it.
     }
+  }
+
+  const openModal = (game: Game | null): void => {
+    setEditGame(game)
+    setError(null)
+    setShowModal(true)
   }
 
   const games = gamesQuery.data?.items ?? []
@@ -106,7 +116,7 @@ export function GamesManagerPage(): React.ReactElement {
         {canManageGames && (
           <button
             type="button"
-            onClick={() => { setEditGame(null); setShowModal(true) }}
+            onClick={() => openModal(null)}
             className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700"
           >
             + New Game
@@ -114,8 +124,8 @@ export function GamesManagerPage(): React.ReactElement {
         )}
       </div>
 
-      {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
+      {error && !showModal && (
+        <div role="alert" className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
           {error}
         </div>
       )}
@@ -123,6 +133,7 @@ export function GamesManagerPage(): React.ReactElement {
       {/* Filters */}
       <div className="flex gap-4 mb-4">
         <select
+          aria-label="Sport"
           value={sportFilter ?? ''}
           onChange={e => { setSportFilter(e.target.value ? Number(e.target.value) : undefined); setPage(1) }}
           className="border rounded-md px-3 py-2 text-sm"
@@ -131,6 +142,7 @@ export function GamesManagerPage(): React.ReactElement {
           {sports.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <select
+          aria-label="Status"
           value={statusFilter}
           onChange={e => { setStatusFilter(e.target.value as GameStatus | ''); setPage(1) }}
           className="border rounded-md px-3 py-2 text-sm"
@@ -143,6 +155,8 @@ export function GamesManagerPage(): React.ReactElement {
       <div className="bg-white rounded-lg shadow overflow-hidden">
         {gamesQuery.isLoading ? (
           <div className="p-8 text-center text-gray-400">Loading…</div>
+        ) : gamesQuery.isError ? (
+          <div className="p-8 text-center text-red-600">Could not load the games.</div>
         ) : filteredGames.length === 0 ? (
           <div className="p-8 text-center text-gray-400">No games found.</div>
         ) : (
@@ -209,7 +223,7 @@ export function GamesManagerPage(): React.ReactElement {
                       {canManageGames && game.status === 'Upcoming' && (
                         <button
                           type="button"
-                          onClick={() => { setEditGame(game); setShowModal(true) }}
+                          onClick={() => openModal(game)}
                           className="text-xs px-2 py-1 rounded border hover:bg-gray-50"
                         >
                           Edit
@@ -265,8 +279,9 @@ export function GamesManagerPage(): React.ReactElement {
         <GameFormModal
           game={editGame}
           sports={sports}
+          error={error}
           onSave={handleSave}
-          onClose={() => { setShowModal(false); setEditGame(null) }}
+          onClose={() => { setShowModal(false); setEditGame(null); setError(null) }}
         />
       )}
     </div>

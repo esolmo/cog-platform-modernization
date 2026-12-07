@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
+import { isAxiosError } from 'axios'
 import { apiClient } from '@/api/client'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -76,7 +77,11 @@ export function LoginPage(): React.ReactElement {
           </div>
 
           {mutation.isError && (
-            <p className="text-xs text-red-600 text-center">Invalid credentials. Please try again.</p>
+            <p role="alert" className="text-xs text-red-600 text-center">
+              {isAxiosError(mutation.error) && mutation.error.response?.status === 401
+                ? 'Invalid credentials. Please try again.'
+                : 'Could not sign in right now. Please try again.'}
+            </p>
           )}
 
           <button

@@ -13,12 +13,13 @@ export function SportSelectionPage(): React.ReactElement {
 
   if (isLoading) return <div className="p-8 text-center">Loading sports...</div>
   if (isError) return <div className="p-8 text-center text-red-600">Failed to load sports. Please try again.</div>
+  if (!sports?.length) return <div className="p-8 text-center text-gray-500">No sports are open for betting.</div>
 
   return (
     <div className="p-6">
       <h1 className="text-2xl font-bold text-gray-900 mb-6">Select Sport</h1>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
-        {sports?.map((sport) => (
+        {sports.map((sport) => (
           <Link
             key={sport.id}
             to={`/sports/${sport.id}/games`}
