@@ -48,6 +48,27 @@ public class DrawingsController(ILotteryGradingService grading) : ControllerBase
         return ToResponse(await grading.PostResultAsync(id, request.WinningNumbers, caller.AuditName, ct));
     }
 
+    /// <summary>
+    /// Corrects a posted result (Admin only: winnings already paid are taken back). Records the
+    /// previous and new digits, the reason and who corrected it, then re-grades every ticket and
+    /// credits or debits the difference in its payout.
+    /// </summary>
+    [HttpPut("{id:long}/result/correction")]
+    [ProducesResponseType<GradingSummaryDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> CorrectResult(long id, [FromBody] CorrectResultRequest request, CancellationToken ct)
+    {
+        var caller = User.ToCogPrincipal();
+        if (!caller.HasUnrestrictedAccess)
+            return Problem(title: "Only an Admin can correct a posted result.", statusCode: StatusCodes.Status403Forbidden);
+
+        return ToResponse(await grading.CorrectResultAsync(id, request.WinningNumbers, request.Reason, caller.AuditName, ct));
+    }
+
     /// <summary>Grades the drawing's pending tickets again, e.g. winners whose payout accounts-service refused.</summary>
     [HttpPost("{id:long}/grade")]
     [ProducesResponseType<GradingSummaryDto>(StatusCodes.Status200OK)]
@@ -75,7 +96,7 @@ public class DrawingsController(ILotteryGradingService grading) : ControllerBase
         return result.ErrorCode switch
         {
             "NOT_FOUND"             => NotFound(body),
-            "RESULT_ALREADY_POSTED" => Conflict(body),
+            "RESULT_ALREADY_POSTED" or "CONFLICT" => Conflict(body),
             "DRAWING_NOT_HELD" or "RESULT_NOT_POSTED" => UnprocessableEntity(body),
             _                       => BadRequest(body)
         };

@@ -65,7 +65,20 @@ export interface DrawingResult {
   resultPostedAt: string | null;
   resultPostedBy: string | null;
   ticketCount: number;
+  /** Tickets not graded yet, or not yet re-graded after a correction. */
   pendingTicketCount: number;
+  /** 0 before a result, 1 once posted, +1 per correction. */
+  resultVersion: number;
+  corrections: ResultCorrection[];
+}
+
+export interface ResultCorrection {
+  resultVersion: number;
+  previousNumbers: string;
+  newNumbers: string;
+  reason: string;
+  correctedBy: string;
+  correctedAt: string;
 }
 
 export interface GradingSummary {
@@ -75,6 +88,13 @@ export interface GradingSummary {
   winners: number;
   totalPaid: number;
   ticketsAwaitingPayout: number;
+  resultVersion: number;
+  /** Graded tickets whose status or payout a correction changed. */
+  ticketsRegraded: number;
+  /** Credited minus taken back by those changes. */
+  netAdjustment: number;
+  /** Tickets whose change the ledger refused; they keep their earlier grading until graded again. */
+  ticketsAwaitingAdjustment: number;
 }
 
 export interface LotteryGame {
@@ -150,6 +170,8 @@ export const lotteryApi = {
     api.get<DrawingResult[]>('/lottery/drawings/results', { params: { days } }).then((r) => r.data),
   postResult: (drawingId: number, winningNumbers: string) =>
     api.put<GradingSummary>(`/lottery/drawings/${drawingId}/result`, { winningNumbers }).then((r) => r.data),
+  correctResult: (drawingId: number, winningNumbers: string, reason: string) =>
+    api.put<GradingSummary>(`/lottery/drawings/${drawingId}/result/correction`, { winningNumbers, reason }).then((r) => r.data),
   gradeDrawing: (drawingId: number) =>
     api.post<GradingSummary>(`/lottery/drawings/${drawingId}/grade`).then((r) => r.data),
   getGames: () => api.get<LotteryGame[]>('/lottery/games').then((r) => r.data),

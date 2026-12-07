@@ -12,9 +12,12 @@ public class DrawingDetail
 
     /// <summary>
     /// The drawn digits in order ("123" for Pick 3, "1234" for Pick 4), or null until the result
-    /// is posted. Once posted it never changes: tickets are paid from it.
+    /// is posted. Tickets are paid from it; only an Admin correction changes it afterwards.
     /// </summary>
     public string? WinningNumbers { get; set; }
+
+    /// <summary>0 before a result is posted, 1 for the posted result, +1 for each correction.</summary>
+    public int ResultVersion { get; set; }
 
     /// <summary>When the result was posted (UTC).</summary>
     public DateTime? ResultPostedAt { get; set; }
@@ -24,4 +27,5 @@ public class DrawingDetail
 
     public LotteryGame LotteryGame { get; set; } = null!;
     public ICollection<LotteryTicket> Tickets { get; set; } = new List<LotteryTicket>();
+    public ICollection<DrawingResultCorrection> Corrections { get; set; } = new List<DrawingResultCorrection>();
 }

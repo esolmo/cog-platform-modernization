@@ -57,13 +57,28 @@ public record PostResultRequest(string WinningNumbers);
 /// Winning tickets left pending because accounts-service did not accept the payout; grade the
 /// drawing again to retry them (the payout reference makes a retry safe).
 /// </param>
+/// <param name="TicketsRegraded">Graded tickets whose status or payout a correction changed.</param>
+/// <param name="NetAdjustment">Credited minus taken back by those changes.</param>
+/// <param name="TicketsAwaitingAdjustment">
+/// Tickets whose change accounts-service did not accept (e.g. not enough credit to take winnings
+/// back); they keep their previous grading until graded again.
+/// </param>
 public record GradingSummaryDto(
     long DrawingId,
     string WinningNumbers,
     int TicketsGraded,
     int Winners,
     decimal TotalPaid,
-    int TicketsAwaitingPayout);
+    int TicketsAwaitingPayout,
+    int ResultVersion = 1,
+    int TicketsRegraded = 0,
+    decimal NetAdjustment = 0,
+    int TicketsAwaitingAdjustment = 0);
+
+/// <summary>An Admin's correction of a posted result.</summary>
+public record CorrectResultRequest(string WinningNumbers, string Reason);
+
+public record ResultCorrectionDto(int ResultVersion, string PreviousNumbers, string NewNumbers, string Reason, string CorrectedBy, DateTime CorrectedAt);
 
 /// <summary>A drawing that has taken place, with its result (if posted) and its tickets' grading.</summary>
 public record DrawingResultDto(
@@ -76,7 +91,9 @@ public record DrawingResultDto(
     DateTime? ResultPostedAt,
     string? ResultPostedBy,
     int TicketCount,
-    int PendingTicketCount);
+    int PendingTicketCount,
+    int ResultVersion,
+    List<ResultCorrectionDto> Corrections);
 
 public record PurchaseSummaryDto(
     string User,

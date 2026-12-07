@@ -31,6 +31,12 @@ public class LotteryTicket
     /// <summary>When the ticket was graded (UTC).</summary>
     public DateTime? GradedAt { get; set; }
 
+    /// <summary>
+    /// The drawing result version <see cref="Status"/> and <see cref="Payout"/> reflect (0 while
+    /// pending). Lower than the drawing's version after a correction, until the ticket is re-graded.
+    /// </summary>
+    public int GradedVersion { get; set; }
+
     public DrawingDetail DrawingDetail { get; set; } = null!;
     public ICollection<LotteryPickEntry> Picks { get; set; } = new List<LotteryPickEntry>();
 }
