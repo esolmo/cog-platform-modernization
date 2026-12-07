@@ -11,7 +11,7 @@ import type { CreateWagerRequest } from '@/types/betting'
 
 export function WagerConfirmationPage(): React.ReactElement {
   const navigate = useNavigate()
-  const { customerId, wagerType, riskAmount, teaserId, continueOnPush, items, clearDraft } = useWagerDraftStore()
+  const { customerId, customerLoginName, wagerType, riskAmount, teaserId, continueOnPush, items, clearDraft } = useWagerDraftStore()
   const idempotencyKey = useRef(uuidv4())
   // A plain ref (not React state) so it's immediately visible on the very next render,
   // even one triggered synchronously by clearDraft() before this component's own
@@ -67,8 +67,10 @@ export function WagerConfirmationPage(): React.ReactElement {
 
       <div className="rounded-lg border border-gray-200 bg-white p-4 mb-6 space-y-3">
         <div className="flex justify-between text-sm">
-          <span className="text-gray-500">Customer ID</span>
-          <span className="font-medium">{customerId}</span>
+          <span className="text-gray-500">Customer</span>
+          <span className="font-medium" data-testid="customer">
+            {customerLoginName ? `${customerLoginName} (#${customerId})` : customerId}
+          </span>
         </div>
         <div className="flex justify-between text-sm">
           <span className="text-gray-500">Wager Type</span>

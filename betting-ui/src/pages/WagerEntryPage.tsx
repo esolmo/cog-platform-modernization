@@ -1,11 +1,14 @@
 'use strict'
 
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { bettingApi } from '@/api/bettingApi'
+import { customerLookupError } from '@/lib/customerLookup'
+import type { CustomerSummary } from '@/types/betting'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 
 /** The wager types that can be placed. */
@@ -13,7 +16,7 @@ const PLACEABLE_WAGER_TYPES = ['Straight', 'Parlay', 'Teaser', 'IfBet', 'Reverse
 
 const schema = z
   .object({
-    customerId: z.coerce.number().positive('Customer ID is required'),
+    customer: z.string().trim().min(1, 'Enter the customer login or ID').max(100, 'That is not a customer login'),
     riskAmount: z.coerce
       .number()
       .positive('Amount must be positive')
@@ -29,6 +32,16 @@ const schema = z
 
 type FormValues = z.infer<typeof schema>
 
+/** One cache entry per text typed, shared by the lookup shown and the one made on submit. */
+function customerQuery(text: string): {
+  queryKey: readonly [string, string]
+  queryFn: () => Promise<CustomerSummary>
+  retry: false
+  staleTime: number
+} {
+  return { queryKey: ['customer', text] as const, queryFn: () => bettingApi.findCustomer(text), retry: false, staleTime: 30_000 }
+}
+
 /** A reverse of n plays is every ordered pair played as an if-bet: n·(n−1) bets. */
 function reverseHelp(plays: number): string {
   const bets = plays * (plays - 1)
@@ -37,6 +50,7 @@ function reverseHelp(plays: number): string {
 
 export function WagerEntryPage(): React.ReactElement {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { items, setCustomer, setRiskAmount, setWagerType, setTeaserId, setContinueOnPush, removeItem } =
     useWagerDraftStore()
 
@@ -52,8 +66,10 @@ export function WagerEntryPage(): React.ReactElement {
   })
 
   const wagerType = watch('wagerType')
-  const enteredCustomerId = Number(watch('customerId'))
-  const teaserCustomerId = Number.isInteger(enteredCustomerId) && enteredCustomerId > 0 ? enteredCustomerId : null
+  // The customer is opened when the field is left (legacy BetMaker "open customer").
+  const [openedText, setOpenedText] = useState<string | null>(null)
+  const opened = useQuery({ ...customerQuery(openedText ?? ''), enabled: openedText !== null })
+  const teaserCustomerId = opened.data?.id ?? null
   // Only the teasers offered to this customer (its own list, or the base offering).
   const teasers = useQuery({
     queryKey: ['customerTeasers', teaserCustomerId],
@@ -69,12 +85,23 @@ export function WagerEntryPage(): React.ReactElement {
           ? 'No teasers are offered to this customer'
           : 'Pick a teaser'
 
-  const onSubmit = (values: FormValues): void => {
+  const onSubmit = async (values: FormValues): Promise<void> => {
     if (values.wagerType === 'Teaser' && items.some((i) => i.itemType !== 'Spread' && i.itemType !== 'Total')) {
       setError('wagerType', { message: 'Only spread and total plays can be teased.' })
       return
     }
-    setCustomer(values.customerId)
+    let customer: CustomerSummary
+    try {
+      customer = await queryClient.fetchQuery(customerQuery(values.customer))
+    } catch (error) {
+      setError('customer', { message: customerLookupError(error) })
+      return
+    }
+    if (!customer.canWager) {
+      setError('customer', { message: `${customer.loginName} cannot wager (${customer.status}).` })
+      return
+    }
+    setCustomer(customer.id, customer.loginName)
     setRiskAmount(String(values.riskAmount))
     setWagerType(values.wagerType)
     setTeaserId(values.wagerType === 'Teaser' ? (values.teaserId ?? null) : null)
@@ -120,14 +147,28 @@ export function WagerEntryPage(): React.ReactElement {
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div>
-          <label htmlFor="customerId" className="block text-sm font-medium text-gray-700">Customer ID</label>
+          <label htmlFor="customer" className="block text-sm font-medium text-gray-700">Customer (login or ID)</label>
           <input
-            id="customerId"
-            type="number"
-            {...register('customerId')}
+            id="customer"
+            type="text"
+            autoComplete="off"
+            {...register('customer', {
+              onBlur: (event: React.FocusEvent<HTMLInputElement>) => {
+                const text = event.target.value.trim()
+                setOpenedText(text === '' ? null : text)
+              },
+            })}
             className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
           />
-          {errors.customerId && <p className="mt-1 text-xs text-red-600">{errors.customerId.message}</p>}
+          {errors.customer ? (
+            <p className="mt-1 text-xs text-red-600">{errors.customer.message}</p>
+          ) : opened.isError ? (
+            <p className="mt-1 text-xs text-red-600">{customerLookupError(opened.error)}</p>
+          ) : opened.data ? (
+            <p className="mt-1 text-xs text-gray-600" data-testid="opened-customer">
+              {opened.data.loginName} (#{opened.data.id}) · {opened.data.canWager ? opened.data.status : `cannot wager (${opened.data.status})`}
+            </p>
+          ) : null}
         </div>
 
         <div>

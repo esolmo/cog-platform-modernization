@@ -102,10 +102,21 @@ export interface WagerItem {
 
 export type WagerItemStatus = 'Pending' | 'Won' | 'Lost' | 'Push' | 'NoAction'
 
+/** A customer a wager can be taken for (ids are accounts-service ids). */
+export interface CustomerSummary {
+  id: number
+  loginName: string
+  agentId: number
+  status: string
+  canWager: boolean
+}
+
 export interface Wager {
   id: number
   customerId: number
   customerLoginName: string
+  /** The login that placed the wager: the customer, its agent or a ticket writer. */
+  placedBy: string | null
   wagerType: WagerType
   status: WagerStatus
   riskAmount: number

@@ -6,8 +6,11 @@ import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 
 const bettingLinks = [
   { to: '/sports',         label: 'Sports' },
-  { to: '/wagers/pending', label: 'Pending Wagers' },
 ]
+
+/** Pending wagers are listed per agent: ticket writers and lines managers have no agent. */
+const pendingLink = { to: '/wagers/pending', label: 'Pending Wagers' }
+const PENDING_ROLES = new Set(['Admin', 'MasterAgent', 'Agent', 'SubAgent'])
 
 const adminLinks = [
   { to: '/admin/games',  label: 'Games Manager' },
@@ -21,6 +24,7 @@ export function MainLayout(): React.ReactElement {
   const { loginName, logout, roles } = useAuthStore()
   const itemCount = useWagerDraftStore((s) => s.items.length)
   const isAdmin = roles.some(r => ADMIN_ROLES.has(r))
+  const links = roles.some(r => PENDING_ROLES.has(r)) ? [...bettingLinks, pendingLink] : bettingLinks
 
   const handleLogout = (): void => {
     logout()
@@ -38,7 +42,7 @@ export function MainLayout(): React.ReactElement {
           )}
         </div>
         <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
-          {bettingLinks.map(({ to, label }) => (
+          {links.map(({ to, label }) => (
             <NavLink
               key={to}
               to={to}

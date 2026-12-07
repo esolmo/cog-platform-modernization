@@ -81,7 +81,7 @@ test.describe('Betting flow — happy path', () => {
     await expect(page).toHaveURL('/wager/new')
     await expect(page.getByRole('heading', { name: 'Create Wager' })).toBeVisible()
     await expect(page.getByText('Selected Plays')).toBeVisible()
-    await expect(page.getByLabel('Customer ID')).toBeVisible()
+    await expect(page.getByLabel('Customer (login or ID)')).toBeVisible()
   })
 
   test('submitting a valid wager reaches the confirmation step and posts it', async ({ page }) => {
@@ -89,7 +89,7 @@ test.describe('Betting flow — happy path', () => {
     await page.getByTestId('sport-card').first().click()
     await page.getByTestId('line-button').first().click()
 
-    await page.getByLabel('Customer ID').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
+    await page.getByLabel('Customer (login or ID)').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
     await page.getByLabel('Risk Amount ($)').fill('110')
     await page.getByRole('button', { name: 'Review Wager' }).click()
 
@@ -108,7 +108,7 @@ test.describe('Betting flow — happy path', () => {
     await page.goto('/sports')
     await page.getByTestId('sport-card').first().click()
     await page.getByTestId('line-button').first().click()
-    await page.getByLabel('Customer ID').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
+    await page.getByLabel('Customer (login or ID)').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
     await page.getByLabel('Risk Amount ($)').fill('110')
     await page.getByRole('button', { name: 'Review Wager' }).click()
     await expect(page).toHaveURL('/wager/confirm')
@@ -130,20 +130,20 @@ test.describe('Wager entry — validation', () => {
     await expect(page.getByText(/no games selected/i)).toBeVisible()
   })
 
-  test('submit with no customer ID shows validation error', async ({ page }) => {
+  test('submit with no customer shows validation error', async ({ page }) => {
     await page.goto('/sports')
     await page.getByTestId('sport-card').first().click()
     await page.getByTestId('line-button').first().click()
     await page.getByLabel('Risk Amount ($)').fill('110')
     await page.getByRole('button', { name: 'Review Wager' }).click()
-    await expect(page.getByText('Customer ID is required')).toBeVisible()
+    await expect(page.getByText('Enter the customer login or ID')).toBeVisible()
   })
 
   test('submit with risk above maximum shows error', async ({ page }) => {
     await page.goto('/sports')
     await page.getByTestId('sport-card').first().click()
     await page.getByTestId('line-button').first().click()
-    await page.getByLabel('Customer ID').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
+    await page.getByLabel('Customer (login or ID)').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
     await page.getByLabel('Risk Amount ($)').fill('999999')
     await page.getByRole('button', { name: 'Review Wager' }).click()
     await expect(page.getByText(/exceeds maximum/i)).toBeVisible()

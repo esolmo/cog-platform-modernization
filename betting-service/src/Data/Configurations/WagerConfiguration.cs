@@ -19,6 +19,7 @@ public class WagerConfiguration : IEntityTypeConfiguration<Wager>
         builder.Property(w => w.IdempotencyKey).HasMaxLength(100);
         builder.Property(w => w.CustomerLoginName).HasMaxLength(100).IsRequired();
         builder.Property(w => w.GradedBy).HasMaxLength(100);
+        builder.Property(w => w.PlacedBy).HasMaxLength(100);
 
         // The teaser's terms as accepted, one JSON column (null for other wager types).
         builder.OwnsOne(w => w.Teaser, teaser =>

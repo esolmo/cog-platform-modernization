@@ -538,6 +538,10 @@ namespace BettingService.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("PlacedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<decimal>("RiskAmount")
                         .HasColumnType("decimal(18,2)");
 

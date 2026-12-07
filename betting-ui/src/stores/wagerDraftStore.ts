@@ -15,6 +15,8 @@ export interface WagerDraftItem {
 
 interface WagerDraftState {
   customerId: number | null
+  /** The customer's login, as opened on the wager entry page (for display). */
+  customerLoginName: string | null
   wagerType: WagerType
   riskAmount: string
   /** Teasers only: the teaser picked. */
@@ -22,7 +24,7 @@ interface WagerDraftState {
   /** If-bets only: a pushed leg still plays the next one. */
   continueOnPush: boolean
   items: WagerDraftItem[]
-  setCustomer: (customerId: number) => void
+  setCustomer: (customerId: number, loginName?: string | null) => void
   setWagerType: (wagerType: WagerType) => void
   setTeaserId: (teaserId: number | null) => void
   setContinueOnPush: (continueOnPush: boolean) => void
@@ -34,13 +36,14 @@ interface WagerDraftState {
 
 export const useWagerDraftStore = create<WagerDraftState>()((set) => ({
   customerId: null,
+  customerLoginName: null,
   wagerType: 'Straight',
   riskAmount: '',
   teaserId: null,
   continueOnPush: false,
   items: [],
 
-  setCustomer: (customerId) => set({ customerId }),
+  setCustomer: (customerId, loginName = null) => set({ customerId, customerLoginName: loginName }),
   setWagerType: (wagerType) => set({ wagerType }),
   setTeaserId: (teaserId) => set({ teaserId }),
   setContinueOnPush: (continueOnPush) => set({ continueOnPush }),
@@ -57,5 +60,5 @@ export const useWagerDraftStore = create<WagerDraftState>()((set) => ({
     })),
 
   clearDraft: () =>
-    set({ customerId: null, wagerType: 'Straight', riskAmount: '', teaserId: null, continueOnPush: false, items: [] }),
+    set({ customerId: null, customerLoginName: null, wagerType: 'Straight', riskAmount: '', teaserId: null, continueOnPush: false, items: [] }),
 }))

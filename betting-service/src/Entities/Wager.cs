@@ -22,6 +22,12 @@ public class Wager
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? GradedAt { get; set; }
     public string? GradedBy { get; set; }
+
+    /// <summary>
+    /// The login that placed the wager: the customer itself, its agent, or a ticket writer taking
+    /// the customer's call (legacy BetMaker records the ticket writer on the ticket).
+    /// </summary>
+    public string? PlacedBy { get; set; }
     public string? IdempotencyKey { get; set; }
 
     /// <summary>
