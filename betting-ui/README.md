@@ -32,6 +32,10 @@ set up or grade games; Supervisor, ReadOnly, AgentManager review any agent's pen
 TicketWriter posts wagers for any player. The login's `userType` and `permissions` are kept in
 the auth store; only an agent login's domain id is used as its agent id.
 
+The game detail's line editors check what betting-service accepts (`src/lib/lineRules.ts`):
+American prices of +100 and above or -100 and below, spreads and totals in half points. A refused
+line shows its reason under the editor.
+
 ---
 
 ## Getting Started

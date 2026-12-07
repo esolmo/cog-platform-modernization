@@ -34,6 +34,7 @@ public class LinesController(ILineService lineService) : ControllerBase
     [Authorize(Policy = BettingPolicies.SetLines)]
     [ProducesResponseType(typeof(LineSetResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetSpread(
         int gamePeriodId,
         [FromBody] SetSpreadRequest request,
@@ -41,13 +42,15 @@ public class LinesController(ILineService lineService) : ControllerBase
     {
         var result = await lineService.SetSpreadAsync(gamePeriodId, request, cancellationToken);
         if (!result.IsSuccess)
-            return BadRequest(new ProblemDetails { Title = result.Error });
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return Ok(result.Value);
     }
 
     [HttpPut("{gamePeriodId:int}/moneyline")]
     [Authorize(Policy = BettingPolicies.SetLines)]
     [ProducesResponseType(typeof(LineSetResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetMoneyLine(
         int gamePeriodId,
         [FromBody] SetMoneyLineRequest request,
@@ -55,13 +58,15 @@ public class LinesController(ILineService lineService) : ControllerBase
     {
         var result = await lineService.SetMoneyLineAsync(gamePeriodId, request, cancellationToken);
         if (!result.IsSuccess)
-            return BadRequest(new ProblemDetails { Title = result.Error });
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return Ok(result.Value);
     }
 
     [HttpPut("{gamePeriodId:int}/total")]
     [Authorize(Policy = BettingPolicies.SetLines)]
     [ProducesResponseType(typeof(LineSetResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetTotal(
         int gamePeriodId,
         [FromBody] SetTotalRequest request,
@@ -69,7 +74,7 @@ public class LinesController(ILineService lineService) : ControllerBase
     {
         var result = await lineService.SetTotalAsync(gamePeriodId, request, cancellationToken);
         if (!result.IsSuccess)
-            return BadRequest(new ProblemDetails { Title = result.Error });
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return Ok(result.Value);
     }
 
