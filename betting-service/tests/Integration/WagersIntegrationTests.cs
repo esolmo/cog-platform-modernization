@@ -214,6 +214,47 @@ public class WagersIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LinesManager_CreatesModifiesAndGradesGames_OtherStaffCannot()
+    {
+        using var lines = _factory.CreateClient();
+        lines.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateStaffJwt("linesmgr1", "LinesManager"));
+        using var writer = _factory.CreateClient();
+        writer.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _factory.GenerateStaffJwt("betmaker1", "TicketWriter"));
+        var (seededGame, _) = await _factory.SeedGameAsync();
+        var seeded = await _client.GetFromJsonAsync<GameBody>($"/api/games/{seededGame}");
+        var newGame = new
+        {
+            SportTypeId = seeded!.SportTypeId, HomeTeam = "Bills", AwayTeam = "Chiefs",
+            GameDate = DateTime.UtcNow.AddDays(2), RotationNumber = "901",
+            Periods = new[] { new { PeriodDescription = "Game", PeriodNumber = 0 } }
+        };
+
+        (await writer.PostAsJsonAsync("/api/games", newGame)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var created = await lines.PostAsJsonAsync("/api/games", newGame);
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var game = (await created.Content.ReadFromJsonAsync<GameBody>())!;
+
+        var modified = await lines.PutAsJsonAsync($"/api/games/{game.Id}", new
+        {
+            HomeTeam = "Bills", AwayTeam = "Chiefs", GameDate = DateTime.UtcNow.AddDays(3), RotationNumber = "903"
+        });
+        modified.StatusCode.Should().Be(HttpStatusCode.OK, await modified.Content.ReadAsStringAsync());
+        (await lines.PutAsJsonAsync($"/api/lines/{game.Periods[0].Id}/spread", new { Spread = -2.5m, Juice = -110m }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var score = new { PeriodScores = new[] { new { PeriodId = game.Periods[0].Id, HomeScore = 24, AwayScore = 17 } } };
+        (await writer.PostAsJsonAsync($"/api/games/{game.Id}/grade", score)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var graded = await lines.PostAsJsonAsync($"/api/games/{game.Id}/grade", score);
+        graded.StatusCode.Should().Be(HttpStatusCode.OK, await graded.Content.ReadAsStringAsync());
+        (await _client.GetFromJsonAsync<GameBody>($"/api/games/{game.Id}"))!.Status.Should().Be("Final");
+    }
+
+    private record GameBody(int Id, int SportTypeId, string Status, List<PeriodBody> Periods);
+    private record PeriodBody(int Id);
+
+    [Fact]
     public async Task Teasers_CanBeSetUpOnlyByLinesManagersAndAdmins()
     {
         _client.DefaultRequestHeaders.Authorization =
@@ -588,6 +629,9 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         GenerateJwt("baseagent", "Employee", "Admin", "LinesManager");
 
     /// <summary>An agent token; <paramref name="agentId"/> is its accounts-service id (domain_id).</summary>
+    /// <summary>A staff login (Employee) holding only <paramref name="role"/>.</summary>
+    public string GenerateStaffJwt(string loginName, string role) => GenerateJwt(loginName, "Employee", role);
+
     public string GenerateAgentJwt(string loginName, int agentId) => GenerateJwt(loginName, "Agent", agentId, "Agent");
 
     /// <summary>A customer token; <paramref name="customerId"/> is its accounts-service id (domain_id).</summary>
