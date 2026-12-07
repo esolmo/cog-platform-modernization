@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getCustomerPermissions, updateCustomerPermissions } from '../../api/accountsApi';
 import { useAuthStore } from '../../stores/authStore';
+import { useAccountsAccess } from '../../lib/useAccountsAccess';
 import type { Customer, UpdateCustomerPermissionsRequest } from '../../types/accounts';
 
 type PermissionKey = keyof Omit<UpdateCustomerPermissionsRequest, 'updatedBy'>;
@@ -97,6 +98,7 @@ function FlagGroup({
 // ─── Permissions tab ──────────────────────────────────────────────────────────
 
 export default function PermissionsTab({ customer }: { customer: Customer }) {
+  const { canManageCustomers } = useAccountsAccess();
   const loginName = useAuthStore((s) => s.loginName) ?? 'system';
   const qc = useQueryClient();
 
@@ -165,6 +167,7 @@ export default function PermissionsTab({ customer }: { customer: Customer }) {
 
   return (
     <form onSubmit={handleSubmit((d) => mutation.mutate(d))}>
+      <fieldset disabled={!canManageCustomers} className="min-w-0">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
         <FlagGroup
           title="Product Access"
@@ -206,6 +209,7 @@ export default function PermissionsTab({ customer }: { customer: Customer }) {
       >
         {mutation.isPending ? 'Saving…' : 'Save Permissions'}
       </button>
-    </form>
+    </fieldset>
+      </form>
   );
 }

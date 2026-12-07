@@ -17,6 +17,9 @@ public class AccountAccessServiceTests : IDisposable
     private readonly AccountsDbContext _db;
     private readonly AccountAccessService _sut;
 
+    /// <summary>The service over the seeded hierarchy, for the staff tests.</summary>
+    internal AccountAccessService Sut => _sut;
+
     public AccountAccessServiceTests()
     {
         _db = new AccountsDbContext(new DbContextOptionsBuilder<AccountsDbContext>()

@@ -78,18 +78,21 @@ All use the password `P@ssw0rd!`, except `admin` (`Admin123!`).
 | `cashier1` | Cashier | see below |
 | `readonly1` | ReadOnly | see below |
 
-**What the staff roles can do today.** The roles added in finding #20, phase 4b (SuperAdmin,
-Supervisor, TicketWriter, AgentManager, Cashier, LinesMaker, ReadOnly) have permissions in
-auth-service. Of the services, only admin-service and reports-service check permissions.
-accounts-, betting- and lottery-service check role names, and they give only Admin and
-service tokens access to every account.
+**What the staff roles can do.** The staff roles (SuperAdmin, Supervisor, TicketWriter,
+AgentManager, Cashier, LinesMaker, ReadOnly) are Employee logins. Services authorize them by
+the permissions auth-service gives their role (admin-ui → Roles), not by role name, so an
+administrator who edits a role's permissions changes what it can do. Staff act on the whole
+book, not on one agent hierarchy. Agent and customer tokens carry permissions too, but those
+never widen the agent's hierarchy or the customer's own account.
 
-So these logins sign in and can browse the game board, and SuperAdmin can use admin-ui.
-Otherwise they get 403. A TicketWriter is the exception: betting-service lets it open any
-player and post its wagers (legacy BetMaker). The wager records the ticket writer in
-`placedBy`; it cannot cancel wagers or change a player's teasers. A Cashier cannot yet post a deposit.
-
-These logins are seeded so the gap is easy to show and to test once it is closed.
+- **accounts-ui:** a Cashier finds any player and posts deposits and withdrawals (cash, wire,
+  check, bank transfer), alone or in a batch; adjustments (free play, credit adjustments,
+  corrections) need Accounts.Write. An AgentManager manages players, their transactions and
+  the agent hierarchy. Supervisor, ReadOnly and TicketWriter view players (Supervisor and
+  ReadOnly also agents) and change nothing. SuperAdmin does everything.
+- **betting-ui:** a TicketWriter opens any player and posts its wagers (legacy BetMaker). The
+  wager records the ticket writer in `placedBy`; it cannot cancel wagers or change a player's
+  teasers.
 
 | Login | accounts | admin | betting: board | betting: set lines | lottery results | reports |
 |-------|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -99,10 +102,13 @@ These logins are seeded so the gap is easy to show and to test once it is closed
 | linesmgr1 | – | – | ✓ | ✓ | – | – |
 | lotterymgr1 | – | – | ✓ | – | ✓ | – |
 | reports1 | – | – | ✓ | – | – | ✓ |
-| superadmin1 | – | ✓ | ✓ | – | – | ✓ |
-| betmaker1, betmaker2 | – | – | ✓ + wagers for any player | – | – | – |
-| supervisor1 | – | – | ✓ | – | – | ✓ |
-| linesmaker1, agentmgr1, cashier1, readonly1 | – | – | ✓ | – | – | – |
+| superadmin1 | ✓ | ✓ | ✓ | – | – | ✓ |
+| betmaker1, betmaker2 | view | – | ✓ + wagers for any player | – | – | – |
+| supervisor1 | view | – | ✓ | – | – | ✓ |
+| agentmgr1 | ✓ | – | ✓ | – | – | – |
+| cashier1 | deposits, withdrawals | – | ✓ | – | – | – |
+| readonly1 | view | – | ✓ | – | – | – |
+| linesmaker1 | – | – | ✓ | – | – | – |
 
 ## Notes
 

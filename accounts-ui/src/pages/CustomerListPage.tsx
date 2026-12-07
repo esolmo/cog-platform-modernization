@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getCustomers, getCustomersByAgent } from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
+import { useAccountsAccess } from '../lib/useAccountsAccess';
 import type { Customer } from '../types/accounts';
 
 function StatusBadge({ status }: { status: Customer['status'] }) {
@@ -20,8 +21,7 @@ function StatusBadge({ status }: { status: Customer['status'] }) {
 
 export default function CustomerListPage() {
   const agentId = useAuthStore((s) => s.agentId) ?? 0;
-  const roles   = useAuthStore((s) => s.roles);
-  const canSeeAllCustomers = roles.includes('Admin') || roles.includes('MasterAgent');
+  const { canListAllCustomers: canSeeAllCustomers, canManageCustomers } = useAccountsAccess();
 
   const [page, setPage]     = useState(1);
   const [search, setSearch] = useState('');
@@ -40,12 +40,14 @@ export default function CustomerListPage() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-xl font-semibold text-gray-800">Customers</h1>
-        <Link
-          to="/customers/new"
-          className="bg-blue-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-blue-700"
-        >
-          New Customer
-        </Link>
+        {canManageCustomers && (
+          <Link
+            to="/customers/new"
+            className="bg-blue-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-blue-700"
+          >
+            New Customer
+          </Link>
+        )}
       </div>
 
       {canSeeAllCustomers && (

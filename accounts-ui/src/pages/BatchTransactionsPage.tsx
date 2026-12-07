@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { createBatchTransactions } from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
+import { useAccountsAccess } from '../lib/useAccountsAccess';
 import type { BatchTransactionLineResult } from '../types/accounts';
 
 const TRANSACTION_TYPES = [
@@ -47,6 +48,9 @@ interface RowResult {
 
 export default function BatchTransactionsPage() {
   const loginName = useAuthStore((s) => s.loginName);
+  const { canPost } = useAccountsAccess();
+  // A cashier batches deposits and withdrawals; adjustment types need Accounts.Write.
+  const postableTypes = TRANSACTION_TYPES.filter((t) => canPost('Credit', t) || canPost('Debit', t));
   const [submitted, setSubmitted] = useState(false);
   const [rowResults, setRowResults] = useState<RowResult[]>([]);
   const [summary, setSummary] = useState<{ succeeded: number; failed: number } | null>(null);
@@ -197,7 +201,7 @@ export default function BatchTransactionsPage() {
                           rowError?.type ? 'border-red-500' : 'border-gray-600'
                         }`}
                       >
-                        {TRANSACTION_TYPES.map((t) => (
+                        {postableTypes.map((t) => (
                           <option key={t} value={t}>{t}</option>
                         ))}
                       </select>

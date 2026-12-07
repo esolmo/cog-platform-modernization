@@ -4,7 +4,10 @@ import { z } from 'zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { createTransaction } from '../../api/accountsApi';
+import { useEffect } from 'react';
 import { useAuthStore } from '../../stores/authStore';
+import { useAccountsAccess } from '../../lib/useAccountsAccess';
+import type { TransactionCode } from '../../lib/access';
 import type { PagedResult, Transaction } from '../../types/accounts';
 
 const transactionSchema = z.object({
@@ -18,6 +21,18 @@ const transactionSchema = z.object({
 
 type TransactionFormData = z.infer<typeof transactionSchema>;
 
+const TRANSACTION_CODES: TransactionCode[] = ['Credit', 'Debit'];
+
+const TRANSACTION_TYPES = [
+  { value: 'Cash',             label: 'Cash' },
+  { value: 'Wire',             label: 'Wire' },
+  { value: 'Check',            label: 'Check' },
+  { value: 'BankTransfer',     label: 'Bank Transfer' },
+  { value: 'FreePlay',         label: 'Free Play' },
+  { value: 'CreditAdjustment', label: 'Credit Adjustment' },
+  { value: 'ManualCorrection', label: 'Manual Correction' },
+];
+
 interface TransactionsTabProps {
   customerId:   number;
   transactions: PagedResult<Transaction> | undefined;
@@ -26,16 +41,30 @@ interface TransactionsTabProps {
 export default function TransactionsTab({ customerId, transactions }: TransactionsTabProps) {
   const queryClient = useQueryClient();
   const loginName   = useAuthStore((s) => s.loginName) ?? 'unknown';
+  const { canPostTransactions, canPost } = useAccountsAccess();
+  // Offer only what the user may post: a cashier sees cash movements, not adjustments.
+  const allowedCodes = TRANSACTION_CODES.filter((c) => TRANSACTION_TYPES.some((t) => canPost(c, t.value)));
 
   const {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<TransactionFormData>({
     resolver: zodResolver(transactionSchema),
-    defaultValues: { code: 'Credit', type: 'Cash', amount: 0 },
+    defaultValues: { code: allowedCodes[0] ?? 'Credit', type: 'Cash', amount: 0 },
   });
+
+  const selectedCode = watch('code');
+  const selectedType = watch('type');
+  const allowedTypes = TRANSACTION_TYPES.filter((t) => canPost(selectedCode, t.value));
+  const firstAllowedType = allowedTypes[0]?.value;
+  useEffect(() => {
+    if (firstAllowedType && !allowedTypes.some((t) => t.value === selectedType))
+      setValue('type', firstAllowedType);
+  }, [allowedTypes, firstAllowedType, selectedType, setValue]);
 
   const mutation = useMutation({
     mutationFn: (data: TransactionFormData) =>
@@ -50,6 +79,7 @@ export default function TransactionsTab({ customerId, transactions }: Transactio
   return (
     <div className="space-y-6">
       {/* New transaction form */}
+      {canPostTransactions && (
       <div className="bg-white rounded-lg shadow p-6">
         <h2 className="text-base font-semibold text-gray-800 mb-4">New Transaction</h2>
         <form onSubmit={handleSubmit((data) => mutation.mutate(data))} className="grid grid-cols-2 gap-4">
@@ -60,8 +90,7 @@ export default function TransactionsTab({ customerId, transactions }: Transactio
               {...register('code')}
               className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
             >
-              <option value="Credit">Credit</option>
-              <option value="Debit">Debit</option>
+              {allowedCodes.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
           <div>
@@ -71,13 +100,7 @@ export default function TransactionsTab({ customerId, transactions }: Transactio
               {...register('type')}
               className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
             >
-              <option value="Cash">Cash</option>
-              <option value="Wire">Wire</option>
-              <option value="Check">Check</option>
-              <option value="BankTransfer">Bank Transfer</option>
-              <option value="FreePlay">Free Play</option>
-              <option value="CreditAdjustment">Credit Adjustment</option>
-              <option value="ManualCorrection">Manual Correction</option>
+              {allowedTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
             </select>
           </div>
           <div>
@@ -123,6 +146,7 @@ export default function TransactionsTab({ customerId, transactions }: Transactio
           </div>
         </form>
       </div>
+      )}
 
       {/* Transaction history */}
       <div className="bg-white rounded-lg shadow overflow-hidden">

@@ -9,6 +9,7 @@ import {
   confirmDistribution,
 } from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
+import { useAccountsAccess } from '../lib/useAccountsAccess';
 import type { Agent, AgentDistribution } from '../types/accounts';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -40,6 +41,7 @@ function AgentRow({
   weekEnding: string;
   loginName: string;
 }) {
+  const { canManageAgents } = useAccountsAccess();
   const qc = useQueryClient();
   const [result, setResult] = useState<AgentDistribution | null>(null);
 
@@ -110,7 +112,7 @@ function AgentRow({
       </td>
       <td className="px-4 py-3">
         <div className="flex justify-end gap-2">
-          {!isConfirmed && (
+          {canManageAgents && !isConfirmed && (
             <button
               onClick={() => calcMutation.mutate()}
               disabled={anyPending}
@@ -119,7 +121,7 @@ function AgentRow({
               {calcMutation.isPending ? '\u2026' : 'Calculate'}
             </button>
           )}
-          {isCalculated && !isConfirmed && (
+          {canManageAgents && isCalculated && !isConfirmed && (
             <button
               onClick={() => confirmMutation.mutate()}
               disabled={anyPending}
@@ -141,6 +143,7 @@ function AgentRow({
 
 export default function SettlementPage() {
   const { loginName } = useAuthStore();
+  const { canManageAgents } = useAccountsAccess();
   const [weekEnding, setWeekEnding] = useState(nextSundayIso());
   const [calculating, setCalculating] = useState(false);
   const qc = useQueryClient();
@@ -183,6 +186,7 @@ export default function SettlementPage() {
               className="border border-gray-300 rounded px-3 py-1.5 text-sm"
             />
           </div>
+          {canManageAgents && (
           <button
             onClick={handleCalculateAll}
             disabled={calculating || isLoading}
@@ -190,6 +194,7 @@ export default function SettlementPage() {
           >
             {calculating ? 'Calculating all\u2026' : 'Calculate All'}
           </button>
+          )}
         </div>
       </div>
 

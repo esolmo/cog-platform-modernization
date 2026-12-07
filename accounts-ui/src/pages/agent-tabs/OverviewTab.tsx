@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { updateAgent, updateAgentCreditLimits, deactivateAgent } from '../../api/accountsApi';
 import type { Agent, CommissionType } from '../../types/accounts';
+import { useAccountsAccess } from '../../lib/useAccountsAccess';
 
 const COMMISSION_TYPES: CommissionType[] = [
   'WeeklyProfit', 'Split', 'SplitVariant', 'AffiliateWeekly', 'RedFigure', 'RedFigureVariant',
@@ -137,6 +138,7 @@ function EditLimitsForm({ agent, loginName, onCancel }: { agent: Agent; loginNam
 // ─── Overview tab ─────────────────────────────────────────────────────────────
 
 export default function OverviewTab({ agent, loginName }: { agent: Agent; loginName: string }) {
+  const { canManageAgents } = useAccountsAccess();
   const [editInfo,   setEditInfo]   = useState(false);
   const [editLimits, setEditLimits] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -157,7 +159,7 @@ export default function OverviewTab({ agent, loginName }: { agent: Agent; loginN
       <div className="bg-white rounded-lg shadow p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Agent Info</h2>
-          {!editInfo && (
+          {canManageAgents && !editInfo && (
             <button onClick={() => setEditInfo(true)} className="text-xs text-blue-600 hover:text-blue-800">
               Edit
             </button>
@@ -208,7 +210,7 @@ export default function OverviewTab({ agent, loginName }: { agent: Agent; loginN
       <div className="bg-white rounded-lg shadow p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Limits &amp; Counts</h2>
-          {!editLimits && (
+          {canManageAgents && !editLimits && (
             <button onClick={() => setEditLimits(true)} className="text-xs text-blue-600 hover:text-blue-800">
               Edit
             </button>
@@ -240,7 +242,7 @@ export default function OverviewTab({ agent, loginName }: { agent: Agent; loginN
       </div>
 
       {/* Danger zone */}
-      {agent.isActive && (
+      {canManageAgents && agent.isActive && (
         <div className="lg:col-span-2 bg-white rounded-lg shadow p-6 border border-red-100">
           <h2 className="text-sm font-semibold text-red-700 uppercase tracking-wide mb-3">Danger Zone</h2>
           {confirming ? (

@@ -19,7 +19,7 @@ using Xunit;
 namespace AccountsService.Tests.Integration;
 
 [Collection("Accounts Integration")]
-public class AccountsIntegrationTests : IAsyncLifetime
+public partial class AccountsIntegrationTests : IAsyncLifetime
 {
     private readonly AccountsApiFactory _factory;
     private HttpClient _client = null!;
@@ -414,7 +414,15 @@ public class AccountsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Service token, as minted by Cog.ServiceDefaults' ServiceTokenProvider.</summary>
     public string GenerateServiceJwt() => GenerateJwt("betting-service", "Service", domainId: null, "Service");
 
-    private static string GenerateJwt(string loginName, string userType, int? domainId, params string[] roles)
+    /// <summary>Staff (Employee) token with its role's permission claims, as auth-service issues it.</summary>
+    public string GenerateStaffJwt(string role, params string[] permissions) =>
+        GenerateJwt(role.ToLowerInvariant() + "1", "Employee", domainId: null, [role], permissions);
+
+    private static string GenerateJwt(string loginName, string userType, int? domainId, params string[] roles) =>
+        GenerateJwt(loginName, userType, domainId, roles, []);
+
+    private static string GenerateJwt(
+        string loginName, string userType, int? domainId, string[] roles, string[] permissions)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestSigningKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -428,6 +436,7 @@ public class AccountsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         };
         if (domainId is not null) claims.Add(new Claim("domain_id", domainId.Value.ToString()));
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
+        claims.AddRange(permissions.Select(p => new Claim("permission", p)));
 
         var token = new JwtSecurityToken(
             issuer: "cog-auth-service",

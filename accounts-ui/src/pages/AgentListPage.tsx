@@ -13,6 +13,7 @@ import {
   updateAgent,
 } from '../api/accountsApi';
 import { useAuthStore } from '../stores/authStore';
+import { useAccountsAccess } from '../lib/useAccountsAccess';
 import type { Agent } from '../types/accounts';
 
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
@@ -369,6 +370,7 @@ export default function AgentListPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
 
+  const { canManageAgents } = useAccountsAccess();
   const [showCreate, setShowCreate] = useState(false);
   const [editAgent,  setEditAgent]  = useState<Agent | null>(null);
   const [moveAgent_,  setMoveAgent]  = useState<Agent | null>(null);
@@ -403,12 +405,14 @@ export default function AgentListPage() {
               className="rounded border-gray-300" />
             Show inactive
           </label>
-          <button
-            onClick={() => setShowCreate(true)}
-            className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
-          >
-            + New Agent
-          </button>
+          {canManageAgents && (
+            <button
+              onClick={() => setShowCreate(true)}
+              className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
+            >
+              + New Agent
+            </button>
+          )}
         </div>
       </div>
 
@@ -458,7 +462,7 @@ export default function AgentListPage() {
                   </span>
                 </td>
                 <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                  <div className="flex justify-end gap-2">
+                  {canManageAgents && <div className="flex justify-end gap-2">
                     <button
                       onClick={() => setEditAgent(agent)}
                       className="text-xs text-blue-600 hover:text-blue-800 font-medium px-2 py-1 rounded hover:bg-blue-50"
@@ -482,7 +486,7 @@ export default function AgentListPage() {
                         Deactivate
                       </button>
                     )}
-                  </div>
+                  </div>}
                 </td>
               </tr>
             ))}

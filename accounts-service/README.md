@@ -7,6 +7,41 @@ Customer account and financial transaction management service for the COG platfo
 
 ---
 
+## Who may do what
+
+Every route checks two things: a policy (`src/Authorization/AccountsPolicies.cs`) for the kind
+of action, and `IAccountAccessService` for whose records the caller may touch.
+
+| Caller | Records | Actions |
+|---|---|---|
+| Admin, internal services | every agent and customer | everything |
+| MasterAgent / Agent / SubAgent | their own agent, the agents below it and their customers | by role (create agents and list all customers: Admin and MasterAgent) |
+| Customer | its own account | read |
+| Staff (Employee logins) | the whole book: any `Accounts.*` permission opens every customer, `Agents.*` or `Accounts.*` every agent | by the auth-service permissions of their role |
+
+Staff permissions per action (the role is editable in admin-ui → Roles, so the permissions,
+not the role name, decide):
+
+| Action | Permission | Staff roles that hold it by default |
+|---|---|---|
+| Find and view customers, their transactions | `Accounts.Read` | Cashier, AgentManager, Supervisor, ReadOnly, TicketWriter, SuperAdmin |
+| Post a deposit (Credit) by cash, wire, check or bank transfer | `Accounts.Deposit` | Cashier, AgentManager, SuperAdmin |
+| Post a withdrawal (Debit) by the same means | `Accounts.Withdraw` | Cashier, AgentManager, SuperAdmin |
+| Any other transaction type (free play, credit adjustment, reversal, correction), `customers/batch-transactions`, verify a transaction | `Accounts.Write` | AgentManager, SuperAdmin |
+| Create and edit customers, limits, permissions, free play, comments; suspend; reassign to another agent | `Accounts.Write` | AgentManager, SuperAdmin |
+| View agents, hierarchy, figures, position | `Agents.Read` or `Agents.Manage` | AgentManager, Supervisor, ReadOnly, SuperAdmin |
+| Create (also top-level), edit, move, deactivate agents; calculate and confirm distributions | `Agents.Manage` | AgentManager, SuperAdmin |
+
+A `POST /api/transactions/batch` is refused (403) when any line needs a permission the caller
+lacks. Legacy equivalents (LoginsRoles `USecutityConst.pas`): "Enter Customer Transactions" is
+the Cashier; the Customer Service VIP group (add/edit customers, edit transactions, makeup
+figures, set up offices) is the AgentManager.
+
+Agent and customer tokens also carry permission claims (an agent's `Accounts.Read`, a
+customer's `Wagers.Read`); those never widen their hierarchy: only Employee tokens are staff.
+
+---
+
 ## API Endpoints
 
 ### Customers

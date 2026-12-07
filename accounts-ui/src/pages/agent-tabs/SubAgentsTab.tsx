@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createAgent, getSubAgents } from '../../api/accountsApi';
 import type { Agent, CommissionType } from '../../types/accounts';
+import { useAccountsAccess } from '../../lib/useAccountsAccess';
 
 const AGENT_TYPES = ['Agent', 'SubAgent'] as const;
 const COMMISSION_TYPES: CommissionType[] = [
@@ -125,6 +126,7 @@ function CreateSubAgentModal({
 // ─── Sub-agents tab ───────────────────────────────────────────────────────────
 
 export default function SubAgentsTab({ agent, loginName }: { agent: Agent; loginName: string }) {
+  const { canManageAgents } = useAccountsAccess();
   const [showCreate, setShowCreate] = useState(false);
   const navigate = useNavigate();
 
@@ -139,12 +141,14 @@ export default function SubAgentsTab({ agent, loginName }: { agent: Agent; login
         <h2 className="text-sm font-semibold text-gray-700">
           Direct Sub-Agents <span className="text-gray-400 font-normal">({subAgents?.length ?? 0})</span>
         </h2>
-        <button
-          onClick={() => setShowCreate(true)}
-          className="px-3 py-1.5 text-xs bg-blue-600 text-white rounded hover:bg-blue-700"
-        >
-          + Add Sub-Agent
-        </button>
+        {canManageAgents && (
+          <button
+            onClick={() => setShowCreate(true)}
+            className="px-3 py-1.5 text-xs bg-blue-600 text-white rounded hover:bg-blue-700"
+          >
+            + Add Sub-Agent
+          </button>
+        )}
       </div>
 
       {isLoading && <p className="text-sm text-gray-500">Loading…</p>}
