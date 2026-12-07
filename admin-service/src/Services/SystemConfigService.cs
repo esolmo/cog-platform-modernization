@@ -42,6 +42,7 @@ public class SystemConfigService(
     {
         var existing = await db.SystemConfigurations.FirstOrDefaultAsync(c => c.Key == request.Key, ct);
         string? oldValues = null;
+        var storedValueIsEncrypted = existing?.IsEncrypted ?? false;
 
         if (existing is null)
         {
@@ -54,10 +55,16 @@ public class SystemConfigService(
         }
         else
         {
-            oldValues = System.Text.Json.JsonSerializer.Serialize(new { existing.Value });
+            // An encrypted value never goes into the audit log, which admins can read.
+            oldValues = System.Text.Json.JsonSerializer.Serialize(
+                new { Value = existing.IsEncrypted ? EncryptedMask : existing.Value });
+            existing.Category = request.Category;
         }
 
-        existing.Value = request.Value;
+        // The editor never sees an encrypted value, so it sends a blank one to keep it.
+        var keepsEncryptedValue = storedValueIsEncrypted && request.IsEncrypted && string.IsNullOrEmpty(request.Value);
+        if (!keepsEncryptedValue)
+            existing.Value = request.Value;
         existing.Description = request.Description;
         existing.IsEncrypted = request.IsEncrypted;
         existing.UpdatedAt = DateTime.UtcNow;
@@ -66,7 +73,7 @@ public class SystemConfigService(
         await db.SaveChangesAsync(ct);
         await auditService.LogAsync(updatedByUserId, "config.upsert", "SystemConfiguration", request.Key,
             oldValues: oldValues,
-            newValues: System.Text.Json.JsonSerializer.Serialize(new { request.Key, value = request.IsEncrypted ? "[ENCRYPTED]" : request.Value }),
+            newValues: System.Text.Json.JsonSerializer.Serialize(new { request.Key, value = request.IsEncrypted ? EncryptedMask : request.Value }),
             ct: ct);
 
         logger.LogInformation("Config key {Key} updated by user {UserId}", request.Key, updatedByUserId);
@@ -113,6 +120,9 @@ public class SystemConfigService(
             total, page, pageSize, totalPages);
     }
 
+    /// <summary>Shown, and audited, in place of an encrypted value.</summary>
+    public const string EncryptedMask = "[ENCRYPTED]";
+
     private static SystemConfigDto MapToDto(SystemConfiguration c) =>
-        new(c.Id, c.Key, c.IsEncrypted ? "[ENCRYPTED]" : c.Value, c.Category, c.Description, c.IsEncrypted, c.UpdatedAt);
+        new(c.Id, c.Key, c.IsEncrypted ? EncryptedMask : c.Value, c.Category, c.Description, c.IsEncrypted, c.UpdatedAt);
 }

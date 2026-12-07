@@ -1,10 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { usersApi, type UserDto, type CreateUserRequest, type UpdateUserRequest } from '../api/users';
-import { rolesApi } from '../api/roles';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, Controller, type Control, type FieldValues, type Path } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { usersApi, type UserDto, type UpdateUserRequest } from '../api/users';
+import { rolesApi, type RoleDto } from '../api/roles';
+import { apiErrorMessage } from '../lib/apiError';
+
+const PAGE_SIZE = 20;
+const ACCESS_LEVELS = ['Standard', 'Supervisor', 'Manager', 'Admin'] as const;
 
 const createSchema = z.object({
   username: z.string().min(2, 'Min 2 characters'),
@@ -13,7 +17,7 @@ const createSchema = z.object({
   firstName: z.string().min(1, 'Required'),
   lastName: z.string().min(1, 'Required'),
   maxAccessLevel: z.string(),
-  roleIds: z.array(z.number()).default([]),
+  roleIds: z.array(z.number()),
 });
 type CreateForm = z.infer<typeof createSchema>;
 
@@ -23,9 +27,60 @@ const editSchema = z.object({
   lastName: z.string().min(1, 'Required'),
   maxAccessLevel: z.string(),
   isActive: z.boolean(),
-  roleIds: z.array(z.number()).default([]),
+  roleIds: z.array(z.number()),
 });
 type EditForm = z.infer<typeof editSchema>;
+
+const EMPTY_CREATE: CreateForm = {
+  username: '', password: '', email: '', firstName: '', lastName: '', maxAccessLevel: 'Standard', roleIds: [],
+};
+
+/** The ids of the roles a user holds, by name (the user list carries role names). */
+function roleIdsOf(user: UserDto, roles: RoleDto[]): number[] {
+  return roles.filter((r) => user.roles.includes(r.name)).map((r) => r.id);
+}
+
+/** A checkbox per active role, for the create and edit forms. */
+function RolePicker<T extends FieldValues>({
+  name, control, roles, rolesFailed, emptyText,
+}: {
+  name: Path<T>;
+  control: Control<T>;
+  roles: RoleDto[] | undefined;
+  rolesFailed: boolean;
+  emptyText: string;
+}) {
+  if (rolesFailed) return <p role="alert" className="mt-1 text-xs text-red-500">Could not load the roles.</p>;
+  if (!roles) return <p className="mt-1 text-xs text-gray-400">Loading roles...</p>;
+  if (roles.length === 0) return <p className="mt-1 text-xs text-gray-400">{emptyText}</p>;
+  return (
+    <Controller
+      name={name}
+      control={control}
+      render={({ field }) => {
+        const selected = field.value as number[];
+        return (
+          <div className="mt-1 border rounded-lg divide-y max-h-40 overflow-y-auto">
+            {roles.filter((r) => r.isActive).map((role) => (
+              <label key={role.id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-gray-50 text-sm">
+                <input
+                  type="checkbox"
+                  className="rounded border-gray-300 text-indigo-600"
+                  checked={selected.includes(role.id)}
+                  onChange={(e) => field.onChange(e.target.checked
+                    ? [...selected, role.id]
+                    : selected.filter((id) => id !== role.id))}
+                />
+                <span className="font-medium">{role.name}</span>
+                {role.description && <span className="text-gray-400 truncate">{role.description}</span>}
+              </label>
+            ))}
+          </div>
+        );
+      }}
+    />
+  );
+}
 
 export default function UsersPage() {
   const qc = useQueryClient();
@@ -34,32 +89,31 @@ export default function UsersPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [selectedUser, setSelectedUser] = useState<UserDto | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ['users', page, search],
-    queryFn: () => usersApi.list(page, 20, search || undefined),
+    queryFn: () => usersApi.list(page, PAGE_SIZE, search || undefined),
   });
 
-  const { data: roles } = useQuery({
+  const { data: roles, isError: rolesFailed } = useQuery({
     queryKey: ['roles'],
     queryFn: rolesApi.list,
   });
 
   const { register, handleSubmit, reset, control, formState: { errors } } = useForm<CreateForm>({
     resolver: zodResolver(createSchema),
-    defaultValues: { roleIds: [], maxAccessLevel: 'Standard' },
+    defaultValues: EMPTY_CREATE,
   });
 
   const createMutation = useMutation({
-    mutationFn: (data: CreateUserRequest) => usersApi.create(data),
+    mutationFn: usersApi.create,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
-      setShowCreate(false);
-      reset();
+      closeCreate();
     },
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => usersApi.delete(id),
+    mutationFn: usersApi.delete,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
   });
 
@@ -75,37 +129,56 @@ export default function UsersPage() {
   });
 
   const editMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: UpdateUserRequest }) =>
-      usersApi.update(id, data),
+    mutationFn: ({ id, data }: { id: number; data: UpdateUserRequest }) => usersApi.update(id, data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
-      setSelectedUser(null);
-      editReset();
+      closeEdit();
     },
   });
 
-  // Populate edit form whenever a user is selected
+  // Fill the edit form when a user is picked, and again when the roles arrive.
   useEffect(() => {
     if (!selectedUser) return;
-    const userRoleIds = (roles ?? [])
-      .filter((r) => selectedUser.roles.includes(r.name))
-      .map((r) => r.id);
     editReset({
       email: selectedUser.email,
       firstName: selectedUser.firstName,
       lastName: selectedUser.lastName,
       maxAccessLevel: selectedUser.maxAccessLevel,
       isActive: selectedUser.isActive,
-      roleIds: userRoleIds,
+      roleIds: roleIdsOf(selectedUser, roles ?? []),
     });
   }, [selectedUser, roles, editReset]);
+
+  const openCreate = () => {
+    createMutation.reset();
+    reset(EMPTY_CREATE);
+    setShowCreate(true);
+  };
+
+  const closeCreate = () => {
+    setShowCreate(false);
+    reset(EMPTY_CREATE);
+  };
+
+  const openEdit = (user: UserDto) => {
+    editMutation.reset();
+    setSelectedUser(user);
+  };
+
+  const closeEdit = () => {
+    setSelectedUser(null);
+    editReset();
+  };
+
+  // The update replaces the user's roles: until the roles are known, saving would remove them all.
+  const rolesKnown = roles !== undefined;
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-2xl font-bold text-gray-900">Users</h2>
         <button
-          onClick={() => setShowCreate(true)}
+          onClick={openCreate}
           className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700"
         >
           + New User
@@ -116,6 +189,7 @@ export default function UsersPage() {
       <div className="mb-4">
         <input
           type="search"
+          aria-label="Search users"
           placeholder="Search by username, email, or name..."
           value={search}
           onChange={(e) => { setSearch(e.target.value); setPage(1); }}
@@ -123,9 +197,17 @@ export default function UsersPage() {
         />
       </div>
 
+      {deleteMutation.isError && (
+        <p role="alert" className="mb-4 text-red-500 text-sm">
+          {apiErrorMessage(deleteMutation.error, 'The user was not deactivated.')}
+        </p>
+      )}
+
       {/* Table */}
       {isLoading ? (
         <p className="text-gray-500">Loading...</p>
+      ) : isError ? (
+        <p role="alert" className="text-red-500 text-sm">Could not load the users.</p>
       ) : (
         <>
           <div className="bg-white rounded-xl shadow overflow-hidden">
@@ -141,6 +223,11 @@ export default function UsersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
+                {data?.items.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-gray-500">No users found.</td>
+                  </tr>
+                )}
                 {data?.items.map((user) => (
                   <tr key={user.id} className="hover:bg-gray-50">
                     <td className="px-4 py-3 font-medium text-gray-900">{user.username}</td>
@@ -162,19 +249,23 @@ export default function UsersPage() {
                     </td>
                     <td className="px-4 py-3">
                       <button
-                        onClick={() => setSelectedUser(user)}
+                        onClick={() => openEdit(user)}
+                        aria-label={`Edit ${user.username}`}
                         className="text-indigo-600 hover:underline text-xs mr-3"
                       >
                         Edit
                       </button>
-                      <button
-                        onClick={() => {
-                          if (confirm(`Deactivate ${user.username}?`)) deleteMutation.mutate(user.id);
-                        }}
-                        className="text-red-500 hover:underline text-xs"
-                      >
-                        Deactivate
-                      </button>
+                      {user.isActive && (
+                        <button
+                          onClick={() => {
+                            if (confirm(`Deactivate ${user.username}?`)) deleteMutation.mutate(user.id);
+                          }}
+                          aria-label={`Deactivate ${user.username}`}
+                          className="text-red-500 hover:underline text-xs"
+                        >
+                          Deactivate
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -228,10 +319,12 @@ export default function UsersPage() {
                 <div>
                   <label htmlFor="create-firstName" className="text-sm font-medium">First name</label>
                   <input id="create-firstName" {...register('firstName')} className="mt-1 w-full border px-3 py-2 rounded-lg text-sm" />
+                  {errors.firstName && <p className="text-red-500 text-xs mt-1">{errors.firstName.message}</p>}
                 </div>
                 <div>
                   <label htmlFor="create-lastName" className="text-sm font-medium">Last name</label>
                   <input id="create-lastName" {...register('lastName')} className="mt-1 w-full border px-3 py-2 rounded-lg text-sm" />
+                  {errors.lastName && <p className="text-red-500 text-xs mt-1">{errors.lastName.message}</p>}
                 </div>
               </div>
               <div>
@@ -242,49 +335,19 @@ export default function UsersPage() {
               <div>
                 <label htmlFor="create-maxAccessLevel" className="text-sm font-medium">Access level</label>
                 <select id="create-maxAccessLevel" {...register('maxAccessLevel')} className="mt-1 w-full border px-3 py-2 rounded-lg text-sm bg-white">
-                  <option value="Standard">Standard</option>
-                  <option value="Supervisor">Supervisor</option>
-                  <option value="Manager">Manager</option>
-                  <option value="Admin">Admin</option>
+                  {ACCESS_LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
                 </select>
               </div>
-              <div>
-                <label className="text-sm font-medium">Roles</label>
-                {roles && roles.length > 0 ? (
-                  <Controller
-                    name="roleIds"
-                    control={control}
-                    render={({ field }) => (
-                      <div className="mt-1 border rounded-lg divide-y max-h-40 overflow-y-auto">
-                        {roles.filter((r) => r.isActive).map((role) => (
-                          <label key={role.id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-gray-50 text-sm">
-                            <input
-                              type="checkbox"
-                              className="rounded border-gray-300 text-indigo-600"
-                              checked={field.value.includes(role.id)}
-                              onChange={(e) => {
-                                const next = e.target.checked
-                                  ? [...field.value, role.id]
-                                  : field.value.filter((id) => id !== role.id);
-                                field.onChange(next);
-                              }}
-                            />
-                            <span className="font-medium">{role.name}</span>
-                            {role.description && (
-                              <span className="text-gray-400 truncate">{role.description}</span>
-                            )}
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                  />
-                ) : (
-                  <p className="mt-1 text-xs text-gray-400">No roles available — create roles first.</p>
-                )}
-              </div>
+              <fieldset>
+                <legend className="text-sm font-medium">Roles</legend>
+                <RolePicker name="roleIds" control={control} roles={roles} rolesFailed={rolesFailed}
+                  emptyText="No roles available — create roles first." />
+              </fieldset>
 
               {createMutation.isError && (
-                <p className="text-red-500 text-sm">Failed to create user. Username or email may already exist.</p>
+                <p role="alert" className="text-red-500 text-sm">
+                  {apiErrorMessage(createMutation.error, 'The user was not created.')}
+                </p>
               )}
 
               <div className="flex gap-3 pt-2">
@@ -295,11 +358,7 @@ export default function UsersPage() {
                 >
                   {createMutation.isPending ? 'Creating...' : 'Create user'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => { setShowCreate(false); reset(); }}
-                  className="border px-5 py-2 rounded-lg text-sm"
-                >
+                <button type="button" onClick={closeCreate} className="border px-5 py-2 rounded-lg text-sm">
                   Cancel
                 </button>
               </div>
@@ -315,9 +374,7 @@ export default function UsersPage() {
             <h3 className="text-lg font-bold mb-1">Edit User</h3>
             <p className="text-sm text-gray-500 mb-5">@{selectedUser.username}</p>
             <form
-              onSubmit={editHandleSubmit((d) =>
-                editMutation.mutate({ id: selectedUser.id, data: d })
-              )}
+              onSubmit={editHandleSubmit((d) => editMutation.mutate({ id: selectedUser.id, data: d }))}
               className="space-y-4"
             >
               <div className="grid grid-cols-2 gap-4">
@@ -341,10 +398,7 @@ export default function UsersPage() {
                 <div>
                   <label htmlFor="edit-maxAccessLevel" className="text-sm font-medium">Access level</label>
                   <select id="edit-maxAccessLevel" {...editRegister('maxAccessLevel')} className="mt-1 w-full border px-3 py-2 rounded-lg text-sm bg-white">
-                    <option value="Standard">Standard</option>
-                    <option value="Supervisor">Supervisor</option>
-                    <option value="Manager">Manager</option>
-                    <option value="Admin">Admin</option>
+                    {ACCESS_LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
                   </select>
                 </div>
                 <div className="flex items-end pb-2">
@@ -354,58 +408,27 @@ export default function UsersPage() {
                   </label>
                 </div>
               </div>
-              <div>
-                <label className="text-sm font-medium">Roles</label>
-                {roles && roles.length > 0 ? (
-                  <Controller
-                    name="roleIds"
-                    control={editControl}
-                    render={({ field }) => (
-                      <div className="mt-1 border rounded-lg divide-y max-h-40 overflow-y-auto">
-                        {roles.filter((r) => r.isActive).map((role) => (
-                          <label key={role.id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-gray-50 text-sm">
-                            <input
-                              type="checkbox"
-                              className="rounded border-gray-300 text-indigo-600"
-                              checked={field.value.includes(role.id)}
-                              onChange={(e) => {
-                                const next = e.target.checked
-                                  ? [...field.value, role.id]
-                                  : field.value.filter((id) => id !== role.id);
-                                field.onChange(next);
-                              }}
-                            />
-                            <span className="font-medium">{role.name}</span>
-                            {role.description && (
-                              <span className="text-gray-400 truncate">{role.description}</span>
-                            )}
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                  />
-                ) : (
-                  <p className="mt-1 text-xs text-gray-400">No roles available.</p>
-                )}
-              </div>
+              <fieldset>
+                <legend className="text-sm font-medium">Roles</legend>
+                <RolePicker name="roleIds" control={editControl} roles={roles} rolesFailed={rolesFailed}
+                  emptyText="No roles available." />
+              </fieldset>
 
               {editMutation.isError && (
-                <p className="text-red-500 text-sm">Failed to update user.</p>
+                <p role="alert" className="text-red-500 text-sm">
+                  {apiErrorMessage(editMutation.error, 'The user was not updated.')}
+                </p>
               )}
 
               <div className="flex gap-3 pt-2">
                 <button
                   type="submit"
-                  disabled={editMutation.isPending}
+                  disabled={editMutation.isPending || !rolesKnown}
                   className="bg-indigo-600 text-white px-5 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
                 >
                   {editMutation.isPending ? 'Saving...' : 'Save changes'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => { setSelectedUser(null); editReset(); }}
-                  className="border px-5 py-2 rounded-lg text-sm"
-                >
+                <button type="button" onClick={closeEdit} className="border px-5 py-2 rounded-lg text-sm">
                   Cancel
                 </button>
               </div>
