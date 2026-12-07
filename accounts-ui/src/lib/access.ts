@@ -27,6 +27,8 @@ const MONEY_MOVEMENTS = new Set(['Cash', 'Wire', 'Check', 'BankTransfer']);
 
 const AGENT_ROLES = ['Admin', 'MasterAgent', 'Agent', 'SubAgent'];
 const ADMIN_AND_MASTER_AGENTS = ['Admin', 'MasterAgent'];
+/** Roles tied to one hierarchy or account: an Employee holding one gets no staff rights. */
+const NON_STAFF_ROLES = ['MasterAgent', 'Agent', 'SubAgent', 'CustomerWeb'];
 
 export interface AccountsAccess {
   /** Search every customer (Admin, MasterAgent within its tree, staff with Accounts.Read). */
@@ -50,7 +52,8 @@ export function requiredPermission(code: TransactionCode, type: string): string 
 
 export function accountsAccess({ roles, permissions, userType }: AccessSubject): AccountsAccess {
   const hasRole = (candidates: readonly string[]) => candidates.some((r) => roles.includes(r));
-  const isStaff = userType === 'Employee';
+  // As CogPrincipal.IsStaff: an Employee holding an agent or customer role gets no staff rights.
+  const isStaff = userType === 'Employee' && !hasRole(NON_STAFF_ROLES);
   const staff = (...needed: string[]) => isStaff && needed.some((p) => permissions.includes(p));
 
   const isAgentLogin = hasRole(AGENT_ROLES);

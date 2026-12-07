@@ -46,6 +46,20 @@ public class StaffAuthorizationTests
         principal.HasStaffPermission(CogPermissions.AccountsRead).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(CogRoles.MasterAgent)]
+    [InlineData(CogRoles.Agent)]
+    [InlineData(CogRoles.SubAgent)]
+    [InlineData(CogRoles.CustomerWeb)]
+    public void EmployeeHoldingAnAgentOrCustomerRole_HasNoStaffPermission(string role)
+    {
+        // MasterAgent's permissions are meant for its own tree: on a staff login they would reach the whole book.
+        var principal = Token("Employee", [CogRoles.Cashier, role], CogPermissions.AccountsWrite).ToCogPrincipal();
+
+        principal.IsStaff.Should().BeFalse();
+        principal.HasStaffPermission(CogPermissions.AccountsWrite).Should().BeFalse();
+    }
+
     [Fact]
     public void StaffPermission_NeedsOneOfTheNamedPermissions()
     {

@@ -71,9 +71,18 @@ public sealed class CogPrincipal
     /// whole book, not for one hierarchy, so only Employee tokens qualify: agent and customer
     /// tokens carry permissions too (Wagers.Read, Accounts.Read, ...), but theirs are limited to
     /// their own hierarchy or account, which role-based checks already enforce.
+    /// <para>
+    /// An Employee token that also holds an agent or customer role is refused: those roles' many
+    /// permissions are meant for one hierarchy or account, and would otherwise apply to the whole
+    /// book. A token cannot say which role a permission came from, so the token gets none.
+    /// </para>
     /// </summary>
     public bool HasStaffPermission(params string[] permissions) =>
-        IsEmployee && permissions.Any(_permissions.Contains);
+        IsStaff && permissions.Any(_permissions.Contains);
+
+    /// <summary>An Employee login holding no agent or customer role (see <see cref="HasStaffPermission"/>).</summary>
+    public bool IsStaff =>
+        IsEmployee && !_roles.Overlaps(CogRoles.AgentRoles) && !_roles.Contains(CogRoles.CustomerWeb);
 
     public static CogPrincipal FromClaims(ClaimsPrincipal? user)
     {

@@ -76,4 +76,13 @@ describe('accountsAccess', () => {
     expect(admin.canListAllCustomers && admin.canManageAgents && admin.canPost('Debit', 'Reversal')).toBe(true);
     expect(master.canListAllCustomers && master.canManageAgents).toBe(true);
   });
+
+  it('an employee who also holds an agent role is not staff', () => {
+    const access = accountsAccess({ roles: ['Cashier', 'MasterAgent'], permissions: ['Accounts.Write'], userType: 'Employee' });
+
+    expect(access.canListAllCustomers).toBe(true);   // MasterAgent: its own tree, by role
+    expect(access.canPost('Credit', 'Cash')).toBe(true);
+    expect(accountsAccess({ roles: ['Cashier', 'CustomerWeb'], permissions: ['Accounts.Read'], userType: 'Employee' })
+      .canListAllCustomers).toBe(false);
+  });
 });
