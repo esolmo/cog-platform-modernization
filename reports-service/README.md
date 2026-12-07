@@ -35,9 +35,13 @@ All endpoints need the `Reports.View` or `Reports.Export` permission. On top of 
 
 | Caller | wagers | transactions / agents / customers | packages |
 |---|---|---|---|
-| Admin, internal service, employee with `ReportsViewer`, `Supervisor` or `SuperAdmin` | any login | any agent or customer | yes |
+| Admin, internal service, staff (Employee login) holding `Reports.View` or `Reports.Export`: ReportsViewer, Supervisor, SuperAdmin, ReadOnly, LinesManager | any login | any agent or customer | yes |
 | Master agent, agent | own login only | own agent and its sub-agents (`fn_GetSubAgentHierarchyByID`), and their customers | 403 |
-| Anyone else (customers, other employees; sub-agents hold no report permission) | 403 | 403 | 403 |
+| Anyone else (customers; staff without a report permission: TicketWriter, Cashier, AgentManager, LinesMaker; sub-agents) | 403 | 403 | 403 |
+
+Staff are authorized by the permissions auth-service gives their role, not by role name, so
+editing a role's permissions in admin-ui changes what it can read. An Employee login that also
+holds an agent or customer role is not staff and gets no global access.
 
 This assumes an agent token's `domain_id` is the legacy COGDB `idAgent`. Every query has a
 120-second command timeout.

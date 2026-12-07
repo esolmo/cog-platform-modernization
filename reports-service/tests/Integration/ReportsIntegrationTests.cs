@@ -213,16 +213,36 @@ public class ReportsIntegrationTests : IAsyncLifetime
     [Theory]
     [InlineData(CogRoles.Supervisor)]
     [InlineData(CogRoles.SuperAdmin)]
-    public async Task SupervisorAndSuperAdmin_ReviewEveryReport(string role)
+    [InlineData(CogRoles.ReadOnly)]
+    [InlineData(CogRoles.LinesManager)]
+    public async Task StaffWithReportsView_ReviewEveryReport(string role)
     {
         using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
-            _factory.GenerateTestJwt(loginName: role.ToLowerInvariant() + "1", role: role));
+            _factory.GenerateTestJwt(
+                permissions: AuthServiceRolePermissions.For([role]).ToArray(),
+                loginName: role.ToLowerInvariant() + "1", role: role));
 
         (await client.GetAsync("/api/reports/packages")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await client.GetAsync("/api/reports/agents?agentId=1&search=a")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await client.GetAsync("/api/reports/wagers?loginId=agent1&from=2026-01-01&to=2026-01-31"))
             .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory]
+    [InlineData(CogRoles.TicketWriter)]
+    [InlineData(CogRoles.Cashier)]
+    [InlineData(CogRoles.AgentManager)]
+    [InlineData(CogRoles.LinesMaker)]
+    public async Task StaffWithoutReportsPermission_AreForbidden(string role)
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            _factory.GenerateTestJwt(
+                permissions: AuthServiceRolePermissions.For([role]).ToArray(),
+                loginName: role.ToLowerInvariant() + "1", role: role));
+
+        (await client.GetAsync("/api/reports/packages")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

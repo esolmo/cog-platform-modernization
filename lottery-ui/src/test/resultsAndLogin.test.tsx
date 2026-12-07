@@ -158,11 +158,24 @@ describe('results screen', () => {
     expect(canManageResults(['LotteryManager'])).toBe(true);
     expect(canManageResults(['Admin'])).toBe(true);
     expect(canManageResults(['CustomerWeb', 'LinesManager'])).toBe(false);
+    // Staff by the Lottery.Manage permission (SuperAdmin), never an agent or customer login.
+    expect(canManageResults(['SuperAdmin'], 'Employee', ['Lottery.Manage'])).toBe(true);
+    expect(canManageResults(['Supervisor'], 'Employee', ['Reports.View'])).toBe(false);
+    expect(canManageResults(['Agent'], 'Employee', ['Lottery.Manage'])).toBe(false);
+    expect(canManageResults(['SuperAdmin'], 'Agent', ['Lottery.Manage'])).toBe(false);
 
     useAuthStore.getState().login('a', 'r', 'seedcust1', ['CustomerWeb']);
     renderAt('/results');
     expect(screen.getByText('games page')).toBeInTheDocument();
     expect(api.getRecentResults).not.toHaveBeenCalled();
+  });
+
+  it('opens for a super admin by its Lottery.Manage permission', async () => {
+    useAuthStore.getState().login('a', 'r', 'superadmin1', ['SuperAdmin'], 'Employee', ['Lottery.Manage']);
+    api.getRecentResults.mockResolvedValue([]);
+    renderAt('/results');
+
+    await waitFor(() => expect(api.getRecentResults).toHaveBeenCalled());
   });
 
   it('posts a result only after it is confirmed, then shows the grading', async () => {

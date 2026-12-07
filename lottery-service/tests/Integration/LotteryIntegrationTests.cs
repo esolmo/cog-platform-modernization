@@ -288,6 +288,20 @@ public class LotteryIntegrationTests : IAsyncLifetime
             .StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
     }
 
+    [Theory]
+    [InlineData("Employee", "SuperAdmin", HttpStatusCode.OK)]        // staff with Lottery.Manage
+    [InlineData("Employee", "Supervisor", HttpStatusCode.Forbidden)] // staff without it
+    [InlineData("Agent", "MasterAgent", HttpStatusCode.Forbidden)]
+    [InlineData("Customer", "CustomerWeb", HttpStatusCode.Forbidden)]
+    public async Task LotteryManagement_FollowsTheLotteryManagePermission_ForStaffOnly(
+        string userType, string role, HttpStatusCode expected)
+    {
+        var caller = ClientFor(_factory.GenerateTestJwt(userType: userType, role: role));
+
+        (await caller.GetAsync("/api/lottery/drawings/results")).StatusCode.Should().Be(expected);
+        (await caller.GetAsync("/api/lottery/games/prizes")).StatusCode.Should().Be(expected);
+    }
+
     [Fact]
     public async Task Migration_RollbackIsRefused_OnceTicketsAreGraded()
     {
@@ -515,6 +529,7 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// against (see appsettings.json "Jwt" section), matching the claim shape auth-service's
     /// TokenService issues, plus the "customerId"/"agentId" claims TicketsController requires.
     /// </summary>
+    /// <summary>A token shaped like auth-service's, carrying the permissions it gives the role.</summary>
     public string GenerateTestJwt(string userType = "Customer", string role = "CustomerWeb")
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestSigningKey));
@@ -529,6 +544,7 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             new("domain_id", "1"),
             new(ClaimTypes.Role, role),
         };
+        claims.AddRange(AuthServiceRolePermissions.For([role]).Select(p => new Claim("permission", p)));
 
         var token = new JwtSecurityToken(
             issuer: "cog-auth-service",

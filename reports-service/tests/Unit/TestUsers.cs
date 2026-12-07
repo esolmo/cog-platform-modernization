@@ -17,8 +17,9 @@ internal static class TestUsers
         Build(login ?? role.ToLowerInvariant(), CogUserType.Employee, null, role);
     public static ClaimsPrincipal MasterAgent(int agentId) =>
         Build($"master{agentId}", CogUserType.Agent, agentId, CogRoles.MasterAgent);
-    /// <summary>An employee without ReportsViewer, e.g. a lines manager.</summary>
     public static ClaimsPrincipal LinesManager()  => Build("lines", CogUserType.Employee, null, CogRoles.LinesManager);
+    /// <summary>An Employee login that also holds an agent role: never staff, never global.</summary>
+    public static ClaimsPrincipal EmployeeWithRole(string role) => Build("mixed", CogUserType.Employee, null, role);
 
     private static ClaimsPrincipal Build(string login, CogUserType type, int? domainId, string role)
     {
@@ -28,8 +29,9 @@ internal static class TestUsers
             new(CogClaimTypes.LoginName,  login),
             new(CogClaimTypes.UserType,   type.ToString()),
             new(CogClaimTypes.Role,       role),
-            new(CogClaimTypes.Permission, "Reports.View")
         };
+        // The permissions auth-service gives the role, as a real token carries them.
+        claims.AddRange(AuthServiceRolePermissions.For([role]).Select(p => new Claim(CogClaimTypes.Permission, p)));
         if (domainId is not null)
             claims.Add(new Claim(CogClaimTypes.DomainId, domainId.Value.ToString()));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));

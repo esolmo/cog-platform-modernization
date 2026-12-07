@@ -6,7 +6,7 @@ import { canManageResults, useAuthStore } from '../stores/authStore';
 export function AccountMenu() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { loginName, roles, logout } = useAuthStore();
+  const { loginName, roles, userType, permissions, logout } = useAuthStore();
 
   const onLogout = () => {
     logout();
@@ -17,7 +17,7 @@ export function AccountMenu() {
   return (
     <nav className="flex items-center gap-4 text-sm">
       <Link to="/history" className="text-indigo-200 hover:text-white">My Tickets</Link>
-      {canManageResults(roles) && (
+      {canManageResults(roles, userType, permissions) && (
         <>
           <Link to="/results" className="text-indigo-200 hover:text-white">Results</Link>
           <Link to="/prizes" className="text-indigo-200 hover:text-white">Prizes</Link>

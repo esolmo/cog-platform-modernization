@@ -29,7 +29,7 @@ export default function LoginPage() {
   const mutation = useMutation({
     mutationFn: (values: FormValues) => lotteryApi.login(values.loginName, values.password),
     onSuccess: (data) => {
-      login(data.accessToken, data.refreshToken, data.loginName, data.roles);
+      login(data.accessToken, data.refreshToken, data.loginName, data.roles, data.userType ?? null, data.permissions ?? []);
       navigate(safeReturnPath((location.state as { from?: unknown } | null)?.from), { replace: true });
     },
     onError: (err) => {

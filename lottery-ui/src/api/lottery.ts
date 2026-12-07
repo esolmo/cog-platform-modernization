@@ -52,6 +52,8 @@ export interface LoginResponse {
   refreshToken: string;
   loginName: string;
   roles: string[];
+  userType?: string;
+  permissions?: string[];
 }
 
 /** A drawing that has taken place: its result, if posted, and how many tickets are still pending. */
@@ -110,7 +112,7 @@ export interface LotteryGame {
   boxedPrizeMultiplier: number;
 }
 
-/** A game's prizes as Admin and LotteryManager see them. */
+/** A game's prizes as Admin and lottery managers see them. */
 export interface GamePrizes extends LotteryGame {
   prizesUpdatedAt: string | null;
   prizesUpdatedBy: string | null;
