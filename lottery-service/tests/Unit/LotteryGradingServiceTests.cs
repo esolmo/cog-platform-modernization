@@ -220,6 +220,29 @@ public class LotteryGradingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetRecentDrawings_ListsHeldDrawings_NewestFirst_WithPendingCounts()
+    {
+        _db.DrawingDetails.Add(new DrawingDetail { Id = 4, LotteryGameId = 1, Name = "Old", DrawingDate = Now.AddDays(-10) });
+        await _db.SaveChangesAsync();
+        AddTicket(Pick3Drawing, customerId: 7, Pick(1, 2, 3, prize: 100m));
+        AddTicket(Pick3Drawing, customerId: 8, Pick(9, 9, 9, prize: 100m));
+        AddTicket(Pick4Drawing, customerId: 7, Pick(1, 2, 3, 4, prize: 100m));
+        await _sut.PostResultAsync(Pick4Drawing, "1234", "manager1", default);
+
+        var recent = await _sut.GetRecentDrawingsAsync(7, default);
+
+        recent.Select(d => d.Id).Should().BeEquivalentTo([Pick3Drawing, Pick4Drawing], "the future and the 10-day-old drawings are left out");
+        recent.Single(d => d.Id == Pick3Drawing).Should().BeEquivalentTo(new { WinningNumbers = (string?)null, TicketCount = 2, PendingTicketCount = 2 });
+        recent.Single(d => d.Id == Pick4Drawing).Should().BeEquivalentTo(new
+        {
+            GameType = LotteryGameType.Pick4, WinningNumbers = "1234", ResultPostedBy = "manager1", TicketCount = 1, PendingTicketCount = 0
+        });
+
+        (await _sut.GetRecentDrawingsAsync(31, default)).Should().HaveCount(3);
+        (await _sut.GetRecentDrawingsAsync(int.MaxValue, default)).Should().HaveCount(3, "the look-back is capped at 31 days");
+    }
+
+    [Fact]
     public void TicketPayout_SumsWinningPrizes_ToTheCent()
     {
         LotteryPickEntry[] picks = [Pick(1, 2, 3, prize: 16.665m), Pick(1, 2, 3, prize: 16.665m), Pick(3, 2, 1, prize: 500m)];

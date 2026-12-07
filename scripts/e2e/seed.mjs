@@ -7,6 +7,7 @@
 //   admin / Admin123!       auth-service    (comes from an EF migration; verified here)
 //   agent1 / P@ssw0rd!      MasterAgent     accounts-service + auth-service
 //   seedcust1 / P@ssw0rd!   Customer        accounts-service + auth-service
+//   lotterymgr1 / P@ssw0rd! LotteryManager  auth-service (lottery-ui results screen)
 //                                           (CustomerWeb role, domain_id = accounts customer id)
 //   Cowboys @ Eagles        NFL game        betting-service, spread -3.5 / -110
 //   Pick 3 / Pick 4         lottery games   + 7 days of drawings (database/seed/04_lottery_games.sql)
@@ -55,6 +56,7 @@ const ADMIN = { loginName: 'admin', password: 'Admin123!' }
 const AGENT_LOGIN = 'agent1'
 const CUSTOMER_LOGIN = 'seedcust1'
 const CUSTOMER_CREDIT_LIMIT = 1000
+const LOTTERY_MANAGER_LOGIN = 'lotterymgr1'
 
 const log = (msg) => console.log(`[seed] ${msg}`)
 
@@ -282,6 +284,29 @@ async function seedCustomer(adminToken, agent) {
   return customer
 }
 
+/** A staff login (auth-service only) with the given role and the E2E password. */
+async function seedStaffUser(adminToken, loginName, roleName) {
+  if (await findAuthUser(adminToken, loginName)) {
+    log(`auth login for ${loginName} already exists`)
+  } else {
+    await api('POST', `${urls.auth}/api/users`, {
+      token: adminToken,
+      body: {
+        loginName,
+        password: E2E_PASSWORD,
+        email: `${loginName}@cog.local`,
+        userType: 'Employee',
+        roleNames: [roleName],
+        createdBy: 'e2e-seed',
+      },
+    })
+    log(`created ${roleName} login ${loginName}`)
+  }
+  if (!(await login(loginName, E2E_PASSWORD))) {
+    throw new Error(`${loginName} cannot log in with the E2E password`)
+  }
+}
+
 async function seedGame(adminToken) {
   const { data: sports } = await api('GET', `${urls.betting}/api/games/sports`, { token: adminToken })
   const nfl = itemsOf(sports).find((s) => s.code === 'NFL' || s.name === 'NFL')
@@ -335,6 +360,7 @@ async function main() {
     runSqlFile('database/seed/06_betting_sport_types.sql')
     runSqlFile('database/seed/04_lottery_games.sql', 'CogLottery')
     runSqlFile('database/seed/e2e/01_reports_legacy_compat.sql')
+    runSqlFile('database/seed/e2e/02_lottery_held_drawing.sql', 'CogLottery')
   }
 
   const adminToken = await loginAdmin()
@@ -343,6 +369,7 @@ async function main() {
   const agent = await seedAgent(adminToken)
   const customer = await seedCustomer(adminToken, agent)
   await seedGame(adminToken)
+  await seedStaffUser(adminToken, LOTTERY_MANAGER_LOGIN, 'LotteryManager')
 
   // betting-service keys wagers by accounts-service customer id (finding #20, phase 2):
   // the betting-ui suite must use this id, not a guessed one.

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { lotteryApi, LotteryGame } from '../api/lottery';
+import { AccountMenu } from '../components/AccountMenu';
 
 const GAME_TYPE_LABEL: Record<LotteryGame['gameType'], string> = { Pick3: 'Pick 3', Pick4: 'Pick 4' };
 
@@ -17,9 +18,7 @@ export default function GamesPage() {
     <div className="min-h-screen bg-gray-50">
       <header className="bg-indigo-700 text-white px-8 py-4 flex items-center justify-between">
         <h1 className="text-2xl font-bold">COG Lottery</h1>
-        <Link to="/history" className="text-indigo-200 hover:text-white text-sm">
-          My Tickets
-        </Link>
+        <AccountMenu />
       </header>
 
       <main className="max-w-2xl mx-auto p-8">

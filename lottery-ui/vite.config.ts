@@ -10,6 +10,11 @@ export default defineConfig({
       interval: 1000,
     },
     proxy: {
+      // Logins go to auth-service; everything else to lottery-service.
+      '/api/auth': {
+        target: 'http://localhost:5010',
+        changeOrigin: true,
+      },
       '/api': {
         target: 'http://localhost:5060',
         changeOrigin: true,

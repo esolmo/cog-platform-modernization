@@ -2,22 +2,62 @@ import { test, expect, Page } from '@playwright/test'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 //
-// lottery-ui has no login page of its own — it reads a bare "accessToken" out of
-// localStorage (see src/api/lottery.ts) and assumes something else (another app
-// sharing the same origin/session) already put a valid JWT there. There's no such
-// flow in local dev, so this spec authenticates directly against auth-service and
-// seeds the token into this page's origin before navigating anywhere.
-
+// Logs in through lottery-ui's own login page (users seeded by scripts/e2e/seed.mjs).
 async function loginAs(page: Page, username = 'seedcust1', password = 'P@ssw0rd!') {
-  const authRes = await page.request.post('http://localhost:5010/api/auth/login', {
-    data: { loginName: username, password },
-  })
-  expect(authRes.ok()).toBeTruthy()
-  const { accessToken } = await authRes.json()
-  await page.addInitScript((token) => {
-    window.localStorage.setItem('accessToken', token as string)
-  }, accessToken)
+  await page.goto('/login')
+  await page.getByLabel('Username').fill(username)
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL('/games')
 }
+
+// ── Login ──────────────────────────────────────────────────────────────────────
+
+test.describe('Login', () => {
+  test('an anonymous visitor is sent to the login page', async ({ page }) => {
+    await page.goto('/history')
+    await expect(page).toHaveURL('/login')
+  })
+
+  test('a wrong password is refused', async ({ page }) => {
+    await page.goto('/login')
+    await page.getByLabel('Username').fill('seedcust1')
+    await page.getByLabel('Password').fill('not-the-password')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page.getByRole('alert')).toHaveText('Wrong username or password.')
+  })
+})
+
+// ── Results screen ─────────────────────────────────────────────────────────────
+
+test.describe('Results screen', () => {
+  test('a customer has no Results link and cannot open the screen', async ({ page }) => {
+    await loginAs(page)
+    await expect(page.getByRole('link', { name: 'Results' })).toHaveCount(0)
+    await page.goto('/results')
+    await expect(page).toHaveURL('/games')
+  })
+
+  test('a lottery manager posts a held drawing\'s result after confirming it', async ({ page }) => {
+    await loginAs(page, 'lotterymgr1')
+    await page.getByRole('link', { name: 'Results' }).click()
+    await expect(page).toHaveURL('/results')
+
+    // scripts/e2e/seed.mjs adds "E2E Held Draw" (two hours ago, no result).
+    // Pinned by its test id: once posted it no longer matches the "Post result" filter.
+    const testId = await page.locator('section', { hasText: 'E2E Held Draw' })
+      .filter({ has: page.getByRole('button', { name: 'Post result' }) })
+      .first()
+      .getAttribute('data-testid')
+    const drawing = page.getByTestId(testId!)
+    await drawing.getByLabel('Winning numbers (3 digits)').fill('123')
+    await drawing.getByRole('button', { name: 'Post result' }).click()
+    await drawing.getByRole('button', { name: 'Confirm and grade' }).click()
+
+    await expect(drawing.getByRole('status')).toContainText('tickets graded')
+    await expect(drawing.getByTestId('posted-result')).toHaveText('1-2-3')
+  })
+})
 
 // ── Games page ─────────────────────────────────────────────────────────────────
 

@@ -1,12 +1,81 @@
-import axios from 'axios';
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { useAuthStore } from '../stores/authStore';
 
 const api = axios.create({ baseURL: '/api' });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('accessToken');
+  const token = useAuthStore.getState().accessToken;
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
+
+// One refresh at a time: auth-service rotates refresh tokens and treats a reused one as stolen,
+// so requests that fail together must wait for the same refresh instead of each sending one.
+let refreshInFlight: Promise<string> | null = null;
+
+export function refreshAccessToken(refreshToken: string): Promise<string> {
+  refreshInFlight ??= axios
+    .post<{ accessToken: string; refreshToken: string }>('/api/auth/refresh', { refreshToken })
+    .then(({ data }) => {
+      useAuthStore.getState().setTokens(data.accessToken, data.refreshToken);
+      return data.accessToken;
+    })
+    .finally(() => {
+      refreshInFlight = null;
+    });
+  return refreshInFlight;
+}
+
+// An expired access token is refreshed once; if that fails the user logs in again.
+api.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const { refreshToken, logout } = useAuthStore.getState();
+    if (error.response?.status === 401 && original && !original._retry && refreshToken) {
+      original._retry = true;
+      try {
+        original.headers.Authorization = `Bearer ${await refreshAccessToken(refreshToken)}`;
+        return api(original);
+      } catch {
+        logout();
+      }
+    } else if (error.response?.status === 401) {
+      logout();
+    }
+    return Promise.reject(error);
+  },
+);
+
+export interface LoginResponse {
+  accessToken: string;
+  refreshToken: string;
+  loginName: string;
+  roles: string[];
+}
+
+/** A drawing that has taken place: its result, if posted, and how many tickets are still pending. */
+export interface DrawingResult {
+  id: number;
+  gameName: string;
+  gameType: 'Pick3' | 'Pick4';
+  name: string;
+  drawingDate: string;
+  winningNumbers: string | null;
+  resultPostedAt: string | null;
+  resultPostedBy: string | null;
+  ticketCount: number;
+  pendingTicketCount: number;
+}
+
+export interface GradingSummary {
+  drawingId: number;
+  winningNumbers: string;
+  ticketsGraded: number;
+  winners: number;
+  totalPaid: number;
+  ticketsAwaitingPayout: number;
+}
 
 export interface LotteryGame {
   id: number;
@@ -75,6 +144,14 @@ export interface TicketDto {
 }
 
 export const lotteryApi = {
+  login: (loginName: string, password: string) =>
+    api.post<LoginResponse>('/auth/login', { loginName, password }).then((r) => r.data),
+  getRecentResults: (days = 7) =>
+    api.get<DrawingResult[]>('/lottery/drawings/results', { params: { days } }).then((r) => r.data),
+  postResult: (drawingId: number, winningNumbers: string) =>
+    api.put<GradingSummary>(`/lottery/drawings/${drawingId}/result`, { winningNumbers }).then((r) => r.data),
+  gradeDrawing: (drawingId: number) =>
+    api.post<GradingSummary>(`/lottery/drawings/${drawingId}/grade`).then((r) => r.data),
   getGames: () => api.get<LotteryGame[]>('/lottery/games').then((r) => r.data),
   getDrawings: (gameId: number) =>
     api.get<DrawingDetail[]>(`/lottery/games/${gameId}/drawings`).then((r) => r.data),

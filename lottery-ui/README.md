@@ -11,10 +11,11 @@ Pick3 and Pick4 lottery ticket purchasing single-page application. Replaces the 
 
 | Route | Page | Description |
 |---|---|---|
-| `/login` | LoginPage | JWT auth |
+| `/login` | LoginPage | Logs in at auth-service (`/api/auth/login`); tokens are kept in sessionStorage (`src/stores/authStore.ts`) and refreshed once on a 401. Every other page requires a login |
 | `/games` | GamesPage | Pick3 / Pick4 game selection |
 | `/pick/:drawingId` | PickPage | Number selection + pick type (straight/boxed) + amount |
 | `/history` | HistoryPage | Customer's past tickets, each with its status: Pending, Won $x or No win |
+| `/results` | ResultsPage | Admin and LotteryManager only: drawings held recently, posting a result (confirmed before it is sent, since winners are paid and it cannot be changed) and grading again |
 | `/tickets/:id` | TicketDetailPage | Ticket detail: picks, status, payout and the drawing's winning numbers; the winning pick is highlighted |
 
 **Play date:** each drawing is one dated draw, and lottery-service lists only those still on sale.
@@ -24,7 +25,7 @@ in UTC. A failed purchase shows lottery-service's reason; when the drawing has c
 
 **Ticket outcome:** `src/lib/ticketOutcome.ts` labels the status, formats picks by the ticket's `gameType` (a Pick 4
 pick ending in 0 keeps four numbers) and marks a pick winning when its numbers equal the drawn digits in order.
-Results are posted by a LotteryManager through lottery-service's API; this app only shows them.
+Results are posted by a LotteryManager on `/results`.
 
 ---
 

@@ -65,6 +65,19 @@ public record GradingSummaryDto(
     decimal TotalPaid,
     int TicketsAwaitingPayout);
 
+/// <summary>A drawing that has taken place, with its result (if posted) and its tickets' grading.</summary>
+public record DrawingResultDto(
+    long Id,
+    string GameName,
+    LotteryGameType GameType,
+    string Name,
+    DateTime DrawingDate,
+    string? WinningNumbers,
+    DateTime? ResultPostedAt,
+    string? ResultPostedBy,
+    int TicketCount,
+    int PendingTicketCount);
+
 public record PurchaseSummaryDto(
     string User,
     DateTime StartDate,

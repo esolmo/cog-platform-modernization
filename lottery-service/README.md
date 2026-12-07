@@ -28,6 +28,7 @@ Drawings are created by the database seed (`database/seed/04_lottery_games.sql`)
 
 | Method | Route | Auth | Description |
 |---|---|---|---|
+| `GET` | `/api/lottery/drawings/results?days=7` | Admin, LotteryManager, service | Drawings held in the last 1-31 days (default 7, at most 200), newest first, with their result, who posted it, and ticket / pending-ticket counts (lottery-ui's results screen) |
 | `PUT` | `/api/lottery/drawings/{id}/result` | Admin, LotteryManager, service | Post the drawn digits (`{ "winningNumbers": "123" }`, four digits for Pick 4) and grade the drawing's tickets |
 | `POST` | `/api/lottery/drawings/{id}/grade` | Admin, LotteryManager, service | Grade the drawing's pending tickets again (retries winners whose payout was not accepted) |
 
