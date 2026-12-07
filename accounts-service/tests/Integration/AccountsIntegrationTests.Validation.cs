@@ -41,6 +41,16 @@ public partial class AccountsIntegrationTests
     }
 
     [Fact]
+    public async Task UpdateAgent_CommissionOver100_Returns400()
+    {
+        var agentId = await _factory.SeedAgentAsync();
+
+        var response = await _client.PutAsJsonAsync($"/api/agents/{agentId}", new { CommissionRate = 500m });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task InvalidBody_FromACallerWithoutTheRight_IsStill403()
     {
         // Authorization runs before validation: a cashier learns nothing about the rules.

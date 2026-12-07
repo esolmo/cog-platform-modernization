@@ -6,10 +6,10 @@ using Xunit;
 namespace AccountsService.Tests.Unit;
 
 /// <summary>
-/// The create-agent and create-customer bodies: an empty or malformed login name used to be stored
+/// Agent and customer request bodies: an empty or malformed login name used to be stored
 /// (an agent with no login, whose sign-in could not be provisioned).
 /// </summary>
-public class CreateRequestValidatorTests
+public class RequestValidatorTests
 {
     private readonly CreateAgentRequestValidator _agents = new();
     private readonly CreateCustomerRequestValidator _customers = new();
@@ -102,5 +102,40 @@ public class CreateRequestValidatorTests
         request.Email = "";
 
         _customers.Validate(request).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AgentUpdates_AreChecked_OnlyForTheFieldsSent()
+    {
+        var validator = new UpdateAgentRequestValidator();
+
+        validator.Validate(new UpdateAgentRequest()).IsValid.Should().BeTrue();
+        validator.Validate(new UpdateAgentRequest
+        {
+            Name = new string('n', 101), CreditLimitMax = -1m, WagerLimitMax = -1m,
+            CommissionType = (CommissionType)99, CommissionRate = 500m,
+        }).Errors.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public void LimitsAndMoves_RefuseNegativesAndMissingParents()
+    {
+        new UpdateAgentCreditLimitsRequestValidator().Validate(new UpdateAgentCreditLimitsRequest { CreditLimitMax = -1m })
+            .IsValid.Should().BeFalse();
+        new UpdateCreditLimitRequestValidator().Validate(new UpdateCreditLimitRequest { HardCreditLimit = -1m })
+            .IsValid.Should().BeFalse();
+        new MoveAgentRequestValidator().Validate(new MoveAgentRequest()).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void CustomerUpdates_RefuseValuesTheColumnsCannotHold()
+    {
+        var validator = new UpdateCustomerRequestValidator();
+
+        validator.Validate(new UpdateCustomerRequest { Email = "" }).IsValid.Should().BeTrue();
+        validator.Validate(new UpdateCustomerRequest
+        {
+            AlternateLoginName = new string('a', 21), Email = "nope", Phone = new string('1', 51), OddsFormat = (OddsFormat)99,
+        }).Errors.Should().HaveCount(4);
     }
 }
