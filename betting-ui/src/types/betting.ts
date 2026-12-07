@@ -219,6 +219,15 @@ export interface UpdateSportTypeRequest {
   displayOrder: number
 }
 
+/** An agent's shade on a period: points on the spread and total (half points), cents on each moneyline. */
+export interface LineShade {
+  agentId: number
+  spreadAdjustment: number | null
+  homeMoneyLineAdjustment: number | null
+  awayMoneyLineAdjustment: number | null
+  totalAdjustment: number | null
+}
+
 export interface SetSpreadRequest {
   spread: number
   juice: number

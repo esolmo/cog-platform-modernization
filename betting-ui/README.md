@@ -15,7 +15,9 @@ Web betting single-page application for the COG platform. Guides the bettor thro
         └── /games/:sportId      ← Game list for selected sport
               └── /wager/:gameId ← Wager entry (spread / total / moneyline / parlay)
                     └── /confirmation/:wagerId  ← Ticket confirmation + print
-/pending                         ← Pending wagers list with cancel
+/pending                         ← Pending wagers list with cancel (agents, Admin)
+/shades                          ← Line shades: an agent's offered lines and its own shade
+                                   (master agents and agents for their own tree; LinesManager, Admin any agent)
 ```
 
 All routes except `/login` require a valid JWT. Unauthenticated requests redirect to `/login`.

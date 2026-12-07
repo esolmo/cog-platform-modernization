@@ -12,6 +12,10 @@ const bettingLinks = [
 const pendingLink = { to: '/wagers/pending', label: 'Pending Wagers' }
 const PENDING_ROLES = new Set(['Admin', 'MasterAgent', 'Agent', 'SubAgent'])
 
+/** Line shades: lines managers and Admin for any agent, master agents and agents for their own tree. */
+const shadesLink = { to: '/shades', label: 'Line Shades' }
+const SHADE_ROLES = new Set(['Admin', 'LinesManager', 'MasterAgent', 'Agent'])
+
 const adminLinks = [
   { to: '/admin/games',  label: 'Games Manager' },
   { to: '/admin/sports', label: 'Sport Types' },
@@ -24,7 +28,11 @@ export function MainLayout(): React.ReactElement {
   const { loginName, logout, roles } = useAuthStore()
   const itemCount = useWagerDraftStore((s) => s.items.length)
   const isAdmin = roles.some(r => ADMIN_ROLES.has(r))
-  const links = roles.some(r => PENDING_ROLES.has(r)) ? [...bettingLinks, pendingLink] : bettingLinks
+  const links = [
+    ...bettingLinks,
+    ...(roles.some(r => PENDING_ROLES.has(r)) ? [pendingLink] : []),
+    ...(roles.some(r => SHADE_ROLES.has(r)) ? [shadesLink] : []),
+  ]
 
   const handleLogout = (): void => {
     logout()

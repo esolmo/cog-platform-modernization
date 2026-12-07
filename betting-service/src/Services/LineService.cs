@@ -5,12 +5,28 @@ using BettingService.Models.Responses;
 using Cog.Domain.Common;
 using BettingService.Entities;
 using Cog.ServiceDefaults.Directory;
+using Cog.ServiceDefaults.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace BettingService.Services;
 
-public class LineService(BettingDbContext db, IMapper mapper, IAccountsDirectoryClient directory, ILogger<LineService> logger) : ILineService
+public class LineService(
+    BettingDbContext db,
+    IMapper mapper,
+    IAccountsDirectoryClient directory,
+    IShadeAccessService shadeAccess,
+    ICurrentPrincipalAccessor principalAccessor,
+    ILogger<LineService> logger) : ILineService
 {
+    private string CallerName => principalAccessor.Current.AuditName;
+
+    private static Result? Refusal(ShadeAccess access, string what) => access switch
+    {
+        ShadeAccess.Allowed     => null,
+        ShadeAccess.Unavailable => Result.Failure("accounts-service is unavailable; please retry.", "ACCOUNTS_UNAVAILABLE"),
+        _                       => Result.Failure($"You may not {what} this agent.", "FORBIDDEN")
+    };
+
     /// <summary>
     /// The posted lines, or with <paramref name="agentId"/> the lines its customers are offered:
     /// the shade of the nearest agent from it up to the master agent (<see cref="WagerPricing.ForAgent(LineSet, IReadOnlyList{int})"/>).
@@ -20,6 +36,8 @@ public class LineService(BettingDbContext db, IMapper mapper, IAccountsDirectory
         List<int> agentChain = [];
         if (agentId is { } agent)
         {
+            if (Refusal(await shadeAccess.CanSeeAgentLinesAsync(agent, ct), "see the lines of") is { } refused)
+                return Result<LineSetResponse>.Failure(refused.Error!, refused.ErrorCode!);
             var chain = await WagerService.AgentChainAsync(directory, agent, ct);
             if (chain is null)
                 return Result<LineSetResponse>.Failure("accounts-service is unavailable; please retry.", "ACCOUNTS_UNAVAILABLE");
@@ -79,6 +97,9 @@ public class LineService(BettingDbContext db, IMapper mapper, IAccountsDirectory
 
     public async Task<Result> ApplyShadeAsync(int gamePeriodId, ApplyShadeRequest request, CancellationToken ct)
     {
+        if (Refusal(await shadeAccess.CanShadeAsync(request.AgentId, ct), "shade") is { } refused)
+            return refused;
+
         var lineSet = await db.LineSets
             .Include(l => l.Shades)
             .FirstOrDefaultAsync(l => l.GamePeriodId == gamePeriodId, ct);
@@ -105,11 +126,32 @@ public class LineService(BettingDbContext db, IMapper mapper, IAccountsDirectory
         shade.TotalAdjustment = request.TotalAdjustment;
 
         await db.SaveChangesAsync(ct);
+        logger.LogInformation(
+            "Shade on period {GamePeriodId} for agent {AgentId} set by {Caller}: spread {Spread}, ML {Home}/{Away}, total {Total}",
+            gamePeriodId, request.AgentId, CallerName, request.SpreadAdjustment, request.HomeMoneyLineAdjustment,
+            request.AwayMoneyLineAdjustment, request.TotalAdjustment);
         return Result.Success();
+    }
+
+    public async Task<Result<LineShadeResponse>> GetShadeAsync(int gamePeriodId, int agentId, CancellationToken ct)
+    {
+        if (Refusal(await shadeAccess.CanShadeAsync(agentId, ct), "see the shades of") is { } refused)
+            return Result<LineShadeResponse>.Failure(refused.Error!, refused.ErrorCode!);
+
+        var shade = await db.LineShades
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.LineSet.GamePeriodId == gamePeriodId && s.AgentId == agentId, ct);
+        return shade is null
+            ? Result<LineShadeResponse>.Failure("Shade not found", "NOT_FOUND")
+            : Result<LineShadeResponse>.Success(new LineShadeResponse(shade.AgentId, shade.SpreadAdjustment,
+                shade.HomeMoneyLineAdjustment, shade.AwayMoneyLineAdjustment, shade.TotalAdjustment));
     }
 
     public async Task<Result> RemoveShadeAsync(int gamePeriodId, int agentId, CancellationToken ct)
     {
+        if (Refusal(await shadeAccess.CanShadeAsync(agentId, ct), "shade") is { } refused)
+            return refused;
+
         var shade = await db.LineShades
             .Include(s => s.LineSet)
             .FirstOrDefaultAsync(s => s.LineSet.GamePeriodId == gamePeriodId && s.AgentId == agentId, ct);
@@ -118,6 +160,7 @@ public class LineService(BettingDbContext db, IMapper mapper, IAccountsDirectory
 
         db.LineShades.Remove(shade);
         await db.SaveChangesAsync(ct);
+        logger.LogInformation("Shade on period {GamePeriodId} for agent {AgentId} removed by {Caller}", gamePeriodId, agentId, CallerName);
         return Result.Success();
     }
 
