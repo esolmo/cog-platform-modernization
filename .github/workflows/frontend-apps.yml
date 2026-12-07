@@ -82,8 +82,8 @@ jobs:
         run: npm run type-check
       - name: Lint
         run: npm run lint
-      - name: Unit tests
-        run: npm test
+      - name: Unit tests (coverage >= 90%)
+        run: npm run test:coverage
       - name: Build
         run: npm run build
 

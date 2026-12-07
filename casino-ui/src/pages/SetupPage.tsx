@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { casinoApi } from '@/api/casinoApi'
+import { apiErrorMessage } from '@/lib/apiError'
 
 export function SetupPage(): React.ReactElement {
   const navigate = useNavigate()
@@ -19,9 +20,7 @@ export function SetupPage(): React.ReactElement {
       await casinoApi.register(nickname.trim())
       navigate('/casino', { replace: true })
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Registration failed. Please try again.'
-      setError(message)
+      setError(apiErrorMessage(err, 'Registration failed. Please try again.'))
     } finally {
       setLoading(false)
     }

@@ -1,11 +1,12 @@
 'use strict'
 
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { casinoApi } from '@/api/casinoApi'
 import type { TransferResult } from '@/types/casino'
 import axios from 'axios'
+import { apiErrorMessage } from '@/lib/apiError'
 
 // ─── Balance card ────────────────────────────────────────────────────────────
 
@@ -50,13 +51,7 @@ function TransferModal({ type, onClose, onSuccess }: TransferModalProps): React.
         setError(result.errorMessage ?? 'Transfer failed.')
       }
     },
-    onError: (err: unknown) => {
-      if (axios.isAxiosError(err)) {
-        setError(err.response?.data?.error ?? 'Transfer failed.')
-      } else {
-        setError('An unexpected error occurred.')
-      }
-    },
+    onError: (err: unknown) => setError(apiErrorMessage(err, 'Transfer failed.')),
   })
 
   const handleSubmit = (e: React.FormEvent): void => {
@@ -140,7 +135,6 @@ function TransferModal({ type, onClose, onSuccess }: TransferModalProps): React.
 // ─── Lobby page ───────────────────────────────────────────────────────────────
 
 export function CasinoLobbyPage(): React.ReactElement {
-  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [modal, setModal] = useState<'deposit' | 'withdraw' | null>(null)
   const [flashMessage, setFlashMessage] = useState<string | null>(null)
@@ -186,15 +180,9 @@ export function CasinoLobbyPage(): React.ReactElement {
     void refetchSession()
   }
 
-  // Not registered yet — redirect to setup
-  if (
-    !sessionLoading &&
-    axios.isAxiosError(sessionError) &&
-    sessionError?.response?.status === 404
-  ) {
-    navigate('/setup', { replace: true })
-    return <></>
-  }
+  // Not registered yet: send the player to setup.
+  const notRegistered = axios.isAxiosError(sessionError) && sessionError.response?.status === 404
+  if (!sessionLoading && notRegistered) return <Navigate to="/setup" replace />
 
   const loading = sessionLoading || balanceLoading
 
@@ -287,7 +275,7 @@ export function CasinoLobbyPage(): React.ReactElement {
       )}
 
       {/* Error state */}
-      {!loading && sessionError && !axios.isAxiosError(sessionError) && (
+      {!loading && sessionError && (
         <div className="rounded-md bg-red-900/50 border border-red-700 px-4 py-3 text-sm text-red-300">
           Failed to load session. Please refresh the page.
         </div>
