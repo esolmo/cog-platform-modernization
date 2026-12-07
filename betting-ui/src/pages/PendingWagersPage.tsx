@@ -1,10 +1,12 @@
 'use strict'
 
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { bettingApi } from '@/api/bettingApi'
 import { useAuthStore } from '@/stores/authStore'
 import { formatWagerLeg } from '@/lib/formatWagerLeg'
+import { useBettingAccess } from '@/lib/useBettingAccess'
 import type { Wager } from '@/types/betting'
 
 function WagerStatusBadge({ status }: { status: Wager['status'] }): React.ReactElement {
@@ -23,8 +25,15 @@ function WagerStatusBadge({ status }: { status: Wager['status'] }): React.ReactE
   )
 }
 
+const AGENT_ID = /^[1-9]\d{0,8}$/
+
 export function PendingWagersPage(): React.ReactElement {
-  const agentId = useAuthStore((s) => s.agentId)
+  const ownAgentId = useAuthStore((s) => s.agentId)
+  // Admin and staff reviewers (Wagers.Read) have no agent of their own: they pick one.
+  const { picksAgentToReview } = useBettingAccess()
+  const [agentText, setAgentText] = useState('')
+  const pickedAgentId = AGENT_ID.test(agentText.trim()) ? Number(agentText.trim()) : null
+  const agentId = picksAgentToReview ? pickedAgentId : ownAgentId
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['pending-wagers', agentId],
@@ -33,12 +42,40 @@ export function PendingWagersPage(): React.ReactElement {
     refetchInterval: 30_000,
   })
 
-  if (isLoading) return <div className="p-8 text-center">Loading wagers...</div>
-  if (isError) return <div className="p-8 text-center text-red-600">Failed to load wagers.</div>
+  const agentPicker = picksAgentToReview && (
+    <label className="mb-4 flex items-center gap-2 text-sm text-gray-700">
+      Agent ID
+      <input
+        value={agentText}
+        onChange={(e) => setAgentText(e.target.value)}
+        inputMode="numeric"
+        className="w-32 rounded-md border px-2 py-1"
+        aria-label="Agent ID"
+      />
+    </label>
+  )
+
+  // The heading and the agent box stay put while the list loads, so typing is not interrupted.
+  const status =
+    agentId === null ? <p className="text-sm text-gray-500">Enter the agent whose pending wagers to review.</p>
+    : isLoading ? <div className="p-8 text-center">Loading wagers...</div>
+    : isError ? <div className="p-8 text-center text-red-600">Failed to load wagers.</div>
+    : null
+
+  if (status) {
+    return (
+      <div className="p-6">
+        <h1 className="text-2xl font-bold text-gray-900 mb-6">Pending Wagers</h1>
+        {agentPicker}
+        {status}
+      </div>
+    )
+  }
 
   return (
     <div className="p-6">
       <h1 className="text-2xl font-bold text-gray-900 mb-6">Pending Wagers</h1>
+      {agentPicker}
       <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
         <table className="min-w-full divide-y divide-gray-200 text-sm">
           <thead className="bg-gray-50">

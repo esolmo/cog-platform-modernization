@@ -1017,8 +1017,14 @@ internal sealed class TestPrincipalAccessor : ICurrentPrincipalAccessor
 
     public void SetAdmin() => Set("admin", CogUserType.Employee, CogRoles.Admin);
 
+    /// <summary>A token for <paramref name="role"/> with the permissions auth-service gives that role.</summary>
     /// <param name="domainId">The accounts-service customer or agent id (the token's domain_id).</param>
-    public void Set(string loginName, CogUserType userType, string role, int? domainId = null)
+    public void Set(string loginName, CogUserType userType, string role, int? domainId = null) =>
+        SetWithPermissions(loginName, userType, role, AuthServiceRolePermissions.For([role]), domainId);
+
+    /// <summary>A token with exactly these permissions (a role an administrator edited or created).</summary>
+    public void SetWithPermissions(
+        string loginName, CogUserType userType, string role, IEnumerable<string> permissions, int? domainId = null)
     {
         var claims = new List<Claim>
         {
@@ -1027,6 +1033,7 @@ internal sealed class TestPrincipalAccessor : ICurrentPrincipalAccessor
             new(CogClaimTypes.UserType, ((int)userType).ToString()),
             new(CogClaimTypes.Role, role)
         };
+        claims.AddRange(permissions.Select(p => new Claim(CogClaimTypes.Permission, p)));
         if (domainId is { } id) claims.Add(new Claim(CogClaimTypes.DomainId, id.ToString()));
         Current = CogPrincipal.FromClaims(new ClaimsPrincipal(new ClaimsIdentity(claims, "test")));
     }

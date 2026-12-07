@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { bettingApi } from '@/api/bettingApi'
 import { GameStatusBadge } from '@/components/admin/GameStatusBadge'
 import { GameFormModal } from '@/components/admin/GameFormModal'
+import { useBettingAccess } from '@/lib/useBettingAccess'
 import type { Game, GameStatus, CreateGameRequest, UpdateGameRequest } from '@/types/betting'
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -26,6 +27,8 @@ function formatDate(iso: string): string {
 
 export function GamesManagerPage(): React.ReactElement {
   const navigate = useNavigate()
+  // A LinesMaker sets lines on the games; setting games up is a lines manager's job.
+  const { canManageGames } = useBettingAccess()
   const qc = useQueryClient()
 
   const [sportFilter, setSportFilter] = useState<number | undefined>()
@@ -99,13 +102,15 @@ export function GamesManagerPage(): React.ReactElement {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Games Manager</h1>
-        <button
-          type="button"
-          onClick={() => { setEditGame(null); setShowModal(true) }}
-          className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700"
-        >
-          + New Game
-        </button>
+        {canManageGames && (
+          <button
+            type="button"
+            onClick={() => { setEditGame(null); setShowModal(true) }}
+            className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700"
+          >
+            + New Game
+          </button>
+        )}
       </div>
 
       {error && (
@@ -173,7 +178,7 @@ export function GamesManagerPage(): React.ReactElement {
                   <td className="px-4 py-3 text-gray-500">{game.periods.length}</td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">
-                      {game.status === 'Upcoming' && (
+                      {canManageGames && game.status === 'Upcoming' && (
                         <button
                           type="button"
                           onClick={() => statusMutation.mutate({ id: game.id, status: 'InProgress' })}
@@ -182,7 +187,7 @@ export function GamesManagerPage(): React.ReactElement {
                           Start
                         </button>
                       )}
-                      {game.status === 'InProgress' && (
+                      {canManageGames && game.status === 'InProgress' && (
                         <button
                           type="button"
                           onClick={() => statusMutation.mutate({ id: game.id, status: 'Final' })}
@@ -200,7 +205,7 @@ export function GamesManagerPage(): React.ReactElement {
                           Lines
                         </button>
                       )}
-                      {game.status === 'Upcoming' && (
+                      {canManageGames && game.status === 'Upcoming' && (
                         <button
                           type="button"
                           onClick={() => { setEditGame(game); setShowModal(true) }}
@@ -209,7 +214,7 @@ export function GamesManagerPage(): React.ReactElement {
                           Edit
                         </button>
                       )}
-                      {game.status === 'Upcoming' && (
+                      {canManageGames && game.status === 'Upcoming' && (
                         <button
                           type="button"
                           onClick={() => {

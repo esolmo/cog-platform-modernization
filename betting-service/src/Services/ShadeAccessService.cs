@@ -9,6 +9,8 @@ public enum ShadeAccess { Allowed, Forbidden, Unavailable }
 /// → <c>SetShadeAjax</c>, open to master agents and agents, not sub-agents).
 /// <list type="bullet">
 /// <item>Lines managers, Admin and services: any agent.</item>
+/// <item>Staff (Employee logins): any agent, by permission: Lines.Shade to shade (a LinesMaker),
+/// Lines.Read, Lines.Write or Lines.Shade to see an agent's offered lines (e.g. ReadOnly).</item>
 /// <item>Master agents and agents: their own agent and the agents below it (accounts-service subtree).</item>
 /// <item>Sub-agents: see their own subtree's offered lines, but set no shades.</item>
 /// </list>
@@ -31,15 +33,22 @@ public sealed class ShadeAccessService(
 
     private CogPrincipal Caller => principalAccessor.Current;
 
+    private static readonly string[] SeeLinesPermissions =
+        [CogPermissions.LinesRead, CogPermissions.LinesWrite, CogPermissions.LinesShade];
+
+    private static readonly string[] ShadePermissions = [CogPermissions.LinesShade];
+
     public Task<ShadeAccess> CanSeeAgentLinesAsync(int agentId, CancellationToken ct) =>
-        CheckAsync(agentId, CogRoles.AgentRoles, "see the lines of", ct);
+        CheckAsync(agentId, CogRoles.AgentRoles, SeeLinesPermissions, "see the lines of", ct);
 
     public Task<ShadeAccess> CanShadeAsync(int agentId, CancellationToken ct) =>
-        CheckAsync(agentId, ShadingAgentRoles, "shade", ct);
+        CheckAsync(agentId, ShadingAgentRoles, ShadePermissions, "shade", ct);
 
-    private async Task<ShadeAccess> CheckAsync(int agentId, IReadOnlySet<string> agentRoles, string action, CancellationToken ct)
+    private async Task<ShadeAccess> CheckAsync(
+        int agentId, IReadOnlySet<string> agentRoles, string[] staffPermissions, string action, CancellationToken ct)
     {
-        if (Caller.HasUnrestrictedAccess || Caller.IsInRole(CogRoles.LinesManager))
+        if (Caller.HasUnrestrictedAccess || Caller.IsInRole(CogRoles.LinesManager)
+            || Caller.HasStaffPermission(staffPermissions))
             return ShadeAccess.Allowed;
 
         if (Caller.IsAgent && agentRoles.Any(Caller.IsInRole))

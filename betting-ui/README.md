@@ -15,12 +15,22 @@ Web betting single-page application for the COG platform. Guides the bettor thro
         └── /games/:sportId      ← Game list for selected sport
               └── /wager/:gameId ← Wager entry (spread / total / moneyline / parlay)
                     └── /confirmation/:wagerId  ← Ticket confirmation + print
-/pending                         ← Pending wagers list with cancel (agents, Admin)
+/pending                         ← Pending wagers list with cancel (agents for their tree; Admin and
+                                   staff with Wagers.Read enter the agent to review)
 /shades                          ← Line shades: an agent's offered lines and its own shade
-                                   (master agents and agents for their own tree; LinesManager, Admin any agent)
+                                   (master agents and agents for their own tree; LinesManager, Admin,
+                                   staff with Lines.Shade any agent)
+/admin/games                     ← Games Manager (LinesManager, Admin set up games; a LinesMaker
+                                   sets lines on them; grading needs LinesManager, Admin or Wagers.Grade)
 ```
 
 All routes except `/login` require a valid JWT. Unauthenticated requests redirect to `/login`.
+
+Staff (Employee) logins are shown what the permissions auth-service gives their role allow
+(`src/lib/access.ts`, mirroring betting-service): a LinesMaker sets lines and shades but does not
+set up or grade games; Supervisor, ReadOnly, AgentManager review any agent's pending wagers; a
+TicketWriter posts wagers for any player. The login's `userType` and `permissions` are kept in
+the auth store; only an agent login's domain id is used as its agent id.
 
 ---
 

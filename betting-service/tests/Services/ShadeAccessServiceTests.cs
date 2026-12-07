@@ -61,16 +61,45 @@ public class ShadeAccessServiceTests
     }
 
     [Theory]
-    [InlineData(CogUserType.Employee, CogRoles.TicketWriter)]
-    [InlineData(CogUserType.Employee, CogRoles.Supervisor)]
     [InlineData(CogUserType.Customer, CogRoles.CustomerWeb)]
     [InlineData(CogUserType.Employee, CogRoles.MasterAgent)]   // an agent role on a staff login names no agent
-    public async Task OtherCallers_ShadeNothing(CogUserType userType, string role)
+    [InlineData(CogUserType.Employee, CogRoles.Cashier)]       // staff without a Lines permission
+    public async Task OtherCallers_SeeAndShadeNothing(CogUserType userType, string role)
     {
         _principal.Set("someone", userType, role, domainId: 1);
 
         (await _sut.CanShadeAsync(1, CancellationToken.None)).Should().Be(ShadeAccess.Forbidden);
         (await _sut.CanSeeAgentLinesAsync(1, CancellationToken.None)).Should().Be(ShadeAccess.Forbidden);
+    }
+
+    [Theory]
+    [InlineData(CogRoles.TicketWriter)]
+    [InlineData(CogRoles.Supervisor)]
+    [InlineData(CogRoles.ReadOnly)]
+    public async Task StaffWithLinesRead_SeeAnyAgentsLines_ButShadeNothing(string role)
+    {
+        _principal.Set("staff", CogUserType.Employee, role);
+
+        (await _sut.CanSeeAgentLinesAsync(9, CancellationToken.None)).Should().Be(ShadeAccess.Allowed);
+        (await _sut.CanShadeAsync(9, CancellationToken.None)).Should().Be(ShadeAccess.Forbidden);
+    }
+
+    [Fact]
+    public async Task LinesMaker_ShadesAnyAgent()
+    {
+        _principal.Set("linesmaker1", CogUserType.Employee, CogRoles.LinesMaker);
+
+        (await _sut.CanShadeAsync(9, CancellationToken.None)).Should().Be(ShadeAccess.Allowed);
+        (await _sut.CanSeeAgentLinesAsync(1, CancellationToken.None)).Should().Be(ShadeAccess.Allowed);
+    }
+
+    [Fact]
+    public async Task LinesShade_OnAnAgentToken_StaysWithinItsTree()
+    {
+        // A master agent's token carries Lines.Shade, but it is no staff login.
+        _principal.Set("master1", CogUserType.Agent, CogRoles.MasterAgent, domainId: 1);
+
+        (await _sut.CanShadeAsync(9, CancellationToken.None)).Should().Be(ShadeAccess.Forbidden);
     }
 
     [Fact]

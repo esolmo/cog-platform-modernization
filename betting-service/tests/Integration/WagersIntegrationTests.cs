@@ -251,6 +251,47 @@ public class WagersIntegrationTests : IAsyncLifetime
         (await _client.GetFromJsonAsync<GameBody>($"/api/games/{game.Id}"))!.Status.Should().Be("Final");
     }
 
+    [Fact]
+    public async Task LinesMaker_SetsLinesAndShades_ButNeitherSetsUpNorGradesGames()
+    {
+        HttpClient Staff(string login, string role)
+        {
+            var client = _factory.CreateClient();
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", _factory.GenerateStaffJwt(login, role));
+            return client;
+        }
+        using var maker = Staff("linesmaker1", "LinesMaker");
+        using var readOnly = Staff("readonly1", "ReadOnly");
+        using var superAdmin = Staff("superadmin1", "SuperAdmin");
+        var (gameId, periodId) = await _factory.SeedGameAsync();
+        var seeded = await _client.GetFromJsonAsync<GameBody>($"/api/games/{gameId}");
+
+        (await maker.PutAsJsonAsync($"/api/lines/{periodId}/spread", new { Spread = -4m, Juice = -110m }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await maker.PutAsJsonAsync($"/api/lines/{periodId}/moneyline", new { HomeMoneyLine = -170m, AwayMoneyLine = 150m }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await maker.PostAsJsonAsync($"/api/lines/{periodId}/shade", new { AgentId = BettingApiFactory.BaseAgentId, SpreadAdjustment = -0.5m }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await maker.PostAsJsonAsync("/api/games", new
+        {
+            SportTypeId = seeded!.SportTypeId, HomeTeam = "Jets", AwayTeam = "Giants",
+            GameDate = DateTime.UtcNow.AddDays(2), Periods = new[] { new { PeriodDescription = "Game", PeriodNumber = 0 } }
+        })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var score = new { PeriodScores = new[] { new { PeriodId = periodId, HomeScore = 21, AwayScore = 14 } } };
+        (await maker.PostAsJsonAsync($"/api/games/{gameId}/grade", score)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // ReadOnly sees an agent's offered lines and changes none; SuperAdmin grades (Wagers.Grade).
+        (await readOnly.GetAsync($"/api/lines/{periodId}?agentId={BettingApiFactory.BaseAgentId}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await readOnly.PutAsJsonAsync($"/api/lines/{periodId}/spread", new { Spread = -1m, Juice = -110m }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await readOnly.PostAsJsonAsync($"/api/lines/{periodId}/shade", new { AgentId = BettingApiFactory.BaseAgentId, SpreadAdjustment = 1m }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var graded = await superAdmin.PostAsJsonAsync($"/api/games/{gameId}/grade", score);
+        graded.StatusCode.Should().Be(HttpStatusCode.OK, await graded.Content.ReadAsStringAsync());
+    }
+
     private record GameBody(int Id, int SportTypeId, string Status, List<PeriodBody> Periods);
     private record PeriodBody(int Id);
 
@@ -354,7 +395,8 @@ public class WagersIntegrationTests : IAsyncLifetime
 
         var opened = await writer.GetFromJsonAsync<CustomerBody>("/api/customers/lookup?login=cust31");
         opened.Should().Be(new CustomerBody(31, "cust31", 77, true));
-        (await supervisor.GetAsync("/api/customers/lookup?login=cust31")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // A supervisor reviews any customer (Wagers.Read) but posts no wager for it.
+        (await supervisor.GetAsync("/api/customers/lookup?login=cust31")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await writer.GetAsync("/api/customers/lookup?login=")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         var wager = new { CustomerId = 31, WagerType = 1, RiskAmount = 110m, Items = new[] { new { GamePeriodId = periodId, ItemType = 1, Side = 1 } } };
@@ -711,7 +753,7 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         GenerateJwt("baseagent", "Employee", "Admin", "LinesManager");
 
     /// <summary>An agent token; <paramref name="agentId"/> is its accounts-service id (domain_id).</summary>
-    /// <summary>A staff login (Employee) holding only <paramref name="role"/>.</summary>
+    /// <summary>A staff login (Employee) holding only <paramref name="role"/> and its auth-service permissions.</summary>
     public string GenerateStaffJwt(string loginName, string role) => GenerateJwt(loginName, "Employee", role);
 
     public string GenerateAgentJwt(string loginName, int agentId, string role) => GenerateJwt(loginName, "Agent", agentId, role);
@@ -739,6 +781,7 @@ public class BettingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             new("domain_id", domainId.ToString()),
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
+        claims.AddRange(AuthServiceRolePermissions.For(roles).Select(p => new Claim("permission", p)));
 
         var token = new JwtSecurityToken(
             issuer: "cog-auth-service",
