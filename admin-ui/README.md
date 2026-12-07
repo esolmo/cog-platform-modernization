@@ -59,9 +59,22 @@ VITE_API_BASE_URL=http://localhost:5001
 
 ```bash
 npm test
+npm run test:coverage   # what CI runs: fails below 90% lines, statements, functions or branches
 ```
 
-Unit tests cover form validation schemas, permission toggle logic, and config key/value editing.
+72 tests in 6 files under `src/test/`, covering every page, the layout and routes, the API
+modules and the token refresh. They test the failure paths as well as the happy path:
+- refused saves (`{ error, code }` from admin-service, 403);
+- failed loads, and empty lists;
+- validation messages, paging and search;
+- confirmations, and an audit snapshot that is not JSON.
+
+- `helpers.tsx`: `renderAt` (router, fresh query client, a probe of the current location),
+  `signIn`, `httpError`, `makeUser`, `makeRole`, `usersPage`.
+- `pages.test.tsx` mocks the API modules. `api.test.ts` drives the real axios client against a
+  fake adapter, to test the URLs, the encoding and the single-flight token refresh.
+- Run coverage from a path with an upper-case drive letter (`F:\...` in PowerShell). Under
+  Git Bash the lower-case `/f/` path makes v8 report every file twice, once at 0%.
 
 ---
 

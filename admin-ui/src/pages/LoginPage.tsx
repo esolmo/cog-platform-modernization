@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import axios from 'axios';
+import axios, { isAxiosError } from 'axios';
 import { useAuthStore } from '../store/authStore';
 
 const schema = z.object({
@@ -33,8 +33,8 @@ export default function LoginPage() {
         loginName: string;
         userType: string;
         domainEntityId: number | null;
-        roles: string[];
-        permissions: string[];
+        roles?: string[];
+        permissions?: string[];
       };
     },
     onSuccess: (data) => {
@@ -44,8 +44,9 @@ export default function LoginPage() {
         loginName: data.loginName,
         userType: data.userType,
         domainEntityId: data.domainEntityId,
-        roles: data.roles,
-        permissions: data.permissions,
+        // An older auth-service may leave these out: no roles, no permissions.
+        roles: data.roles ?? [],
+        permissions: data.permissions ?? [],
       });
       navigate('/', { replace: true });
     },
@@ -82,7 +83,11 @@ export default function LoginPage() {
           </div>
 
           {mutation.isError && (
-            <p className="text-red-500 text-sm">Invalid username or password.</p>
+            <p role="alert" className="text-red-500 text-sm">
+              {isAxiosError(mutation.error) && mutation.error.response?.status === 401
+                ? 'Invalid username or password.'
+                : 'Could not sign in right now. Please try again.'}
+            </p>
           )}
 
           <button

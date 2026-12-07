@@ -159,7 +159,7 @@ test.describe('Users page', () => {
     const row = page.getByRole('row').filter({ hasText: username })
     await expect(row).toBeVisible({ timeout: 5000 })
 
-    await row.getByRole('button', { name: 'Edit' }).click()
+    await row.getByRole('button', { name: `Edit ${username}`, exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Edit User' })).toBeVisible()
     await page.getByLabel('First name').fill('After')
     await page.getByRole('button', { name: 'Save changes' }).click()
@@ -182,7 +182,7 @@ test.describe('Users page', () => {
     const row = page.getByRole('row').filter({ hasText: username })
     await expect(row).toBeVisible({ timeout: 5000 })
 
-    await row.getByRole('button', { name: 'Edit' }).click()
+    await row.getByRole('button', { name: `Edit ${username}`, exact: true }).click()
     await page.locator('label').filter({ hasText: 'ReportsViewer' }).locator('input[type="checkbox"]').check()
     await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(row).toContainText('ReportsViewer', { timeout: 5000 })
@@ -269,7 +269,7 @@ test.describe('System Config page', () => {
     const row = page.getByRole('row').filter({ hasText: key })
     await expect(row).toBeVisible({ timeout: 5000 })
 
-    await row.getByRole('button', { name: 'Edit' }).click()
+    await row.getByRole('button', { name: `Edit ${key}`, exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Edit Setting' })).toBeVisible()
     await page.getByLabel('Value', { exact: false }).fill('updated')
     await page.getByRole('button', { name: 'Save' }).click()
@@ -290,7 +290,7 @@ test.describe('System Config page', () => {
     await expect(row).toBeVisible({ timeout: 5000 })
 
     page.once('dialog', (dialog) => dialog.accept())
-    await row.getByRole('button', { name: 'Delete' }).click()
+    await row.getByRole('button', { name: `Delete ${key}`, exact: true }).click()
 
     await expect(page.getByText(key, { exact: true })).not.toBeVisible({ timeout: 5000 })
   })

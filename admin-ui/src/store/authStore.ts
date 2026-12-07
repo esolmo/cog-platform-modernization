@@ -45,7 +45,7 @@ export const useAuthStore = create<AuthState>()(
 
       hasPermission: (permission) => {
         const { user } = get();
-        return user?.permissions.includes(permission) ?? false;
+        return user?.permissions?.includes(permission) ?? false;
       },
     }),
     { name: AUTH_STORAGE_KEY, storage: createJSONStorage(() => sessionStorage) }

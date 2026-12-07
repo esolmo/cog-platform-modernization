@@ -1,26 +1,24 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiClient } from '../api/client';
+import { configApi } from '../api/config';
 
-interface AuditLogDto {
-  id: number;
-  userId: number;
-  username: string;
-  action: string;
-  entityType: string;
-  entityId: string;
-  oldValues: string | null;
-  newValues: string | null;
-  ipAddress: string;
-  occurredAt: string;
+const PAGE_SIZE = 50;
+
+/** Pretty-prints a JSON snapshot; a value that is not JSON is shown as it is, not thrown. */
+function formatSnapshot(value: string | null): string {
+  if (!value) return '(none)';
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value;
+  }
 }
 
-interface AuditLogPagedResult {
-  items: AuditLogDto[];
-  totalCount: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
+function actionBadgeColor(action: string): string {
+  if (action.endsWith('.create')) return 'bg-green-100 text-green-700';
+  if (action.endsWith('.delete')) return 'bg-red-100 text-red-700';
+  if (action.endsWith('.update') || action.endsWith('.upsert')) return 'bg-blue-100 text-blue-700';
+  return 'bg-gray-100 text-gray-700';
 }
 
 export default function AuditLogPage() {
@@ -28,20 +26,10 @@ export default function AuditLogPage() {
   const [actionFilter, setActionFilter] = useState('');
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ['audit-logs', page, actionFilter],
-    queryFn: () =>
-      apiClient.get<AuditLogPagedResult>('/config/audit', {
-        params: { page, pageSize: 50, action: actionFilter || undefined },
-      }).then((r) => r.data),
+    queryFn: () => configApi.auditLogs(page, PAGE_SIZE, actionFilter),
   });
-
-  const actionBadgeColor = (action: string) => {
-    if (action.endsWith('.create')) return 'bg-green-100 text-green-700';
-    if (action.endsWith('.delete')) return 'bg-red-100 text-red-700';
-    if (action.endsWith('.update') || action.endsWith('.upsert')) return 'bg-blue-100 text-blue-700';
-    return 'bg-gray-100 text-gray-700';
-  };
 
   return (
     <div>
@@ -53,6 +41,7 @@ export default function AuditLogPage() {
       <div className="mb-4">
         <input
           type="search"
+          aria-label="Filter by action"
           placeholder="Filter by action (e.g. user.create)..."
           value={actionFilter}
           onChange={(e) => { setActionFilter(e.target.value); setPage(1); }}
@@ -62,6 +51,8 @@ export default function AuditLogPage() {
 
       {isLoading ? (
         <p className="text-gray-500">Loading...</p>
+      ) : isError ? (
+        <p role="alert" className="text-red-500 text-sm">Could not load the audit log.</p>
       ) : (
         <>
           <div className="bg-white rounded-xl shadow overflow-hidden">
@@ -77,9 +68,14 @@ export default function AuditLogPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
+                {data?.items.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-gray-500">No audit entries found.</td>
+                  </tr>
+                )}
                 {data?.items.map((log) => (
-                  <>
-                    <tr key={log.id} className="hover:bg-gray-50">
+                  <Fragment key={log.id}>
+                    <tr className="hover:bg-gray-50">
                       <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
                         {new Date(log.occurredAt).toLocaleString()}
                       </td>
@@ -95,6 +91,7 @@ export default function AuditLogPage() {
                         {(log.oldValues || log.newValues) && (
                           <button
                             onClick={() => setExpandedId(expandedId === log.id ? null : log.id)}
+                            aria-expanded={expandedId === log.id}
                             className="text-indigo-600 hover:underline text-xs"
                           >
                             {expandedId === log.id ? 'Hide' : 'Show diff'}
@@ -103,26 +100,22 @@ export default function AuditLogPage() {
                       </td>
                     </tr>
                     {expandedId === log.id && (
-                      <tr key={`${log.id}-detail`} className="bg-gray-50">
+                      <tr className="bg-gray-50">
                         <td colSpan={6} className="px-4 py-3">
                           <div className="grid grid-cols-2 gap-4 text-xs font-mono">
                             <div>
                               <p className="font-semibold text-gray-600 mb-1">Before</p>
-                              <pre className="bg-white border rounded p-2 overflow-auto max-h-32">
-                                {log.oldValues ? JSON.stringify(JSON.parse(log.oldValues), null, 2) : '(none)'}
-                              </pre>
+                              <pre className="bg-white border rounded p-2 overflow-auto max-h-32">{formatSnapshot(log.oldValues)}</pre>
                             </div>
                             <div>
                               <p className="font-semibold text-gray-600 mb-1">After</p>
-                              <pre className="bg-white border rounded p-2 overflow-auto max-h-32">
-                                {log.newValues ? JSON.stringify(JSON.parse(log.newValues), null, 2) : '(none)'}
-                              </pre>
+                              <pre className="bg-white border rounded p-2 overflow-auto max-h-32">{formatSnapshot(log.newValues)}</pre>
                             </div>
                           </div>
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
