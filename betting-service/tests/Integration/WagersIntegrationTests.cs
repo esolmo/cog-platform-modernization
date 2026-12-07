@@ -292,6 +292,29 @@ public class WagersIntegrationTests : IAsyncLifetime
         graded.StatusCode.Should().Be(HttpStatusCode.OK, await graded.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task Lines_OnAMissingPeriod_Are404_AndMeaninglessPricesAre400()
+    {
+        // _client is Admin. A missing period used to fail on the GamePeriods foreign key (500).
+        (await _client.PutAsJsonAsync("/api/lines/999999/spread", new { Spread = -1.5m, Juice = -110m }))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _client.PutAsJsonAsync("/api/lines/999999/moneyline", new { HomeMoneyLine = -120m, AwayMoneyLine = 100m }))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _client.PutAsJsonAsync("/api/lines/999999/total", new { Total = 44.5m, OverJuice = -110m, UnderJuice = -110m }))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var (_, periodId) = await _factory.SeedGameAsync();
+        (await _client.PutAsJsonAsync($"/api/lines/{periodId}/moneyline", new { }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _client.PutAsJsonAsync($"/api/lines/{periodId}/spread", new { Spread = -1.3m, Juice = -110m }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _client.PutAsJsonAsync($"/api/lines/{periodId}/total", new { Total = 0m }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // A pick'em spread is a real line.
+        (await _client.PutAsJsonAsync($"/api/lines/{periodId}/spread", new { Spread = 0m, Juice = -110m }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     private record GameBody(int Id, int SportTypeId, string Status, List<PeriodBody> Periods);
     private record PeriodBody(int Id);
 

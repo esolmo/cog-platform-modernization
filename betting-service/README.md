@@ -65,9 +65,9 @@ customer. Any other customer answers 404, so ids and logins cannot be probed.
 | Method | Route | Auth | Description |
 |---|---|---|---|
 | `GET` | `/api/lines/{gamePeriodId}` | Bearer | The posted lines for a period. `?agentId=` (LinesManager, Admin, staff with a `Lines.*` permission; an agent for itself and the agents below it; 403 otherwise): the lines that agent's customers are offered, with its shade or, without one, the nearest agent's above it (503 if accounts-service cannot say) |
-| `PUT` | `/api/lines/{gamePeriodId}/spread` | LinesManager, Admin, staff with `Lines.Write` | Update spread line |
-| `PUT` | `/api/lines/{gamePeriodId}/total` | LinesManager, Admin, staff with `Lines.Write` | Update total (over/under) line |
-| `PUT` | `/api/lines/{gamePeriodId}/moneyline` | LinesManager, Admin, staff with `Lines.Write` | Update money line |
+| `PUT` | `/api/lines/{gamePeriodId}/spread` | LinesManager, Admin, staff with `Lines.Write` | Update spread line: `spread` in half points (at most 100 either way; 0 is a pick'em), `juice` an American price. 404 when the period does not exist |
+| `PUT` | `/api/lines/{gamePeriodId}/total` | LinesManager, Admin, staff with `Lines.Write` | Update total (over/under) line: `total` above 0 in half points, `overJuice` / `underJuice` American prices. 404 when the period does not exist |
+| `PUT` | `/api/lines/{gamePeriodId}/moneyline` | LinesManager, Admin, staff with `Lines.Write` | Update money line: `homeMoneyLine` / `awayMoneyLine` American prices (+100 and above or -100 and below; 0 or -50 are refused with 400). 404 when the period does not exist |
 | `POST` | `/api/lines/{gamePeriodId}/shade` | LinesManager, Admin, staff with `Lines.Shade`; MasterAgent, Agent for their own tree | Set an agent's shade: `spreadAdjustment` / `totalAdjustment` in half points (max 10), `homeMoneyLineAdjustment` / `awayMoneyLineAdjustment` in whole cents (max 100) |
 | `GET` | `/api/lines/{gamePeriodId}/shade/{agentId}` | LinesManager, Admin, staff with `Lines.Shade`; MasterAgent, Agent for their own tree | The agent's own shade (404 when it has none of its own) |
 | `DELETE` | `/api/lines/{gamePeriodId}/shade/{agentId}` | LinesManager, Admin, staff with `Lines.Shade`; MasterAgent, Agent for their own tree | Remove an agent's shade |

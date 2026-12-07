@@ -57,7 +57,8 @@ public class LineService(
     public async Task<Result<LineSetResponse>> SetSpreadAsync(
         int gamePeriodId, SetSpreadRequest request, CancellationToken ct)
     {
-        var lineSet = await GetOrCreateLineSet(gamePeriodId, ct);
+        if (await GetOrCreateLineSet(gamePeriodId, ct) is not { } lineSet)
+            return PeriodNotFound(gamePeriodId);
         lineSet.Spread = request.Spread;
         lineSet.SpreadJuice = request.Juice;
         lineSet.OfferingSpread = true;
@@ -71,7 +72,8 @@ public class LineService(
     public async Task<Result<LineSetResponse>> SetMoneyLineAsync(
         int gamePeriodId, SetMoneyLineRequest request, CancellationToken ct)
     {
-        var lineSet = await GetOrCreateLineSet(gamePeriodId, ct);
+        if (await GetOrCreateLineSet(gamePeriodId, ct) is not { } lineSet)
+            return PeriodNotFound(gamePeriodId);
         lineSet.HomeMoneyLine = request.HomeMoneyLine;
         lineSet.AwayMoneyLine = request.AwayMoneyLine;
         lineSet.OfferingMoneyLine = true;
@@ -84,7 +86,8 @@ public class LineService(
     public async Task<Result<LineSetResponse>> SetTotalAsync(
         int gamePeriodId, SetTotalRequest request, CancellationToken ct)
     {
-        var lineSet = await GetOrCreateLineSet(gamePeriodId, ct);
+        if (await GetOrCreateLineSet(gamePeriodId, ct) is not { } lineSet)
+            return PeriodNotFound(gamePeriodId);
         lineSet.Total = request.Total;
         lineSet.OverJuice = request.OverJuice;
         lineSet.UnderJuice = request.UnderJuice;
@@ -164,13 +167,19 @@ public class LineService(
         return Result.Success();
     }
 
-    private async Task<LineSet> GetOrCreateLineSet(int gamePeriodId, CancellationToken ct)
+    /// <summary>The period's line set, a new one for a period without lines, or null when there is no such period.</summary>
+    private async Task<LineSet?> GetOrCreateLineSet(int gamePeriodId, CancellationToken ct)
     {
         var lineSet = await db.LineSets.FirstOrDefaultAsync(l => l.GamePeriodId == gamePeriodId, ct);
         if (lineSet is not null) return lineSet;
+        // Without this check the insert fails on the GamePeriods foreign key: a 500, not a 404.
+        if (!await db.GamePeriods.AnyAsync(p => p.Id == gamePeriodId, ct)) return null;
 
         lineSet = new LineSet { GamePeriodId = gamePeriodId };
         db.LineSets.Add(lineSet);
         return lineSet;
     }
+
+    private static Result<LineSetResponse> PeriodNotFound(int gamePeriodId) =>
+        Result<LineSetResponse>.Failure($"Game period {gamePeriodId} not found.", "NOT_FOUND");
 }

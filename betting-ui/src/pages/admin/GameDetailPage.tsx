@@ -10,23 +10,12 @@ import { bettingApi } from '@/api/bettingApi'
 import { GameStatusBadge } from '@/components/admin/GameStatusBadge'
 import { GradeGamePanel } from '@/components/admin/GradeGamePanel'
 import { useBettingAccess } from '@/lib/useBettingAccess'
+import { firstErrorMessage, moneyLineSchema, spreadSchema, totalSchema } from '@/lib/lineRules'
 import type { GamePeriod, SetSpreadRequest, SetMoneyLineRequest, SetTotalRequest } from '@/types/betting'
 
 // ── Inline line editor sub-forms ─────────────────────────────────────────────
 
-const spreadSchema = z.object({
-  spread: z.coerce.number(),
-  juice: z.coerce.number(),
-})
-const mlSchema = z.object({
-  homeMoneyLine: z.coerce.number(),
-  awayMoneyLine: z.coerce.number(),
-})
-const totalSchema = z.object({
-  total: z.coerce.number(),
-  overJuice: z.coerce.number(),
-  underJuice: z.coerce.number(),
-})
+const mlSchema = moneyLineSchema
 
 type SpreadForm = z.infer<typeof spreadSchema>
 type MLForm = z.infer<typeof mlSchema>
@@ -45,14 +34,21 @@ interface SpreadEditorProps {
 
 function SpreadEditor({ periodId, lines, onSaved }: SpreadEditorProps): React.ReactElement {
   const [open, setOpen] = useState(false)
-  const { register, handleSubmit, formState: { isSubmitting } } = useForm<SpreadForm>({
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<SpreadForm>({
     resolver: zodResolver(spreadSchema),
     defaultValues: { spread: lines?.spread ?? 0, juice: lines?.spreadJuice ?? -110 },
   })
 
   const onSubmit = async (data: SpreadForm): Promise<void> => {
     const req: SetSpreadRequest = { spread: data.spread, juice: data.juice }
-    await bettingApi.setSpread(periodId, req)
+    setSaveError(null)
+    try {
+      await bettingApi.setSpread(periodId, req)
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'The line was not saved.')
+      return
+    }
     onSaved()
     setOpen(false)
   }
@@ -69,11 +65,14 @@ function SpreadEditor({ periodId, lines, onSaved }: SpreadEditorProps): React.Re
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="flex items-center gap-2">
+    <form onSubmit={handleSubmit(onSubmit)} className="flex items-center gap-2 flex-wrap">
       <input {...register('spread')} placeholder="Spread" className="w-20 border rounded px-2 py-1 text-sm" />
       <input {...register('juice')} placeholder="Juice" className="w-20 border rounded px-2 py-1 text-sm" />
       <button type="submit" disabled={isSubmitting} className="text-xs px-2 py-1 bg-indigo-600 text-white rounded disabled:opacity-50">Save</button>
       <button type="button" onClick={() => setOpen(false)} className="text-xs text-gray-500 hover:text-gray-700">Cancel</button>
+      {(firstErrorMessage(errors) ?? saveError) && (
+        <p role="alert" className="w-full text-xs text-red-600">{firstErrorMessage(errors) ?? saveError}</p>
+      )}
     </form>
   )
 }
@@ -88,14 +87,21 @@ interface MLEditorProps {
 
 function MoneyLineEditor({ periodId, lines, homeTeam, awayTeam, onSaved }: MLEditorProps): React.ReactElement {
   const [open, setOpen] = useState(false)
-  const { register, handleSubmit, formState: { isSubmitting } } = useForm<MLForm>({
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<MLForm>({
     resolver: zodResolver(mlSchema),
-    defaultValues: { homeMoneyLine: lines?.homeMoneyLine ?? 0, awayMoneyLine: lines?.awayMoneyLine ?? 0 },
+    defaultValues: { homeMoneyLine: lines?.homeMoneyLine ?? -110, awayMoneyLine: lines?.awayMoneyLine ?? -110 },
   })
 
   const onSubmit = async (data: MLForm): Promise<void> => {
     const req: SetMoneyLineRequest = { homeMoneyLine: data.homeMoneyLine, awayMoneyLine: data.awayMoneyLine }
-    await bettingApi.setMoneyLine(periodId, req)
+    setSaveError(null)
+    try {
+      await bettingApi.setMoneyLine(periodId, req)
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'The line was not saved.')
+      return
+    }
     onSaved()
     setOpen(false)
   }
@@ -121,6 +127,9 @@ function MoneyLineEditor({ periodId, lines, homeTeam, awayTeam, onSaved }: MLEdi
       <input {...register('awayMoneyLine')} className="w-20 border rounded px-2 py-1 text-sm" />
       <button type="submit" disabled={isSubmitting} className="text-xs px-2 py-1 bg-indigo-600 text-white rounded disabled:opacity-50">Save</button>
       <button type="button" onClick={() => setOpen(false)} className="text-xs text-gray-500 hover:text-gray-700">Cancel</button>
+      {(firstErrorMessage(errors) ?? saveError) && (
+        <p role="alert" className="w-full text-xs text-red-600">{firstErrorMessage(errors) ?? saveError}</p>
+      )}
     </form>
   )
 }
@@ -133,7 +142,8 @@ interface TotalEditorProps {
 
 function TotalEditor({ periodId, lines, onSaved }: TotalEditorProps): React.ReactElement {
   const [open, setOpen] = useState(false)
-  const { register, handleSubmit, formState: { isSubmitting } } = useForm<TotalForm>({
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<TotalForm>({
     resolver: zodResolver(totalSchema),
     defaultValues: {
       total: lines?.total ?? 0,
@@ -144,7 +154,13 @@ function TotalEditor({ periodId, lines, onSaved }: TotalEditorProps): React.Reac
 
   const onSubmit = async (data: TotalForm): Promise<void> => {
     const req: SetTotalRequest = { total: data.total, overJuice: data.overJuice, underJuice: data.underJuice }
-    await bettingApi.setTotal(periodId, req)
+    setSaveError(null)
+    try {
+      await bettingApi.setTotal(periodId, req)
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'The line was not saved.')
+      return
+    }
     onSaved()
     setOpen(false)
   }
@@ -172,6 +188,9 @@ function TotalEditor({ periodId, lines, onSaved }: TotalEditorProps): React.Reac
       <input {...register('underJuice')} className="w-20 border rounded px-2 py-1 text-sm" />
       <button type="submit" disabled={isSubmitting} className="text-xs px-2 py-1 bg-indigo-600 text-white rounded disabled:opacity-50">Save</button>
       <button type="button" onClick={() => setOpen(false)} className="text-xs text-gray-500 hover:text-gray-700">Cancel</button>
+      {(firstErrorMessage(errors) ?? saveError) && (
+        <p role="alert" className="w-full text-xs text-red-600">{firstErrorMessage(errors) ?? saveError}</p>
+      )}
     </form>
   )
 }
