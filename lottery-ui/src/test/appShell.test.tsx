@@ -90,11 +90,11 @@ describe('App routes', () => {
 
   it('opens the games list from the root and from an unknown path', async () => {
     asCustomer();
-    renderApp('/');
+    const root = renderApp('/');
     expect(await screen.findByRole('link', { name: 'My Tickets' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/games');
+    root.unmount();
 
-    window.history.pushState({}, '', '/no-such-page');
     renderApp('/no-such-page');
     await waitFor(() => expect(window.location.pathname).toBe('/games'));
   });
