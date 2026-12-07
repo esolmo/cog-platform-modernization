@@ -59,6 +59,14 @@ customer. Any other customer answers 404, so ids and logins cannot be probed.
 | `GET` | `/api/games` | Bearer | List games (filterable by sport, date) |
 | `GET` | `/api/games/{id}` | Bearer | Get game with periods and current lines |
 | `GET` | `/api/games/{id}/lines` | Bearer | Get all lines for a game |
+| `POST` | `/api/games` | LinesManager, Admin | Create a game with its periods |
+| `PUT` | `/api/games/{id}` | LinesManager, Admin | Edit a game: 409 `INVALID_STATE` once it is Final or Cancelled |
+| `PATCH` | `/api/games/{id}/status` | LinesManager, Admin | Change its status (409 `CONFLICT` when grading races with it) |
+| `DELETE` | `/api/games/{id}` | Admin | Delete a game: 409 `INVALID_STATE` while it is in progress, 422 `HAS_WAGERS` once it has wagers (cancel it instead) |
+| `POST` | `/api/games/{id}/periods` | LinesManager, Admin | Add a period: 409 `INVALID_STATE` once the game is Final or Cancelled |
+| `DELETE` | `/api/games/{id}/periods/{periodId}` | LinesManager, Admin | Remove a period: 422 `HAS_WAGERS` once it has wagers |
+
+Refusals are ProblemDetails, as everywhere in this service: the message as `title`, the error code as `detail`, and the HTTP status from one map (`Controllers/ErrorCodeResults.cs`). A state conflict is always `INVALID_STATE` (409).
 
 ### Lines
 

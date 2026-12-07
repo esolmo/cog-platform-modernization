@@ -129,7 +129,7 @@ public class GameServiceTests : IDisposable
         var result = await _sut.UpdateGameAsync(2, request, CancellationToken.None);
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorCode.Should().Be("INVALID_STATUS");
+        result.ErrorCode.Should().Be("INVALID_STATE");
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public class GameServiceTests : IDisposable
         var result = await _sut.AddPeriodAsync(2, request, CancellationToken.None);
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorCode.Should().Be("INVALID_STATUS");
+        result.ErrorCode.Should().Be("INVALID_STATE");
     }
 
     // ── RemovePeriod ──────────────────────────────────────────────────────────

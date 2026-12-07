@@ -35,7 +35,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     public async Task<IActionResult> GetGame(int id, CancellationToken ct)
     {
         var result = await gameService.GetGameByIdAsync(id, ct);
-        if (!result.IsSuccess) return NotFound(new { result.Error });
+        if (!result.IsSuccess) return this.ErrorResult(result.Error, result.ErrorCode);
         return Ok(result.Value);
     }
 
@@ -62,11 +62,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     {
         var result = await gameService.CreateGameAsync(request, ct);
         if (!result.IsSuccess)
-        {
-            return result.ErrorCode == "NOT_FOUND"
-                ? NotFound(new { result.Error })
-                : BadRequest(new { result.Error });
-        }
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return CreatedAtAction(nameof(GetGame), new { id = result.Value!.Id }, result.Value);
     }
 
@@ -75,21 +71,12 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     [ProducesResponseType(typeof(GameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> UpdateGame(
         int id, [FromBody] UpdateGameRequest request, CancellationToken ct)
     {
         var result = await gameService.UpdateGameAsync(id, request, ct);
         if (!result.IsSuccess)
-        {
-            return result.ErrorCode switch
-            {
-                "NOT_FOUND"      => NotFound(new { result.Error }),
-                "INVALID_STATUS" => UnprocessableEntity(new { result.Error }),
-                "CONFLICT"       => Conflict(new { result.Error }),
-                _                => BadRequest(new { result.Error })
-            };
-        }
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return Ok(result.Value);
     }
 
@@ -103,13 +90,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     {
         var result = await gameService.UpdateGameStatusAsync(id, request, ct);
         if (!result.IsSuccess)
-        {
-            return result.ErrorCode switch
-            {
-                "CONFLICT" => Conflict(new { result.Error }),
-                _          => NotFound(new { result.Error })
-            };
-        }
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return Ok(result.Value);
     }
 
@@ -117,20 +98,13 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> DeleteGame(int id, CancellationToken ct)
     {
         var result = await gameService.DeleteGameAsync(id, ct);
         if (!result.IsSuccess)
-        {
-            return result.ErrorCode switch
-            {
-                "NOT_FOUND"      => NotFound(new { result.Error }),
-                "INVALID_STATUS" => UnprocessableEntity(new { result.Error }),
-                "HAS_WAGERS"     => UnprocessableEntity(new { result.Error }),
-                _                => BadRequest(new { result.Error })
-            };
-        }
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return NoContent();
     }
 
@@ -140,19 +114,13 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     [Authorize(Roles = "Admin,LinesManager")]
     [ProducesResponseType(typeof(GamePeriodResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> AddPeriod(
         int id, [FromBody] CreateGamePeriodRequest request, CancellationToken ct)
     {
         var result = await gameService.AddPeriodAsync(id, request, ct);
         if (!result.IsSuccess)
-        {
-            return result.ErrorCode switch
-            {
-                "NOT_FOUND"      => NotFound(new { result.Error }),
-                "INVALID_STATUS" => UnprocessableEntity(new { result.Error }),
-                _                => BadRequest(new { result.Error })
-            };
-        }
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return CreatedAtAction(nameof(GetGame), new { id }, result.Value);
     }
 
@@ -160,18 +128,12 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     [Authorize(Roles = "Admin,LinesManager")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> RemovePeriod(int id, int periodId, CancellationToken ct)
     {
         var result = await gameService.RemovePeriodAsync(id, periodId, ct);
         if (!result.IsSuccess)
-        {
-            return result.ErrorCode switch
-            {
-                "NOT_FOUND"  => NotFound(new { result.Error }),
-                "HAS_WAGERS" => UnprocessableEntity(new { result.Error }),
-                _            => BadRequest(new { result.Error })
-            };
-        }
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return NoContent();
     }
 
@@ -189,16 +151,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     {
         var result = await wagerService.GradeGameAsync(id, request, ct);
         if (!result.IsSuccess)
-        {
-            return result.ErrorCode switch
-            {
-                "NOT_FOUND"      => NotFound(new { result.Error }),
-                "ALREADY_GRADED" => Conflict(new { result.Error }),
-                "CONFLICT"       => Conflict(new { result.Error }),
-                "MISSING_SCORES" => UnprocessableEntity(new ProblemDetails { Title = result.Error, Detail = result.ErrorCode }),
-                _                => BadRequest(new ProblemDetails { Title = result.Error, Detail = result.ErrorCode })
-            };
-        }
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return Ok(result.Value);
     }
 
@@ -213,11 +166,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     {
         var result = await gameService.CreateSportTypeAsync(request, ct);
         if (!result.IsSuccess)
-        {
-            return result.ErrorCode == "DUPLICATE_CODE"
-                ? Conflict(new { result.Error })
-                : BadRequest(new { result.Error });
-        }
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return CreatedAtAction(nameof(GetSportTypes), result.Value);
     }
 
@@ -230,14 +179,7 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
     {
         var result = await gameService.UpdateSportTypeAsync(sportId, request, ct);
         if (!result.IsSuccess)
-        {
-            return result.ErrorCode switch
-            {
-                "NOT_FOUND"      => NotFound(new { result.Error }),
-                "DUPLICATE_CODE" => Conflict(new { result.Error }),
-                _                => BadRequest(new { result.Error })
-            };
-        }
+            return this.ErrorResult(result.Error, result.ErrorCode);
         return Ok(result.Value);
     }
 }

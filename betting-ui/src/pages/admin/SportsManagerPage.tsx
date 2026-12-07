@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { bettingApi } from '@/api/bettingApi'
+import { apiErrorMessage } from '@/lib/apiError'
 import type { SportTypeDetail, CreateSportTypeRequest, UpdateSportTypeRequest } from '@/types/betting'
 
 const schema = z.object({
@@ -98,7 +99,7 @@ export function SportsManagerPage(): React.ReactElement {
       setShowModal(false)
       setError(null)
     },
-    onError: (err: Error) => setError(err.message),
+    onError: (err: unknown) => setError(apiErrorMessage(err, 'The change was not saved.')),
   })
 
   const updateMutation = useMutation({
@@ -110,7 +111,7 @@ export function SportsManagerPage(): React.ReactElement {
       setEditSport(null)
       setError(null)
     },
-    onError: (err: Error) => setError(err.message),
+    onError: (err: unknown) => setError(apiErrorMessage(err, 'The change was not saved.')),
   })
 
   const handleSave = async (data: CreateSportTypeRequest | UpdateSportTypeRequest): Promise<void> => {
