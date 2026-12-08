@@ -101,7 +101,7 @@ test.describe('Wager Activity report', () => {
   })
 
   test('a login with no activity in range shows the empty state', async ({ page }) => {
-    await page.getByLabel('Login ID').fill('nobody-with-no-wagers')
+    await page.getByLabel('Login ID').fill('nobody-no-wagers')
     await page.getByRole('button', { name: 'Run Report' }).click()
 
     await expect(page.getByText('No results found for this period.')).toBeVisible({ timeout: 5000 })
@@ -190,7 +190,7 @@ test.describe('Agents & Customers report', () => {
 
   test('a search with no matches shows the empty state', async ({ page }) => {
     await page.getByLabel('Agent ID').fill('1')
-    await page.getByLabel('Search').fill('zzz-no-such-agent')
+    await page.getByLabel('Search').fill('zzz-nomtch')
     await page.getByRole('button', { name: 'Search' }).click()
 
     await expect(page.getByText('No results found.')).toBeVisible({ timeout: 5000 })

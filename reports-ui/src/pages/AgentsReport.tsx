@@ -10,6 +10,7 @@ import {
 import { reportsApi, AgentRow, CustomerRow } from '../api/reports';
 import { ownAgentId, readSession } from '../lib/session';
 import { reportErrorMessage } from '../lib/reportError';
+import { MAX_SEARCH_LENGTH } from '../lib/queryLimits';
 
 // Generic so the agents and customers tables (different row types) each render
 // with their own fully typed column defs instead of through a union.
@@ -133,6 +134,7 @@ export default function AgentsReport() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              maxLength={MAX_SEARCH_LENGTH}
               placeholder="Login prefix..."
               className="border border-gray-300 rounded-md px-3 py-2 text-sm w-44"
             />

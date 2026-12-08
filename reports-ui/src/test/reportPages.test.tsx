@@ -295,3 +295,27 @@ describe('AgentsReport', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Searching...' })).toBeDisabled());
   });
 });
+
+describe('query limits', () => {
+  it('stops the login at the 20 characters the service accepts', async () => {
+    api.getWagerActivity.mockResolvedValue([]);
+    renderPage(<WagersReport />);
+    const login = screen.getByLabelText('Login ID');
+    await userEvent.type(login, 'a-login-of-twenty-chars-and-more');
+
+    expect(login).toHaveValue('a-login-of-twenty-ch');
+    await userEvent.click(screen.getByRole('button', { name: 'Run Report' }));
+    await waitFor(() => expect(api.getWagerActivity).toHaveBeenCalled());
+    expect(api.getWagerActivity.mock.calls[0][0]).toBe('a-login-of-twenty-ch');
+  });
+
+  it('stops the search at the 10 characters the service accepts', async () => {
+    api.searchAgents.mockResolvedValue([]);
+    renderPage(<AgentsReport />);
+    await userEvent.type(screen.getByLabelText('Agent ID'), '42');
+    await userEvent.type(screen.getByLabelText('Search'), 'zzz-no-such-agent');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+    await waitFor(() => expect(api.searchAgents).toHaveBeenLastCalledWith(42, 'zzz-no-suc'));
+  });
+});
