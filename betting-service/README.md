@@ -56,7 +56,7 @@ customer. Any other customer answers 404, so ids and logins cannot be probed.
 
 | Method | Route | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/games` | Bearer | List games (filterable by sport, date) |
+| `GET` | `/api/games` | Bearer | List games (filterable by sport, date and `status`; without `status`, only upcoming and in-progress games) |
 | `GET` | `/api/games/{id}` | Bearer | Get game with periods and current lines |
 | `GET` | `/api/games/{id}/lines` | Bearer | Get all lines for a game |
 | `POST` | `/api/games` | LinesManager, Admin | Create a game with its periods |
@@ -206,21 +206,46 @@ To test protected endpoints:
 
 ## Testing
 
-### Unit tests
+499 tests. Run from `modernization/`:
+
 ```bash
-dotnet test tests/ --filter "Category!=Integration"
+# Unit tests only (no Docker)
+dotnet test betting-service/BettingService.sln --filter "FullyQualifiedName!~Integration"
+# Everything, including integration tests (Testcontainers starts SQL Server 2022 + Redis 7)
+dotnet test betting-service/BettingService.sln
 ```
 
-### Integration tests (requires Docker)
+**Coverage gate.** CI fails below 90% line or branch coverage. The numbers leave out the shared
+libraries, EF migrations and generated code (see `coverage.runsettings`). To check locally:
+
 ```bash
-dotnet test tests/
+dotnet test betting-service/BettingService.sln --settings coverage.runsettings   --collect:"XPlat Code Coverage" --results-directory coverage
+python3 scripts/check-coverage.py "coverage/**/coverage.cobertura.xml"
 ```
 
-Key integration test coverage:
-- Create wager — valid, idempotent (same `IdempotencyKey`), missing items
-- Cancel wager — pending → cancelled, already-settled returns 409
-- Get games with current lines
-- Health endpoint
+What the suites cover, beyond the happy paths:
+- **Placement:**
+  - pricing, shades and their inheritance;
+  - idempotency, including two requests racing with one key;
+  - refusals that hold nothing: unknown or duplicate legs, offline or started games, markets not offered, limits, credit, ledger rejection, accounts outages;
+  - a failed save releases the hold.
+- **Grading:**
+  - unknown, final and cancelled games;
+  - periods from another game, duplicate or missing scores;
+  - teasers, if-bets and parlays;
+  - concurrent grading;
+  - settlement retries.
+- **Lines and shades:**
+  - closed games and missing periods change nothing;
+  - access by role and agent tree;
+  - unknown agents;
+  - accounts outages.
+- **Games:**
+  - the `status` filter is applied before paging (every page is searched) and lists closed games too;
+  - an unknown status is a 400;
+  - an edit or status change that loses a race is a 409, not a silent overwrite.
+- **Controllers:** every error code mapped to its status (`ErrorCodeResults`).
+- **Startup:** Swagger only in Development, health endpoints.
 
 ---
 

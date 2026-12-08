@@ -204,9 +204,9 @@ describe('bettingApi', () => {
 
   it('getGames sends its filters as query parameters', async () => {
     handler = ok({ items: [] })
-    await api.getGames({ sportTypeId: 2, page: 3, pageSize: 25 })
+    await api.getGames({ sportTypeId: 2, status: 'Postponed', page: 3, pageSize: 25 })
     expect(urlOf(sent[0])).toBe('/api/games')
-    expect(sent[0].params).toEqual({ sportTypeId: 2, page: 3, pageSize: 25 })
+    expect(sent[0].params).toEqual({ sportTypeId: 2, status: 'Postponed', page: 3, pageSize: 25 })
   })
 
   it('pages wagers by customer and pending wagers by agent, with defaults', async () => {

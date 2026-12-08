@@ -11,7 +11,7 @@ import { apiErrorMessage } from '@/lib/apiError'
 import type { Game, GameStatus, CreateGameRequest, UpdateGameRequest } from '@/types/betting'
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: '',           label: 'All statuses' },
+  { value: '',           label: 'Open games' },
   { value: 'Upcoming',   label: 'Upcoming' },
   { value: 'InProgress', label: 'In Progress' },
   { value: 'Final',      label: 'Final' },
@@ -46,7 +46,7 @@ export function GamesManagerPage(): React.ReactElement {
 
   const gamesQuery = useQuery({
     queryKey: ['games-admin', sportFilter, statusFilter, page],
-    queryFn: () => bettingApi.getGames({ sportTypeId: sportFilter, page, pageSize: 25 }),
+    queryFn: () => bettingApi.getGames({ sportTypeId: sportFilter, status: statusFilter || undefined, page, pageSize: 25 }),
   })
 
   const createMutation = useMutation({
@@ -105,10 +105,6 @@ export function GamesManagerPage(): React.ReactElement {
   const games = gamesQuery.data?.items ?? []
   const sports = sportsQuery.data ?? []
 
-  const filteredGames = statusFilter
-    ? games.filter(g => g.status === statusFilter)
-    : games
-
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
@@ -157,7 +153,7 @@ export function GamesManagerPage(): React.ReactElement {
           <div className="p-8 text-center text-gray-400">Loading…</div>
         ) : gamesQuery.isError ? (
           <div className="p-8 text-center text-red-600">Could not load the games.</div>
-        ) : filteredGames.length === 0 ? (
+        ) : games.length === 0 ? (
           <div className="p-8 text-center text-gray-400">No games found.</div>
         ) : (
           <table className="min-w-full text-sm">
@@ -173,7 +169,7 @@ export function GamesManagerPage(): React.ReactElement {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filteredGames.map(game => (
+              {games.map(game => (
                 <tr key={game.id} className="hover:bg-gray-50">
                   <td className="px-4 py-3 text-gray-500">{game.rotationNumber ?? '—'}</td>
                   <td className="px-4 py-3 font-medium">
