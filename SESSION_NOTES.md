@@ -1068,3 +1068,141 @@ Also still open: refresh tokens should move to an `HttpOnly` cookie set by auth-
 Image push and deploy jobs are still gated on `refs/heads/main` (deliberate until AWS secrets
 exist, see the PR #5 notes above). Once deploys are enabled, the private EKS endpoint means the
 `kubectl` jobs need a runner inside the VPC or its egress range in `eks_public_access_cidrs`.
+
+---
+
+## 2026-12-05 to 2026-12-08 sessions: finding #20, product features, demo stack, coverage gates (PRs #8–#73)
+
+Everything went through one PR per item. Each was self-reviewed with code-review-expert (security
+included), all findings P0–P3 were fixed or recorded, and each was merged only on green CI with
+`gh pr merge N --merge --match-head-commit <sha>` (`master` is protected). Details are in each PR body
+and in the service READMEs. This section is the map.
+
+### Finding #20 is done: one source of truth for customers, agents and users (#8–#19, #21, #29)
+The plan, decisions and operations log are in `docs/plans/finding-20-single-source-of-truth.md`.
+- **#8** the plan.
+- **#9 phase 0:** fixes the betting agent-parent lookup. A sub-agent could land under an unrelated agent and see its wagers. Adds provisioning-failure telemetry (`cog.provisioning.failures`).
+- **#10 phase 1:** the accounts-service `/api/directory` API (Service role only) and the cached `IAccountsDirectoryClient` in `shared/service-defaults`.
+- **#11 phase 4a:** the auth-service user, role and permission management API. Adds the `LAST_ADMIN`, `SYSTEM_ROLE` and `ROLE_IN_USE` rules and the `X-Cog-Acting-User` audit header.
+- **#12 phase 2:** betting-service stores accounts-service ids and reads customers, limits and agent trees from the directory. It answers 503 when accounts-service is down.
+- **#13 phase 3:** betting's copies of customers and agents are dropped (THROW 50022 if old `Transactions` rows exist). `shared/domain` keeps only `Cog.Domain.Common`.
+- **#14:** betting-service's EF model and snapshot agree again, so `PendingModelChangesWarning` is no longer ignored there.
+- **#15 phase 4b:** the seven staff roles are created in auth-service, and admin-service becomes a facade over auth-service (`AuthServiceClient`).
+- **#17, #19, #21:** admin-service's own user and role tables:
+  - #17 moves them to `admin_backup` for one release;
+  - #19 drops them (`003_DropAdminBackupTables.sql` needs `-v ConfirmDrop=YES`);
+  - #21 adds a 7-day release gate (error 50034) and the "deploy migrations as an idempotent script" runbook.
+- **#29:** an E2E soak check fails the run on any ERR/FTL service log line. Adds the finding #20 operations log.
+
+### Betting features (#20, #22–#28, #38, #39, #41, #46, #48, #49, #60)
+- **Grading at the bet's points** (#20):
+  - each leg records `PointsAtTimeOfWager`;
+  - grading refuses with 422 `MISSING_SCORES` until every period with pending legs is scored.
+- **Agent line shades** applied to pricing (#22), inherited from the nearest agent up the tree (#28, the directory `ancestry` endpoint).
+- **Teasers and if-bets:**
+  - grading rules (#23);
+  - pricing and placement, with `TeaserSpecs`, `TeaserSportRules` and `TeaserPayCards` (#24);
+  - per-customer teaser lists and the base offering (#25);
+  - unpriced teaser legs (#26);
+  - reverses and action reverses (#27).
+- **Lines managers:** a grading screen in betting-ui (#38). **Ticket writers:** post wagers for any player, recorded in `Wagers.PlacedBy` (#39). **Agents:** shade their own lines and their subtree's (#41).
+- **Hardening:**
+  - lines on a missing period are 404, and line prices are validated (#46);
+  - lines and shades on Final, Cancelled or Postponed games are refused with 409 `INVALID_STATE` (#48);
+  - game refusals are ProblemDetails with one error map (#49);
+  - a server-side games status filter (#60).
+
+### Lottery (#16, #18, #30–#34)
+- **Play date:**
+  - lottery-ui defaults the play date to the drawing's first open day (#16);
+  - the service refuses a `DateToPlay` that is not the drawing's own date with 422 `PLAY_DATE_MISMATCH` (#18).
+- **Results and grading:**
+  - posting results and grading tickets, with payouts through the ledger under reference `lottery:ticket:{id}:payout` (#30);
+  - a login page and a results screen for lottery managers (#31);
+  - Admin correction of a posted result, re-grading by difference, with an audit table (#32);
+  - grading bounded per request, plus the background `LotteryGradingWorker` (#33).
+- **Prizes:** per-game prize multipliers, with a `/prizes` page (#34).
+
+### Staff roles, by permission (#36, #40, #42–#45, #47)
+- **Sub-agents and reports:**
+  - sub-agents manage their own customers (#36);
+  - Supervisor, SuperAdmin, master agents and agents review reports; reports-ui has a sign-in page (#40).
+- **Authorization by permission:**
+  - staff (Employee) logins are authorized by the permissions auth-service gives their role, not by role name;
+  - covered services: accounts (#42), betting (#43), reports and lottery (#44);
+  - `HasStaffPermission` is true only for Employee tokens, so agent and customer tokens never widen their scope.
+- **Validation:** accounts-service now actually registers FluentValidation (#45). An empty agent used to return 201.
+- **Role check:** `scripts/demo/verify-staff.mjs` makes 85 read-only checks over 11 roles and runs in the E2E workflow (#47).
+
+### Demo stack (#35, #37, #47, #50)
+- `docker compose up -d --build` runs everything: SQL Server, Redis, eight services and six UIs behind nginx.
+- Seed data (#37):
+  - an agent hierarchy (`demomaster`, `demosub1`, `demosub2`);
+  - `player01`–`player10`;
+  - 17 games with lines;
+  - a staff login for each role.
+
+  All of them use the password `P@ssw0rd!`.
+- Host ports are in their own 15xxx block, each configurable, bound to 127.0.0.1 by default; `demo/urls.env` lists them (#50).
+- See `demo/README.md`, including Troubleshooting: Rancher Desktop's port forwarder, and port 5040 taken by Windows CDPSvc.
+
+### Coverage: every project gated at 90% lines and branches, edge cases included (#51–#69)
+| Project | PR | Bugs the tests found (fixed in the same PR) |
+|---|---|---|
+| ui-components | #51 | – |
+| lottery-ui | #52 | – |
+| casino-ui | #53, #68 | blank lobby on a session failure; `navigate()` during render; a 202 pending transfer crashed the dialog (#68) |
+| reports-ui | #54, #66 | error and empty state shown together; a stale table; inputs capped at the procedures' lengths (#66) |
+| betting-ui | #55 | wrong sign on the away spread, and a crash on a market with no number; parallel 401s each refreshed a rotating token; the wager draft survived sign-out; a 500 shown as "Game not found" |
+| accounts-ui | #56 | saving limits wiped the hard credit limit; refresh-token races; the sub-agent password was lost |
+| admin-ui | #57 | **P1:** an encrypted setting's old value was written to the audit log; a blank value overwrote the stored secret |
+| service-defaults | #58 | – (also adds `scripts/check-coverage.py` and the root `coverage.runsettings`) |
+| auth-service | #59 | none |
+| betting-service | #60 | the status filter applied after paging, and closed games could not be listed |
+| accounts-service | #61 | missing limits GETs (the Limits tab saved defaults); batch validation; 500s on concurrency races |
+| admin-service | #62 | none (`ICurrentCaller` refactor) |
+| alerts-service | #63 | `sportsFilter` ignored; no alert was ever VIP; VIP e-mails re-sent on every poll (now claimed once via `VipEmailSentAt`) |
+| lottery-service | #64 | a script-built database never migrated (wrong InitialCreate id); `[null]` picks gave a 500; date offsets |
+| reports-service | #65 | a missing date gave a 500; text was cut silently; readiness ignored the database |
+| casino-service | #67 | **P1:** an unknown vendor confirm outcome was refunded (a double payment) and now stays Pending (`TRANSFER_PENDING`, `RECONCILE:` log); also culture-dependent amounts, DTD processing, and a DocumentNumber index collision |
+| shared/domain | #69 | negative `TotalPages`; unused `ICurrentUser` removed |
+
+Each .NET CI job runs `--settings coverage.runsettings` and then
+`scripts/check-coverage.py --min-line 90 --min-branch 90`. Cog.Domain is gated in `build-test-shared`.
+Every UI has 90% vitest thresholds.
+
+### Follow-ups after the coverage work (#70–#73, 2026-12-08)
+- **#70 casino SQL scripts** and **#73 alerts SQL scripts:**
+  - `database/migrations/<svc>/NNN_<Name>.sql` are now EF's idempotent scripts, one per migration. Run them with `sqlcmd -b -I`.
+  - `SqlScriptsTests` fails when a script is missing, differs from what EF generates, or leaves the database with pending changes.
+  - The old hand-written alerts script built a schema the service could not use. A database built from it must be dropped and rebuilt; only the VIP settings are lost.
+  - Alerts no longer ignores `PendingModelChangesWarning`.
+- **#71 alerts purge:** `ExpiredAlertPurgeWorker` deletes alerts that expired more than `AlertPurge:RetentionHours` ago (default 24). It runs every 60 minutes in batches of 1000.
+- **#72 admin settings encrypted at rest:**
+  - values marked `IsEncrypted` are stored AES-256-GCM encrypted (`enc:v1:<key id>:...`, the setting key bound in);
+  - the key is `ConfigEncryption__Key`; in AWS, Terraform puts it in Secrets Manager and the `cog-admin-config-key` Kubernetes secret;
+  - start-up encrypts legacy plain-text rows and re-encrypts rows under `ConfigEncryption:PreviousKeys` (rotation steps are in the admin README);
+  - the committed development key is refused outside Development/Testing.
+
+### Testing on this machine (updated)
+- **.NET:** Windows Application Control blocks local `dotnet`, so everything runs in `mcr.microsoft.com/dotnet/sdk:10.0`:
+  - tar in the service, `shared`, `scripts`, `database` and `coverage.runsettings`;
+  - mount the docker socket with `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`;
+  - use the `cog-nuget` volume.
+- **EF tooling:** also in that container: `dotnet tool install --global dotnet-ef --version '10.0.*'`.
+- **UIs:** `node:24`, running `npm ci`, `tsc --noEmit`, `npm run lint` and `vitest run --coverage`.
+- **.NET 10 hosted services:** `ExecuteAsync` starts on another thread. Fake-clock tests must wait until the timer is created (see `ExpiredAlertPurgeWorkerTests`).
+
+### Still open (as of 2026-12-08)
+- **Database scripts:** the scripts for auth, accounts, admin, lottery and betting were not checked against their EF migrations. Alerts' turned out to be wrong, so apply the #70/#73 pattern to each, one PR per service.
+- **Deploys:**
+  - deploy jobs still run only on `refs/heads/main`, but the default branch is `master`, so nothing has ever deployed;
+  - casino-service has no image push or deploy job;
+  - Terraform has never been applied.
+- **Tokens:** they live in browser storage; moving refresh tokens to an HttpOnly cookie set by auth-service is still open (it spans all UIs).
+- **Not carried over from legacy:** the per-agent `ShadeLines` permission flag (#41) and per-customer lottery prize overrides (#34).
+- **Casino reconciliation:** transfers left `Pending` (`RECONCILE:` in the logs) are finished by hand; there is no reconciliation job yet.
+- **Terraform formatting:** `terraform fmt -check` already fails on aligned `output` lines in some modules (k8s-secrets, the frontend module).
+- **Flaky alerts test:** a local alerts run twice hit a SQL Server "server not found" on connect; CI and later runs were clean.
+- **npm audit:** findings in the UI dependency trees are still not triaged.
+- **This machine:** run `chkdsk F: /f`, and delete `F:\Develop\_corrupt_casino-ui_node_modules_20261207`.
