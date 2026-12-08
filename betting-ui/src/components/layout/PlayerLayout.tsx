@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { AccountSummary } from '@/components/layout/AccountSummary'
 import { BetSlip } from '@/components/sportsbook/BetSlip'
 import { SportTabs } from '@/components/sportsbook/SportTabs'
 import { useMediaQuery } from '@/lib/useMediaQuery'
@@ -21,6 +22,7 @@ interface PlacedState {
  */
 export function PlayerLayout(): React.ReactElement {
   const loginName = useAuthStore((state) => state.loginName)
+  const customerId = useAuthStore((state) => state.customerId)
   const signOut = useSignOut()
   const location = useLocation()
   const pickCount = useWagerDraftStore((state) => state.items.length)
@@ -47,6 +49,14 @@ export function PlayerLayout(): React.ReactElement {
             <NavLink to="/bets" className={({ isActive }) => (isActive ? 'font-semibold text-white' : 'text-slate-300 hover:text-white')}>
               My Bets
             </NavLink>
+            <NavLink to="/account" className={({ isActive }) => (isActive ? 'font-semibold text-white' : 'text-slate-300 hover:text-white')}>
+              Account
+            </NavLink>
+            {customerId !== null && (
+              <span className="hidden md:block">
+                <AccountSummary customerId={customerId} />
+              </span>
+            )}
             {loginName && <span className="hidden text-slate-400 sm:inline">{loginName}</span>}
             <button type="button" onClick={signOut} className="rounded-md px-3 py-1.5 text-slate-300 ring-1 ring-slate-600 hover:bg-slate-800 hover:text-white">
               Sign out

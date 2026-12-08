@@ -31,11 +31,13 @@ async function fakeAdapter(config: InternalAxiosRequestConfig): Promise<AxiosRes
 
 let client: typeof import('@/api/client')
 let api: typeof import('@/api/bettingApi')['bettingApi']
+let accounts: typeof import('@/api/accountsApi')['accountsApi']
 
 beforeAll(async () => {
   axios.defaults.adapter = fakeAdapter
   client = await import('@/api/client')
   api = (await import('@/api/bettingApi')).bettingApi
+  accounts = (await import('@/api/accountsApi')).accountsApi
 })
 
 beforeEach(() => {
@@ -177,6 +179,38 @@ describe('apiClient', () => {
 
     await expect(rejected.handlers[0].rejected(error)).rejects.toBe(error)
     expect(useAuthStore.getState().isAuthenticated).toBe(true)
+  })
+})
+
+describe('accountsClient', () => {
+  it("reads a customer's account from accounts-service with the user's token", async () => {
+    signIn('abc')
+    handler = () => ({ status: 200, data: { id: 2, loginName: 'player01' } })
+
+    expect(await accounts.getAccount(2)).toEqual({ id: 2, loginName: 'player01' })
+    expect(urlOf(sent[0])).toBe('/accounts-api/customers/2')
+    expect(authHeader(sent[0])).toBe('Bearer abc')
+  })
+
+  it('refreshes an expired token through auth-service and retries on accounts-service', async () => {
+    signIn()
+    handler = (config) => {
+      if (config.url === '/api/auth/refresh') return { status: 200, data: { accessToken: 'new-access', refreshToken: 'new-refresh' } }
+      return authHeader(config) === 'Bearer new-access' ? { status: 200, data: { id: 2 } } : { status: 401 }
+    }
+
+    await accounts.getAccount(2)
+
+    expect(sent.map(urlOf)).toEqual(['/accounts-api/customers/2', '/api/auth/refresh', '/accounts-api/customers/2'])
+  })
+
+  it('signs the user out when accounts-service refuses the refreshed token too', async () => {
+    signIn()
+    handler = (config) =>
+      config.url === '/api/auth/refresh' ? { status: 200, data: { accessToken: 'new-access', refreshToken: 'new-refresh' } } : { status: 401 }
+
+    await expect(accounts.getAccount(2)).rejects.toMatchObject({ response: { status: 401 } })
+    expect(useAuthStore.getState().isAuthenticated).toBe(false)
   })
 })
 

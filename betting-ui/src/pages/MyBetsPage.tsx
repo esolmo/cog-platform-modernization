@@ -3,16 +3,15 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Navigate, useSearchParams } from 'react-router-dom'
-import { addDays, addWeeks, eachDayOfInterval, format, isSameDay, startOfWeek } from 'date-fns'
+import { addDays, eachDayOfInterval, format, isSameDay } from 'date-fns'
 import { bettingApi } from '@/api/bettingApi'
 import { WagerTicket } from '@/components/bets/WagerTicket'
 import { money, signedMoney } from '@/lib/money'
+import { LIST_SIZE, MY_BETS_KEY, useSettledWeek, weekStart as startOfWeekAt } from '@/lib/playerQueries'
 import { wagerNet } from '@/lib/wagerTypes'
 import { useAuthStore } from '@/stores/authStore'
 import type { Wager } from '@/types/betting'
 
-/** As many bets as one list asks for (the service's page limit). */
-const LIST_SIZE = 200
 /** Open bets are re-read this often, so a graded game moves them off the list. */
 const OPEN_REFRESH_MS = 30_000
 
@@ -58,7 +57,7 @@ export function MyBetsPage(): React.ReactElement {
 
 function OpenBets({ customerId }: { customerId: number }): React.ReactElement {
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['myBets', customerId, 'open'],
+    queryKey: [MY_BETS_KEY, customerId, 'open'],
     queryFn: () => bettingApi.getWagersByCustomer(customerId, { status: 'open', pageSize: LIST_SIZE }),
     refetchInterval: OPEN_REFRESH_MS,
   })
@@ -94,13 +93,8 @@ function SettledBets({ customerId }: { customerId: number }): React.ReactElement
   // Weeks start on Monday, in the player's own time: 0 is this week, -1 the one before.
   const [weekOffset, setWeekOffset] = useState(0)
   const [chosenDay, setChosenDay] = useState<Date | null>(null)
-  const weekStart = addWeeks(startOfWeek(new Date(), { weekStartsOn: 1 }), weekOffset)
-  const weekEnd = addDays(weekStart, 7)
-
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['myBets', customerId, 'settled', weekStart.toISOString()],
-    queryFn: () => bettingApi.getWagersByCustomer(customerId, { status: 'settled', from: weekStart, to: weekEnd, pageSize: LIST_SIZE }),
-  })
+  const weekStart = startOfWeekAt(weekOffset)
+  const { data, isLoading, isError } = useSettledWeek(customerId, weekStart)
 
   const wagers = data?.items ?? []
   const days: DayFigure[] = eachDayOfInterval({ start: weekStart, end: addDays(weekStart, 6) }).map((day) => {

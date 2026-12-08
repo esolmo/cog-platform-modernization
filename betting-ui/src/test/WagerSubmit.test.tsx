@@ -31,7 +31,7 @@ function SportsProbe(): React.ReactElement {
   return <p>sports:{String((location.state as { placedWagerId?: number } | null)?.placedWagerId)}</p>
 }
 
-function renderConfirm(): void {
+function renderConfirm(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -45,6 +45,7 @@ function renderConfirm(): void {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
 
 beforeEach(() => {
@@ -63,7 +64,9 @@ describe('WagerConfirmationPage submit', () => {
   it('places a player\'s bet and takes it back to the board, which says so', async () => {
     useAuthStore.getState().login('a', 'r', null, 'player01', ['CustomerWeb'], 'Customer', [], 1)
     api.createWager.mockResolvedValue({ id: 55 } as Wager)
-    renderConfirm()
+    const client = renderConfirm()
+    client.setQueryData(['playerAccount', 1], { id: 1 })
+    client.setQueryData(['myBets', 1, 'open'], { items: [] })
 
     expect(await screen.findByRole('heading', { name: 'Confirm Bet' })).toBeInTheDocument()
     expect(screen.getByText('Account')).toBeInTheDocument()
@@ -71,6 +74,9 @@ describe('WagerConfirmationPage submit', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Place Bet' }))
 
     expect(await screen.findByText('sports:55')).toBeInTheDocument()
+    // The bet moved the balance and joined the open bets: both are read again.
+    expect(client.getQueryState(['playerAccount', 1])?.isInvalidated).toBe(true)
+    expect(client.getQueryState(['myBets', 1, 'open'])?.isInvalidated).toBe(true)
     expect(useWagerDraftStore.getState().items).toEqual([])
   })
 
