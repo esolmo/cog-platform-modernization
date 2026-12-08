@@ -200,5 +200,21 @@ test.describe('Player sportsbook', () => {
     await expect(page).toHaveURL(/\/sports\/\d+\/games/, { timeout: 5000 })
     await expect(page.getByRole('status')).toContainText(/Bet #\d+ placed\./)
     await expect(page.getByRole('region', { name: 'Bet slip' })).toContainText('Pick a price on the board')
+
+    // The banner leads to My Bets, where the bet is open.
+    const placed = (await page.getByRole('status').textContent())?.match(/Bet #(\d+)/)?.[1]
+    await page.getByRole('link', { name: 'See your open bets' }).click()
+    await expect(page).toHaveURL('/bets')
+    await expect(page.getByRole('article', { name: `Bet #${placed}` })).toContainText('Open')
+  })
+
+  test('shows the settled bets a week at a time', async ({ page }) => {
+    await page.getByRole('link', { name: 'My Bets' }).click()
+    await page.getByRole('tab', { name: 'Settled' }).click()
+
+    await expect(page.getByTestId('week-label')).toContainText('This week')
+    await expect(page.getByRole('table', { name: 'Daily figures' }).getByRole('row')).toHaveCount(9)
+    await page.getByRole('button', { name: '← Previous week' }).click()
+    await expect(page.getByTestId('week-label')).toContainText('Last week')
   })
 })

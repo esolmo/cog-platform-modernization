@@ -212,13 +212,19 @@ describe('bettingApi', () => {
   it('pages wagers by customer and pending wagers by agent, with defaults', async () => {
     handler = ok({ items: [] })
     await api.getWagersByCustomer(9)
-    await api.getWagersByCustomer(9, 2, 10)
+    await api.getWagersByCustomer(9, { page: 2, pageSize: 10 })
+    await api.getWagersByCustomer(9, {
+      status: 'settled', from: new Date('2026-12-07T05:00:00Z'), to: new Date('2026-12-14T05:00:00Z'), pageSize: 200,
+    })
     await api.getPendingWagers(5)
     await api.getPendingWagers(5, 4, 20)
 
     expect(sent.map((c) => [urlOf(c), c.params])).toEqual([
       ['/api/wagers', { customerId: 9, page: 1, pageSize: 25 }],
       ['/api/wagers', { customerId: 9, page: 2, pageSize: 10 }],
+      ['/api/wagers', {
+        customerId: 9, status: 'settled', from: '2026-12-07T05:00:00.000Z', to: '2026-12-14T05:00:00.000Z', page: 1, pageSize: 200,
+      }],
       ['/api/wagers/pending', { agentId: 5, page: 1, pageSize: 50 }],
       ['/api/wagers/pending', { agentId: 5, page: 4, pageSize: 20 }],
     ])

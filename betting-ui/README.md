@@ -15,6 +15,7 @@ Web betting single-page application for the COG platform. Guides the bettor thro
         └── /sports/:sportId/games  ← The board: games by day, spread / total / moneyline prices
               └── /wager/new     ← Wager slip page (staff and agents name the customer here)
                     └── /wager/confirm  ← Quote at the customer's prices, then place
+/bets                            ← My Bets (players): open bets, and settled bets by week and day
 /wagers/pending                  ← Pending wagers list with cancel (agents for their tree; Admin and
                                    staff with Wagers.Read enter the agent to review)
 /shades                          ← Line shades: an agent's offered lines and its own shade
@@ -28,13 +29,22 @@ Web betting single-page application for the COG platform. Guides the bettor thro
 
 - **Players** (customer logins) get the sportsbook (`PlayerLayout`): a COG top bar, the sports
   as tabs, the board, and the bet slip on the right. On a screen narrower than 1024px the slip is
-  a drawer opened from the bottom bar. A placed bet returns to the board, which says so.
+  a drawer opened from the bottom bar. A placed bet returns to the board, which says so and links to My Bets.
 - **Staff and agents** keep the sidebar (`MainLayout`). They use the same board; their picks go
   to the wager slip page (`/wager/new`, the sidebar's Wager Slip), where they name the customer.
 
 On the board a picked price stays lit, and clicking it again takes it off the slip. A game
 period takes one pick: a second price on it replaces the first. The slip form (`WagerSlip`) is
 shared by the slip page and the player's panel, so both apply the same rules.
+
+**My Bets** (`/bets`, players only) replaces the legacy pending list (`AlICPlayerPending.asp`)
+and daily figures (`AlDailyFigure.asp`):
+
+- **Open:** the pending bets, with their plays, stake and to-win, and what is at risk in total.
+  The list is re-read every 30 seconds, so a graded game takes its bets off.
+- **Settled:** one week at a time, Monday to Sunday in the player's time. Each day shows its bets
+  and what it came to (payout less stake), with the week's total. Picking a day lists only its
+  bets. Bets are dated by when they were graded.
 
 All routes except `/login` require a valid JWT. Unauthenticated requests redirect to `/login`.
 

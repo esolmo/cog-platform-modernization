@@ -61,14 +61,24 @@ public class WagersController(IWagerService wagerService) : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : Failure(result.Error, result.ErrorCode);
     }
 
+    /// <summary>
+    /// A customer's wagers, newest first. <paramref name="status"/> narrows them to the open
+    /// (pending) or the settled ones; <paramref name="from"/> (inclusive) and <paramref name="to"/>
+    /// (exclusive) to a period: when graded for settled wagers, when placed otherwise.
+    /// </summary>
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<WagerResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetWagers(
         [FromQuery] int customerId,
+        [FromQuery] WagerListStatus? status = null,
+        [FromQuery] DateTimeOffset? from = null,
+        [FromQuery] DateTimeOffset? to = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25,
         CancellationToken cancellationToken = default) =>
-        ToActionResult(await wagerService.GetWagersByCustomerAsync(customerId, page, pageSize, cancellationToken));
+        ToActionResult(await wagerService.GetWagersByCustomerAsync(
+            customerId, new WagerListFilter(status, from, to), page, pageSize, cancellationToken));
 
     [HttpGet("graded")]
     [ProducesResponseType(typeof(PagedResult<WagerResponse>), StatusCodes.Status200OK)]

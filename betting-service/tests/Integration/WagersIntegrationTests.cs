@@ -54,6 +54,48 @@ public class WagersIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetWagers_TakesAStatusInAnyCase_AndAPeriodWithAnOffset()
+    {
+        await _factory.SeedCustomerAsync(6);
+
+        var settled = await _client.GetAsync("/api/wagers?customerId=6&status=settled&from=2026-12-07T00:00:00Z&to=2026-12-14T00:00:00Z&pageSize=200");
+        var open = await _client.GetAsync("/api/wagers?customerId=6&status=Open&from=2026-12-06T19:00:00-05:00");
+
+        settled.StatusCode.Should().Be(HttpStatusCode.OK);
+        open.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory]
+    [InlineData("status=closed")]
+    [InlineData("from=yesterday")]
+    [InlineData("from=2026-12-14T00:00:00Z&to=2026-12-07T00:00:00Z")]
+    public async Task GetWagers_WithAStatusOrPeriodItCannotUse_Returns400(string query)
+    {
+        await _factory.SeedCustomerAsync(6);
+
+        var response = await _client.GetAsync($"/api/wagers?customerId=6&{query}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task GetWagers_GivesTheTimeAWagerWasPlacedInUtc()
+    {
+        var (_, periodId) = await _factory.SeedGameAsync();
+        await _factory.SeedCustomerAsync(1);
+        (await _client.PostAsJsonAsync("/api/wagers", new
+        {
+            CustomerId = 1, WagerType = 1, RiskAmount = 110m,
+            Items = new[] { new { GamePeriodId = periodId, ItemType = 1, Side = 1 } }
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Read back from SQL Server, which keeps no kind: the JSON must still say it is UTC.
+        var json = await _client.GetStringAsync("/api/wagers?customerId=1&status=open");
+
+        json.Should().MatchRegex("\"createdAt\":\"[0-9T:.-]+Z\"");
+    }
+
+    [Fact]
     public async Task GetWagers_ForUnknownCustomer_Returns404()
     {
         var response = await _client.GetAsync("/api/wagers?customerId=987654");

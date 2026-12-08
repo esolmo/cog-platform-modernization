@@ -35,7 +35,7 @@ Agent and customer tokens carry permissions too (an agent's `Wagers.Cancel`, a c
 
 | Method | Route | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/wagers` | Bearer | List wagers (filterable by customer, date, status) |
+| `GET` | `/api/wagers?customerId=` | Bearer (the customer itself, its agents, wager viewers, Admin) | A customer's wagers, newest first. `status=open` (pending) or `settled` (won, lost, push, no action); `from` (inclusive) and `to` (exclusive), ISO 8601 with an offset, filter settled wagers by when they were graded and the others by when they were placed. `to` not after `from` is a 400. Wager times are returned in UTC (`Z`) |
 | `POST` | `/api/wagers` | Bearer (the customer, its agents, staff with `Wagers.Create`, Admin) | Create a new wager; `placedBy` records the login that placed it |
 | `POST` | `/api/wagers/quote` | Bearer | The prices (customer's agent shade included) and to-win that placing the same wager now would accept; places nothing, same checks and errors as placing |
 | `GET` | `/api/wagers/{id}` | Bearer | Get wager detail |

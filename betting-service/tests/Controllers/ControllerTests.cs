@@ -245,6 +245,25 @@ public class WagersAndLinesControllerTests
     private readonly ICustomerLookupService _lookup = Substitute.For<ICustomerLookupService>();
 
     [Fact]
+    public async Task Customer_list_passes_its_status_and_period_and_reports_a_bad_period()
+    {
+        var page = new PagedResult<WagerResponse> { Items = [], Page = 1, PageSize = 100 };
+        var from = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.Zero);
+        var to = from.AddDays(7);
+        _wagers.GetWagersByCustomerAsync(4, new WagerListFilter(WagerListStatus.Settled, from, to), 1, 100, default)
+            .Returns(Result<PagedResult<WagerResponse>>.Success(page));
+        _wagers.GetWagersByCustomerAsync(4, new WagerListFilter(WagerListStatus.Open, to, from), 1, 25, default)
+            .Returns(Result<PagedResult<WagerResponse>>.Failure("'to' must be after 'from'.", "VALIDATION"));
+        _wagers.GetWagersByCustomerAsync(4, WagerListFilter.All, 1, 25, default)
+            .Returns(Result<PagedResult<WagerResponse>>.Success(page));
+        var c = new WagersController(_wagers).As("Customer");
+
+        (await c.GetWagers(4, WagerListStatus.Settled, from, to, 1, 100)).Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(page);
+        (await c.GetWagers(4, WagerListStatus.Open, to, from)).Problem().Should().Be((400, "VALIDATION"));
+        (await c.GetWagers(4)).Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
     public async Task Graded_and_pending_lists_pass_their_filters_and_report_failures()
     {
         var page = new PagedResult<WagerResponse> { Items = [], Page = 1, PageSize = 50 };

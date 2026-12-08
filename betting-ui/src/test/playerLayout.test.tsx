@@ -71,6 +71,7 @@ describe('PlayerLayout', () => {
 
     expect(screen.getByText('Sportsbook')).toBeInTheDocument()
     expect(screen.getByText('player01')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'My Bets' })).toHaveAttribute('href', '/bets')
     const tabs = await screen.findByRole('navigation', { name: 'Sports' })
     expect(within(tabs).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
       ['Football', '/sports/1/games'], ['Hockey', '/sports/2/games'],
@@ -197,7 +198,8 @@ describe('PlayerLayout', () => {
   it('says when a bet was just placed', () => {
     renderLayout({ pathname: '/sports/1/games', state: { placedWagerId: 55 } })
 
-    expect(screen.getByRole('status')).toHaveTextContent('Bet #55 placed.')
+    expect(screen.getByRole('status')).toHaveTextContent('Bet #55 placed. See your open bets')
+    expect(screen.getByRole('link', { name: 'See your open bets' })).toHaveAttribute('href', '/bets')
   })
 
   it('signs the player out and drops the slip', async () => {

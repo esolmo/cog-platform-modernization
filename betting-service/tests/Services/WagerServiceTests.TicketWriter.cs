@@ -1,4 +1,5 @@
 using BettingService.Entities;
+using BettingService.Models.Requests;
 using Cog.ServiceDefaults.Security;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -61,7 +62,7 @@ public partial class WagerServiceTests
         SetTicketWriter();
 
         (await _sut.GetWagerByIdAsync(placed.Id, CancellationToken.None)).IsSuccess.Should().BeTrue();
-        (await _sut.GetWagersByCustomerAsync(3, 1, 25, CancellationToken.None)).Value!.Items.Should().ContainSingle();
+        (await _sut.GetWagersByCustomerAsync(3, WagerListFilter.All, 1, 25, CancellationToken.None)).Value!.Items.Should().ContainSingle();
 
         (await _sut.CancelWagerAsync(placed.Id, CancellationToken.None)).ErrorCode.Should().Be("FORBIDDEN");
         (await _db.Wagers.AsNoTracking().SingleAsync()).Status.Should().Be(WagerStatus.Pending);
