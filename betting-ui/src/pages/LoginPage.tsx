@@ -41,9 +41,11 @@ export function LoginPage(): React.ReactElement {
     mutationFn: (values: FormValues) =>
       apiClient.post<LoginResponse>('/auth/login', values).then((r) => r.data),
     onSuccess: (data) => {
-      // Only an agent login's domain id is an agent id: staff and customers have no agent.
+      // The domain id is an agent id on an agent login and a customer id on a customer (player)
+      // login; staff have neither.
       const agentId = data.userType === 'Agent' ? data.domainEntityId : null
-      login(data.accessToken, data.refreshToken, agentId, data.loginName, data.roles, data.userType, data.permissions ?? [])
+      const customerId = data.userType === 'Customer' ? data.domainEntityId : null
+      login(data.accessToken, data.refreshToken, agentId, data.loginName, data.roles, data.userType, data.permissions ?? [], customerId)
       navigate('/sports', { replace: true })
     },
   })

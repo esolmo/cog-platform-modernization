@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatQuotedLeg, formatWagerLeg } from '@/lib/formatWagerLeg'
+import { formatDraftLeg, formatQuotedLeg, formatWagerLeg } from '@/lib/formatWagerLeg'
 import type { WagerItem } from '@/types/betting'
 
 function leg(overrides: Partial<WagerItem>): WagerItem {
@@ -77,7 +77,39 @@ describe('formatQuotedLeg', () => {
     ).toBe('Team B +10')
   })
 
-  it('shows the posted price until a quote arrives', () => {
-    expect(formatQuotedLeg(draft, undefined)).toBe('Team B (-110)')
+  it('shows the leg as picked until a quote arrives', () => {
+    expect(formatQuotedLeg({ ...draft, line: 3.5 }, undefined)).toBe('Team B +3.5')
+  })
+})
+
+describe('formatDraftLeg', () => {
+  const draft = {
+    gamePeriodId: 1,
+    homeTeam: 'Michigan',
+    awayTeam: 'Ohio State',
+    periodDescription: 'Full Game',
+    itemType: 'Spread' as const,
+    side: 'Home' as const,
+    line: -3.5,
+  }
+
+  it('shows a spread with the picked team and its signed points', () => {
+    expect(formatDraftLeg(draft)).toBe('Michigan -3.5')
+    expect(formatDraftLeg({ ...draft, side: 'Away', line: 3.5 })).toBe('Ohio State +3.5')
+  })
+
+  it('shows a total as the side and the total, not a team', () => {
+    expect(formatDraftLeg({ ...draft, itemType: 'Total', side: 'Over', line: 45 })).toBe('Over 45')
+    expect(formatDraftLeg({ ...draft, itemType: 'Total', side: 'Under', line: 45 })).toBe('Under 45')
+    expect(formatDraftLeg({ ...draft, itemType: 'TeamTotal', side: 'Over', line: 21.5 })).toBe('Over 21.5')
+  })
+
+  it('shows a moneyline with the picked team and its signed price', () => {
+    expect(formatDraftLeg({ ...draft, itemType: 'MoneyLine', side: 'Away', line: 130 })).toBe('Ohio State ML +130')
+    expect(formatDraftLeg({ ...draft, itemType: 'MoneyLine', side: 'Home', line: -150 })).toBe('Michigan ML -150')
+  })
+
+  it('shows a pick-em spread without a sign', () => {
+    expect(formatDraftLeg({ ...draft, line: 0 })).toBe('Michigan 0')
   })
 })

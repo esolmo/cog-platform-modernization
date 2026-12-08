@@ -58,7 +58,25 @@ describe('LoginPage', () => {
     await signIn()
 
     await waitFor(() => expect(useAuthStore.getState().isAuthenticated).toBe(true))
-    expect(useAuthStore.getState()).toMatchObject({ agentId: null, permissions: [] })
+    expect(useAuthStore.getState()).toMatchObject({ agentId: null, customerId: null, permissions: [] })
+  })
+
+  it("keeps a player's domain id as its customer id, not an agent id", async () => {
+    post.mockResolvedValue({
+      data: { ...LOGIN, userType: 'Customer', domainEntityId: 42, loginName: 'player01', roles: ['Customer'], permissions: [] },
+    })
+    await signIn('player01')
+
+    await waitFor(() => expect(useAuthStore.getState().isAuthenticated).toBe(true))
+    expect(useAuthStore.getState()).toMatchObject({ agentId: null, customerId: 42, loginName: 'player01', userType: 'Customer' })
+  })
+
+  it('gives an agent no customer id', async () => {
+    post.mockResolvedValue({ data: LOGIN })
+    await signIn()
+
+    await waitFor(() => expect(useAuthStore.getState().isAuthenticated).toBe(true))
+    expect(useAuthStore.getState()).toMatchObject({ agentId: 5, customerId: null })
   })
 
   it('requires both fields before sending anything', async () => {

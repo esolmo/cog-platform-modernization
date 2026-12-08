@@ -30,7 +30,12 @@ Staff (Employee) logins are shown what the permissions auth-service gives their 
 (`src/lib/access.ts`, mirroring betting-service): a LinesMaker sets lines and shades but does not
 set up or grade games; Supervisor, ReadOnly, AgentManager review any agent's pending wagers; a
 TicketWriter posts wagers for any player. The login's `userType` and `permissions` are kept in
-the auth store; only an agent login's domain id is used as its agent id.
+the auth store; an agent login's domain id is kept as its agent id, and a customer (player)
+login's as its customer id.
+
+A player bets for itself: the wager form has no customer field (agents, Admin and ticket writers
+still name the customer), and its teaser list is `GET /teasers`, which answers with the teasers
+offered to that player. betting-service still checks the account on every quote and wager.
 
 The game detail's line editors check what betting-service accepts (`src/lib/lineRules.ts`):
 American prices of +100 and above or -100 and below, spreads and totals in half points. A refused
