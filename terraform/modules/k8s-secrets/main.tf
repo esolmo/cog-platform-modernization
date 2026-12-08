@@ -60,5 +60,37 @@ resource "kubernetes_secret_v1" "jwt" {
   type = "Opaque"
 }
 
+# 256-bit AES key for admin-service's configuration values marked IsEncrypted. Like the JWT key it
+# lives in Secrets Manager and is mirrored into the cluster ("cog-admin-config-key", key
+# "encryption-key"), never in the database it protects. To rotate: put the old key in
+# ConfigEncryption__PreviousKeys__0, replace this one, and restart; admin-service re-encrypts the
+# stored values at start-up, after which the old key can be removed.
+resource "random_bytes" "admin_config_key" {
+  length = 32
+}
+
+resource "aws_secretsmanager_secret" "admin_config_key" {
+  name                    = "${local.name}-admin-config-key"
+  description             = "Key encrypting admin-service configuration values (${var.environment})"
+  recovery_window_in_days = var.environment == "prod" ? 30 : 0
+}
+
+resource "aws_secretsmanager_secret_version" "admin_config_key" {
+  secret_id     = aws_secretsmanager_secret.admin_config_key.id
+  secret_string = random_bytes.admin_config_key.base64
+}
+
+resource "kubernetes_secret_v1" "admin_config_key" {
+  metadata {
+    name      = "cog-admin-config-key"
+    namespace = kubernetes_namespace_v1.app.metadata[0].name
+  }
+  data = {
+    "encryption-key" = random_bytes.admin_config_key.base64
+  }
+  type = "Opaque"
+}
+
 output "namespace"             { value = kubernetes_namespace_v1.app.metadata[0].name }
 output "jwt_secret_arn"        { value = aws_secretsmanager_secret.jwt_signing_key.arn }
+output "admin_config_key_arn"  { value = aws_secretsmanager_secret.admin_config_key.arn }

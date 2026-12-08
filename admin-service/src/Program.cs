@@ -1,4 +1,5 @@
 using AdminService.Data;
+using AdminService.Security;
 using AdminService.Services;
 using AdminService.Services.AuthService;
 using Cog.ServiceDefaults.Security;
@@ -94,6 +95,17 @@ try
     builder.Services.AddScoped<ISystemConfigService, SystemConfigService>();
     builder.Services.AddScoped<IAuditService, AuditService>();
 
+    // Values marked IsEncrypted are stored AES-GCM encrypted under ConfigEncryption:Key (kept outside the database).
+    builder.Services.AddSingleton(sp =>
+    {
+        var configuration = sp.GetRequiredService<IConfiguration>();
+        return new ConfigValueProtector(
+            configuration["ConfigEncryption:Key"],
+            configuration.GetSection("ConfigEncryption:PreviousKeys").Get<string[]>(),
+            sp.GetRequiredService<IHostEnvironment>());
+    });
+    builder.Services.AddHostedService<EncryptStoredConfigValues>();
+
     builder.Services.AddCors(options =>
         options.AddPolicy("AllowFrontend", policy =>
             policy.WithOrigins(
@@ -111,6 +123,9 @@ try
     Log.Information("[STARTUP] Building WebApplication...");
     var app = builder.Build();
     Log.Information("[STARTUP] WebApplication built successfully.");
+
+    // Fail at start-up, not at the first configuration write, when the encryption key is missing or unusable.
+    app.Services.GetRequiredService<ConfigValueProtector>();
 
     if (app.Environment.IsDevelopment())
     {

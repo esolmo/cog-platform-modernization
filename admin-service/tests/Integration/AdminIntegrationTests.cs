@@ -435,6 +435,22 @@ public class AdminIntegrationTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Fact]
+    public async Task PutConfig_StoresAnEncryptedValue_AsCiphertext_AndNeverReturnsIt()
+    {
+        var put = await _client.PutAsJsonAsync("/api/config",
+            new { Key = "smtp.password", Value = "s3cret", Category = "Mail", Description = "SMTP", IsEncrypted = true });
+        var get = await _client.GetStringAsync("/api/config/smtp.password");
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await put.Content.ReadAsStringAsync()).Should().NotContain("s3cret");
+        get.Should().Contain("[ENCRYPTED]").And.NotContain("s3cret");
+        var stored = await _factory.InDbAsync(db => db.SystemConfigurations.Where(c => c.Key == "smtp.password").Select(c => c.Value).SingleAsync());
+        stored.Should().StartWith("enc:v1:").And.NotContain("s3cret");
+        _factory.Services.GetRequiredService<AdminService.Security.ConfigValueProtector>()
+            .Unprotect("smtp.password", stored).Should().Be("s3cret");
+    }
+
     // ── GET /api/audit-logs ────────────────────────────────────────────────────────
 
     [Fact]
@@ -486,6 +502,7 @@ public class AdminApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseEnvironment("Testing");
         // Base appsettings.json no longer carries a signing key (review finding #1).
         builder.UseSetting("Jwt:SecretKey", Cog.ServiceDefaults.Security.JwtSigningKeyGuard.DevelopmentSigningKey);
+        builder.UseSetting("ConfigEncryption:Key", AdminService.Security.ConfigValueProtector.DevelopmentKey);
         builder.ConfigureServices(services =>
         {
             var desc = services.SingleOrDefault(d =>

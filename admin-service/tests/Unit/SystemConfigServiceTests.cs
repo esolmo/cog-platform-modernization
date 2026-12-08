@@ -1,10 +1,12 @@
 using AdminService.Data;
 using AdminService.Entities;
 using AdminService.Models;
+using AdminService.Security;
 using AdminService.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AdminService.Tests.Unit;
@@ -14,12 +16,15 @@ public sealed class SystemConfigServiceTests : IDisposable
     private readonly AdminDbContext _db = new(new DbContextOptionsBuilder<AdminDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
+    private readonly ConfigValueProtector _protector = new(
+        ConfigValueProtector.DevelopmentKey, null, new HostingEnvironment { EnvironmentName = "Testing" });
+
     private readonly SystemConfigService _sut;
 
     public SystemConfigServiceTests()
     {
         _sut = new SystemConfigService(
-            _db, new AuditService(_db, new HttpContextAccessor()), NullLogger<SystemConfigService>.Instance);
+            _db, new AuditService(_db, new HttpContextAccessor()), _protector, NullLogger<SystemConfigService>.Instance);
     }
 
     public void Dispose() => _db.Dispose();
@@ -81,7 +86,28 @@ public sealed class SystemConfigServiceTests : IDisposable
 
         await _sut.UpsertAsync(Request("smtp.password", "n3w", encrypted: true), 7);
 
-        (await _db.SystemConfigurations.SingleAsync()).Value.Should().Be("n3w");
+        var stored = (await _db.SystemConfigurations.SingleAsync()).Value;
+        stored.Should().StartWith(ConfigValueProtector.Prefix).And.NotContain("n3w");
+        _protector.Unprotect("smtp.password", stored).Should().Be("n3w");
+    }
+
+    [Fact]
+    public async Task Upsert_EncryptsANewEncryptedSetting_AndStoresOtherSettingsAsGiven()
+    {
+        await _sut.UpsertAsync(Request("api.token", "t0ken", encrypted: true), 7);
+        await _sut.UpsertAsync(Request("site.name", "COG"), 7);
+
+        var token = await _db.SystemConfigurations.SingleAsync(c => c.Key == "api.token");
+        _protector.Unprotect("api.token", token.Value).Should().Be("t0ken");
+        (await _db.SystemConfigurations.SingleAsync(c => c.Key == "site.name")).Value.Should().Be("COG");
+    }
+
+    [Fact]
+    public async Task Upsert_StoresABlankEncryptedSetting_AsBlank()
+    {
+        await _sut.UpsertAsync(Request("smtp.password", "", encrypted: true), 7);
+
+        (await _db.SystemConfigurations.SingleAsync()).Value.Should().BeEmpty();
     }
 
     [Fact]

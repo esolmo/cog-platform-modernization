@@ -122,6 +122,23 @@ This service only **validates** tokens issued by auth-service. The `Jwt__SecretK
 
 **Production** — inject as `Jwt__SecretKey` environment variable from AWS Secrets Manager (same secret as auth-service). Never commit real keys to source control.
 
+### Encrypted settings
+
+A setting saved with `isEncrypted: true` (e.g. `smtp.password`) is stored encrypted, so a copy of the database (backup, replica, dump) does not reveal it. The API never returns it and the audit log never records it: both show `[ENCRYPTED]`. To keep the current value, the editor sends a blank one.
+
+- **Algorithm:** AES-256-GCM with a fresh nonce for each write. The setting's key is bound in, so a value copied onto another row does not decrypt, and an altered one is refused. The stored form is `enc:v1:<key id>:<base64(nonce | ciphertext | tag)>`. The key id is the first 8 hex digits of the SHA-256 of the key; it says which key encrypted the value and does not reveal the key.
+- **Key:** `ConfigEncryption__Key`, a base64 256-bit key that is never stored in the database. In AWS, Terraform (`terraform/modules/k8s-secrets`) generates it, keeps it in Secrets Manager (`<name>-admin-config-key`) and mirrors it into the `cog-admin-config-key` Kubernetes secret, which the deployment reads. Locally, `appsettings.Development.json` and docker-compose use a committed development key. The service refuses to start when the key is missing, is not base64, is not 32 bytes, or is the development key outside Development/Testing.
+- **Start-up pass:** at each start the service encrypts values marked encrypted that are still in plain text (rows written before this existed, or by `database/seed/05_system_config_defaults.sql`). A failure is logged and does not stop the service; the next start tries again.
+- **Rotating the key:**
+  1. Put the current key in `ConfigEncryption__PreviousKeys__0`.
+  2. Set the new key in `ConfigEncryption__Key`.
+  3. Restart. The start-up pass re-encrypts every value with the new key.
+  4. Once it logs `Encrypted N stored configuration value(s)`, remove the previous key.
+
+  A value no configured key can decrypt is logged and left as it is; an admin has to enter it again.
+
+No other service reads these values from the database. A consumer would need the same key and `ConfigValueProtector`.
+
 ---
 
 ## Local Development
@@ -153,7 +170,7 @@ To test protected endpoints:
 
 ## Testing
 
-155 tests. Run from `modernization/`:
+189 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -181,6 +198,14 @@ What the suites cover, beyond the happy paths:
   - 401/403 means auth-service refused admin-service itself;
   - other statuses mean auth-service is unavailable.
 - **Audit:** a change is audited only after auth-service applies it, and a failed audit write does not undo or fail the change.
+- **Encrypted settings:**
+  - round trips, including empty and non-ASCII values;
+  - a fresh nonce on each write;
+  - refusal of values copied from another setting, altered, malformed, or under an unknown key;
+  - rotation to a new key;
+  - which keys stop start-up;
+  - the start-up pass: plain-text rows, old-key rows, an unreadable row, failure and shutdown;
+  - end to end on SQL Server: the stored value is ciphertext, and the API never returns it.
 - **Contracts:** the JSON field names admin-ui reads for settings, audit entries and roles (`DtoContractTests`).
 - **Hosting:**
   - Swagger is served in Development only;
