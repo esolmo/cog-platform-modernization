@@ -101,7 +101,7 @@ public partial class WagerServiceTests
     [Fact]
     public async Task GetWagersByCustomer_ForACustomerAccountsDoesNotKnow_IsNotFound_NotAnEmptyList()
     {
-        (await _sut.GetWagersByCustomerAsync(404, 1, 25, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
+        (await _sut.GetWagersByCustomerAsync(404, WagerListFilter.All, 1, 25, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
     }
 
     [Fact]

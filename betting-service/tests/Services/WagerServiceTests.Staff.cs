@@ -1,4 +1,5 @@
 using BettingService.Entities;
+using BettingService.Models.Requests;
 using Cog.ServiceDefaults.Security;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -23,7 +24,7 @@ public partial class WagerServiceTests
         _principal.Set("staff", CogUserType.Employee, role);
 
         (await _sut.GetWagerByIdAsync(placed.Id, CancellationToken.None)).IsSuccess.Should().BeTrue();
-        (await _sut.GetWagersByCustomerAsync(3, 1, 25, CancellationToken.None)).Value!.Items.Should().ContainSingle();
+        (await _sut.GetWagersByCustomerAsync(3, WagerListFilter.All, 1, 25, CancellationToken.None)).Value!.Items.Should().ContainSingle();
         (await _sut.GetPendingWagersByAgentAsync(9, 1, 25, CancellationToken.None)).Value!.Items.Should().ContainSingle();
 
         (await _sut.CreateWagerAsync(Straight(customerId: 1), CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");

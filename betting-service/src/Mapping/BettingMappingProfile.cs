@@ -8,8 +8,12 @@ public class BettingMappingProfile : Profile
 {
     public BettingMappingProfile()
     {
+        // Wager times are stored in UTC, and SQL Server hands them back without a kind: say so, or
+        // the JSON carries no offset and a browser reads them as its own local time.
         CreateMap<Wager, WagerResponse>()
-            .ForMember(d => d.CustomerLoginName, o => o.MapFrom(s => s.CustomerLoginName));
+            .ForMember(d => d.CustomerLoginName, o => o.MapFrom(s => s.CustomerLoginName))
+            .ForMember(d => d.CreatedAt, o => o.MapFrom(s => DateTime.SpecifyKind(s.CreatedAt, DateTimeKind.Utc)))
+            .ForMember(d => d.GradedAt, o => o.MapFrom(s => s.GradedAt == null ? (DateTime?)null : DateTime.SpecifyKind(s.GradedAt.Value, DateTimeKind.Utc)));
 
         CreateMap<TeaserTerms, TeaserTermsResponse>()
             .ForMember(d => d.TeaserId, o => o.MapFrom(s => s.TeaserSpecId));

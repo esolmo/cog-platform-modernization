@@ -357,8 +357,11 @@ public class WagerService(
     }
 
     public async Task<Result<PagedResult<WagerResponse>>> GetWagersByCustomerAsync(
-        int customerId, int page, int pageSize, CancellationToken ct)
+        int customerId, WagerListFilter filter, int page, int pageSize, CancellationToken ct)
     {
+        if (filter.Problem is { } problem)
+            return Result<PagedResult<WagerResponse>>.Failure(problem, "VALIDATION");
+
         var scope = await access.GetScopeAsync(Caller, ct);
         if (scope.IsUnavailable)
             return AccountsUnavailable<PagedResult<WagerResponse>>();
@@ -374,11 +377,32 @@ public class WagerService(
                 return Result<PagedResult<WagerResponse>>.Failure("Not found", "NOT_FOUND");
         }
 
-        var query = WagersWithDetails()
-            .Where(w => w.CustomerId == customerId)
-            .OrderByDescending(w => w.CreatedAt);
+        var query = WagersWithDetails().Where(w => w.CustomerId == customerId);
+        query = filter.Status switch
+        {
+            WagerListStatus.Open    => query.Where(w => w.Status == WagerStatus.Pending),
+            WagerListStatus.Settled => query.Where(w => w.Status == WagerStatus.Won || w.Status == WagerStatus.Lost
+                                                     || w.Status == WagerStatus.Push || w.Status == WagerStatus.NoAction),
+            _                       => query
+        };
 
-        return Result<PagedResult<WagerResponse>>.Success(await ToPagedResultAsync(query, page, pageSize, ct));
+        // Settled wagers are dated by when they were graded (the day's figure), the rest by when placed.
+        var bySettlement = filter.Status == WagerListStatus.Settled;
+        if (filter.From is { } from)
+        {
+            var fromUtc = from.UtcDateTime;
+            query = bySettlement ? query.Where(w => w.GradedAt >= fromUtc) : query.Where(w => w.CreatedAt >= fromUtc);
+        }
+        if (filter.To is { } to)
+        {
+            var toUtc = to.UtcDateTime;
+            query = bySettlement ? query.Where(w => w.GradedAt < toUtc) : query.Where(w => w.CreatedAt < toUtc);
+        }
+
+        var ordered = bySettlement
+            ? query.OrderByDescending(w => w.GradedAt).ThenByDescending(w => w.Id)
+            : query.OrderByDescending(w => w.CreatedAt).ThenByDescending(w => w.Id);
+        return Result<PagedResult<WagerResponse>>.Success(await ToPagedResultAsync(ordered, page, pageSize, ct));
     }
 
     public async Task<Result<PagedResult<WagerResponse>>> GetPendingWagersByAgentAsync(

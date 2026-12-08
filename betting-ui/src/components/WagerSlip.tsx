@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { bettingApi } from '@/api/bettingApi'
 import { customerLookupError } from '@/lib/customerLookup'
 import { formatDraftLeg } from '@/lib/formatWagerLeg'
+import { WAGER_TYPE_LABELS } from '@/lib/wagerTypes'
 import type { CustomerSummary, Teaser } from '@/types/betting'
 import { useAuthStore } from '@/stores/authStore'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
@@ -49,15 +50,6 @@ function customerQuery(text: string): {
 function reverseHelp(plays: number): string {
   const bets = plays * (plays - 1)
   return `Every pair of plays runs both ways as an if-bet: ${bets} ${bets === 1 ? 'bet' : 'bets'}, each risking the amount below.`
-}
-
-const WAGER_TYPE_LABELS: Record<(typeof PLACEABLE_WAGER_TYPES)[number], string> = {
-  Straight: 'Straight',
-  Parlay: 'Parlay',
-  Teaser: 'Teaser',
-  IfBet: 'If Bet',
-  Reverse: 'Reverse',
-  ActionReverse: 'Action Reverse',
 }
 
 interface WagerSlipProps {

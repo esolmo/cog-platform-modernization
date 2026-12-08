@@ -232,7 +232,7 @@ public partial class WagerServiceTests : IDisposable
         _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb, domainId: 1);
 
         (await _sut.GetWagerByIdAsync(created.Value!.Id, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
-        (await _sut.GetWagersByCustomerAsync(3, 1, 25, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
+        (await _sut.GetWagersByCustomerAsync(3, WagerListFilter.All, 1, 25, CancellationToken.None)).ErrorCode.Should().Be("NOT_FOUND");
     }
 
     [Fact]
@@ -823,7 +823,7 @@ public partial class WagerServiceTests : IDisposable
         _principal.Set("cust1", CogUserType.Customer, CogRoles.CustomerWeb, domainId: 1);
         _directory.Available = false;
 
-        var result = await _sut.GetWagersByCustomerAsync(1, 1, 25, CancellationToken.None);
+        var result = await _sut.GetWagersByCustomerAsync(1, WagerListFilter.All, 1, 25, CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.Items.Should().ContainSingle();
@@ -844,7 +844,7 @@ public partial class WagerServiceTests : IDisposable
         _directory.MoveCustomer(1, newAgentId: 9);
         _principal.Set("agent9", CogUserType.Agent, CogRoles.Agent, domainId: 9);
 
-        (await _sut.GetWagersByCustomerAsync(1, 1, 25, CancellationToken.None)).IsSuccess.Should().BeTrue();
+        (await _sut.GetWagersByCustomerAsync(1, WagerListFilter.All, 1, 25, CancellationToken.None)).IsSuccess.Should().BeTrue();
     }
 
     [Fact]

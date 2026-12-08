@@ -111,6 +111,19 @@ export interface CustomerSummary {
   canWager: boolean
 }
 
+/** Which of a customer's wagers to list: not graded yet, or graded (won, lost, push, no action). */
+export type WagerListStatus = 'open' | 'settled'
+
+export interface CustomerWagerQuery {
+  status?: WagerListStatus
+  /** Inclusive. */
+  from?: Date
+  /** Exclusive. */
+  to?: Date
+  page?: number
+  pageSize?: number
+}
+
 export interface Wager {
   id: number
   customerId: number

@@ -4,6 +4,7 @@ import { apiClient } from './client'
 import { isNotFound } from '@/lib/apiError'
 import { isCustomerId, isCustomerNotFound } from '@/lib/customerLookup'
 import type {
+  CustomerWagerQuery,
   CreateGamePeriodRequest,
   CreateGameRequest,
   CreateSportTypeRequest,
@@ -101,9 +102,21 @@ export const bettingApi = {
     return data
   },
 
-  getWagersByCustomer: async (customerId: number, page = 1, pageSize = 25): Promise<PagedResult<Wager>> => {
+  /**
+   * A customer's wagers, newest first: the open (pending) or settled ones, in a period when
+   * given (settled wagers by when they were graded, the rest by when placed; `to` exclusive).
+   */
+  getWagersByCustomer: async (customerId: number, query: CustomerWagerQuery = {}): Promise<PagedResult<Wager>> => {
+    const { status, from, to, page = 1, pageSize = 25 } = query
     const { data } = await apiClient.get<PagedResult<Wager>>('/wagers', {
-      params: { customerId, page, pageSize },
+      params: {
+        customerId,
+        ...(status ? { status } : {}),
+        ...(from ? { from: from.toISOString() } : {}),
+        ...(to ? { to: to.toISOString() } : {}),
+        page,
+        pageSize,
+      },
     })
     return data
   },

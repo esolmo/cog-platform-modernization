@@ -44,6 +44,9 @@ export function PlayerLayout(): React.ReactElement {
             <NavLink to="/sports" className={({ isActive }) => (isActive ? 'font-semibold text-white' : 'text-slate-300 hover:text-white')}>
               Sports
             </NavLink>
+            <NavLink to="/bets" className={({ isActive }) => (isActive ? 'font-semibold text-white' : 'text-slate-300 hover:text-white')}>
+              My Bets
+            </NavLink>
             {loginName && <span className="hidden text-slate-400 sm:inline">{loginName}</span>}
             <button type="button" onClick={signOut} className="rounded-md px-3 py-1.5 text-slate-300 ring-1 ring-slate-600 hover:bg-slate-800 hover:text-white">
               Sign out
@@ -56,7 +59,10 @@ export function PlayerLayout(): React.ReactElement {
       {placedWagerId !== undefined && (
         <div role="status" className="mx-auto mt-4 max-w-7xl px-4">
           <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200">
-            Bet #{placedWagerId} placed.
+            Bet #{placedWagerId} placed.{' '}
+            <Link to="/bets" className="underline hover:text-emerald-950">
+              See your open bets
+            </Link>
           </p>
         </div>
       )}
