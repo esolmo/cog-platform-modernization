@@ -2,14 +2,13 @@ using AdminService.Models;
 using AdminService.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
 
 namespace AdminService.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public class UsersController(IUserService userService) : ControllerBase
+public class UsersController(IUserService userService, ICurrentCaller caller) : ControllerBase
 {
     [HttpGet]
     [Authorize(Policy = "CanViewUsers")]
@@ -36,7 +35,7 @@ public class UsersController(IUserService userService) : ControllerBase
     public async Task<ActionResult<UserDto>> CreateUser(
         [FromBody] CreateUserRequest request, CancellationToken ct = default)
     {
-        var result = await userService.CreateUserAsync(request, GetCurrentUserId(), ct);
+        var result = await userService.CreateUserAsync(request, caller.UserId, ct);
         if (!result.IsSuccess)
             return this.ErrorResult(result.Error, result.ErrorCode);
 
@@ -48,7 +47,7 @@ public class UsersController(IUserService userService) : ControllerBase
     public async Task<ActionResult<UserDto>> UpdateUser(
         int id, [FromBody] UpdateUserRequest request, CancellationToken ct = default)
     {
-        var result = await userService.UpdateUserAsync(id, request, GetCurrentUserId(), ct);
+        var result = await userService.UpdateUserAsync(id, request, caller.UserId, ct);
         return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
@@ -59,7 +58,7 @@ public class UsersController(IUserService userService) : ControllerBase
     public async Task<IActionResult> ResetPassword(
         int id, [FromBody] ResetPasswordRequest request, CancellationToken ct = default)
     {
-        var result = await userService.ResetPasswordAsync(id, request, GetCurrentUserId(), ct);
+        var result = await userService.ResetPasswordAsync(id, request, caller.UserId, ct);
         return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
@@ -67,7 +66,7 @@ public class UsersController(IUserService userService) : ControllerBase
     [Authorize(Policy = "CanManageUsers")]
     public async Task<IActionResult> DeleteUser(int id, CancellationToken ct = default)
     {
-        var result = await userService.DeleteUserAsync(id, GetCurrentUserId(), ct);
+        var result = await userService.DeleteUserAsync(id, caller.UserId, ct);
         return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
@@ -76,14 +75,7 @@ public class UsersController(IUserService userService) : ControllerBase
     public async Task<IActionResult> AssignRoles(
         int id, [FromBody] AssignRoleRequest request, CancellationToken ct = default)
     {
-        var result = await userService.AssignRolesAsync(id, request, GetCurrentUserId(), ct);
+        var result = await userService.AssignRolesAsync(id, request, caller.UserId, ct);
         return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
-    }
-
-    private int GetCurrentUserId()
-    {
-        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                    ?? User.FindFirst("sub")?.Value;
-        return int.TryParse(claim, out var id) ? id : 0;
     }
 }

@@ -2,14 +2,13 @@ using AdminService.Models;
 using AdminService.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
 
 namespace AdminService.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public class ConfigController(ISystemConfigService configService) : ControllerBase
+public class ConfigController(ISystemConfigService configService, ICurrentCaller caller) : ControllerBase
 {
     [HttpGet]
     [Authorize(Policy = "CanViewConfig")]
@@ -33,7 +32,7 @@ public class ConfigController(ISystemConfigService configService) : ControllerBa
     public async Task<ActionResult<SystemConfigDto>> Upsert(
         [FromBody] UpsertConfigRequest request, CancellationToken ct = default)
     {
-        var result = await configService.UpsertAsync(request, GetCurrentUserId(), ct);
+        var result = await configService.UpsertAsync(request, caller.UserId, ct);
         return Ok(result.Value);
     }
 
@@ -41,7 +40,7 @@ public class ConfigController(ISystemConfigService configService) : ControllerBa
     [Authorize(Policy = "CanEditConfig")]
     public async Task<IActionResult> Delete(string key, CancellationToken ct = default)
     {
-        var result = await configService.DeleteAsync(key, GetCurrentUserId(), ct);
+        var result = await configService.DeleteAsync(key, caller.UserId, ct);
         if (!result.IsSuccess)
             return NotFound();
 
@@ -59,12 +58,5 @@ public class ConfigController(ISystemConfigService configService) : ControllerBa
     {
         var result = await configService.GetAuditLogsAsync(page, pageSize, action, userId, ct);
         return Ok(result);
-    }
-
-    private int GetCurrentUserId()
-    {
-        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                    ?? User.FindFirst("sub")?.Value;
-        return int.TryParse(claim, out var id) ? id : 0;
     }
 }

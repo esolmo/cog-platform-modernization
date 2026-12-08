@@ -2,14 +2,13 @@ using AdminService.Models;
 using AdminService.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
 
 namespace AdminService.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
 [Authorize(Policy = "CanManageRoles")]
-public class RolesController(IRoleService roleService) : ControllerBase
+public class RolesController(IRoleService roleService, ICurrentCaller caller) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<RoleDto>>> GetRoles(CancellationToken ct = default)
@@ -36,7 +35,7 @@ public class RolesController(IRoleService roleService) : ControllerBase
     public async Task<ActionResult<RoleDto>> CreateRole(
         [FromBody] CreateRoleRequest request, CancellationToken ct = default)
     {
-        var result = await roleService.CreateRoleAsync(request, GetCurrentUserId(), ct);
+        var result = await roleService.CreateRoleAsync(request, caller.UserId, ct);
         if (!result.IsSuccess)
             return this.ErrorResult(result.Error, result.ErrorCode);
 
@@ -47,21 +46,14 @@ public class RolesController(IRoleService roleService) : ControllerBase
     public async Task<ActionResult<RoleDto>> UpdateRole(
         int id, [FromBody] UpdateRoleRequest request, CancellationToken ct = default)
     {
-        var result = await roleService.UpdateRoleAsync(id, request, GetCurrentUserId(), ct);
+        var result = await roleService.UpdateRoleAsync(id, request, caller.UserId, ct);
         return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
     }
 
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteRole(int id, CancellationToken ct = default)
     {
-        var result = await roleService.DeleteRoleAsync(id, GetCurrentUserId(), ct);
+        var result = await roleService.DeleteRoleAsync(id, caller.UserId, ct);
         return result.IsSuccess ? NoContent() : this.ErrorResult(result.Error, result.ErrorCode);
-    }
-
-    private int GetCurrentUserId()
-    {
-        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                    ?? User.FindFirst("sub")?.Value;
-        return int.TryParse(claim, out var id) ? id : 0;
     }
 }
