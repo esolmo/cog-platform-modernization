@@ -40,17 +40,35 @@ export function formatWagerLeg(item: FormattableLeg): string {
 }
 
 /**
+ * A draft leg as picked, before it is quoted: "Team A -3.5", "Over 47.5", "Team A ML +130".
+ * A draft's line is the picked side's points (spread), the total, or the price (moneyline).
+ */
+export function formatDraftLeg(draft: WagerDraftItem): string {
+  const team = draft.side === 'Away' ? draft.awayTeam : draft.homeTeam
+  switch (draft.itemType) {
+    case 'Spread':
+      return `${team} ${signed(draft.line)}`
+    case 'Total':
+    case 'TeamTotal':
+      return `${draft.side} ${draft.line}`
+    case 'MoneyLine':
+      return `${team} ML ${signed(draft.line)}`
+  }
+}
+
+/**
  * A draft leg at the price the server quoted for this customer (its agent's shade included).
- * Until a quote arrives it shows the posted price the leg was picked at, without points.
+ * Until a quote arrives it shows the leg as picked.
  */
 export function formatQuotedLeg(draft: WagerDraftItem, quoted: WagerQuoteItem | undefined): string {
+  if (quoted === undefined) return formatDraftLeg(draft)
   return formatWagerLeg({
     homeTeam: draft.homeTeam,
     awayTeam: draft.awayTeam,
     itemType: draft.itemType,
     side: draft.side,
     // A quoted leg without a price (an unpriced teaser leg) shows none, not the draft's.
-    lineAtTimeOfWager: quoted ? quoted.lineAtTimeOfWager : draft.line,
-    pointsAtTimeOfWager: quoted?.pointsAtTimeOfWager ?? null,
+    lineAtTimeOfWager: quoted.lineAtTimeOfWager,
+    pointsAtTimeOfWager: quoted.pointsAtTimeOfWager,
   })
 }

@@ -38,4 +38,28 @@ describe('auth token storage', () => {
     expect(useAuthStore.getState().accessToken).toBeNull()
     expect(useAuthStore.getState().agentId).toBeNull()
   })
+
+  it('signs out a session saved before a player kept its customer id', async () => {
+    sessionStorage.setItem('cog-auth', JSON.stringify({
+      state: {
+        accessToken: 'old', refreshToken: 'old-r', agentId: null, loginName: 'player01', roles: ['Customer'],
+        userType: 'Customer', permissions: [], isAuthenticated: true,
+      },
+      version: 1,
+    }))
+
+    const { useAuthStore } = await import('../stores/authStore')
+
+    expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, customerId: null, accessToken: null })
+  })
+
+  it("keeps a player's customer id for the session and clears it on sign-out", async () => {
+    const { useAuthStore } = await import('../stores/authStore')
+
+    useAuthStore.getState().login('a', 'r', null, 'player01', ['Customer'], 'Customer', [], 42)
+
+    expect(JSON.parse(sessionStorage.getItem('cog-auth') ?? '{}').state.customerId).toBe(42)
+    useAuthStore.getState().logout()
+    expect(useAuthStore.getState().customerId).toBeNull()
+  })
 })

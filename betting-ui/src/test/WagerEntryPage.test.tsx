@@ -8,9 +8,10 @@ import { MemoryRouter } from 'react-router-dom'
 import { WagerEntryPage } from '@/pages/WagerEntryPage'
 import { bettingApi } from '@/api/bettingApi'
 import { useWagerDraftStore, type WagerDraftItem } from '@/stores/wagerDraftStore'
+import { useAuthStore } from '@/stores/authStore'
 
 vi.mock('@/api/bettingApi', () => ({
-  bettingApi: { getCustomerTeasers: vi.fn(), findCustomer: vi.fn() },
+  bettingApi: { getCustomerTeasers: vi.fn(), findCustomer: vi.fn(), getTeasers: vi.fn() },
 }))
 
 const navigate = vi.fn()
@@ -58,8 +59,22 @@ async function fillCustomerAndAmount(customer = '1', { opens = true } = {}): Pro
   if (opens) await screen.findByTestId('opened-customer')
 }
 
+const TEASER = {
+  id: 4,
+  name: '6pt Football',
+  description: null,
+  ties: 'Push' as const,
+  minPicks: 2,
+  maxPicks: 3,
+  isSuspended: false,
+  isBaseOffering: true,
+  sportRules: [],
+  payCard: [],
+}
+
 describe('WagerEntryPage', () => {
   beforeEach(() => {
+    useAuthStore.getState().logout()
     navigate.mockReset()
     useWagerDraftStore.getState().clearDraft()
     useWagerDraftStore.setState({ items: [play(1, 'Spread'), play(2, 'Total')] })
@@ -70,20 +85,7 @@ describe('WagerEntryPage', () => {
       customerId: 1,
       hasOwnList: false,
       listedTeaserIds: [],
-      offered: [
-        {
-          id: 4,
-          name: '6pt Football',
-          description: null,
-          ties: 'Push',
-          minPicks: 2,
-          maxPicks: 3,
-          isSuspended: false,
-          isBaseOffering: true,
-          sportRules: [],
-          payCard: [],
-        },
-      ],
+      offered: [TEASER],
     })
   })
 
@@ -222,5 +224,76 @@ describe('WagerEntryPage', () => {
 
     expect(useWagerDraftStore.getState()).toMatchObject({ wagerType: 'IfBet', teaserId: null, continueOnPush: true })
     expect(bettingApi.getCustomerTeasers).not.toHaveBeenCalled()
+  })
+})
+
+describe('WagerEntryPage for a player', () => {
+  beforeEach(() => {
+    navigate.mockReset()
+    useAuthStore.getState().login('a', 'r', null, 'player01', ['Customer'], 'Customer', [], 42)
+    useWagerDraftStore.getState().clearDraft()
+    useWagerDraftStore.setState({
+      items: [
+        { gamePeriodId: 1, homeTeam: 'Michigan', awayTeam: 'Ohio State', periodDescription: 'Full Game', itemType: 'Spread', side: 'Away', line: 3.5 },
+        { gamePeriodId: 2, homeTeam: 'Michigan', awayTeam: 'Ohio State', periodDescription: '1st Half', itemType: 'Total', side: 'Over', line: 45 },
+      ],
+    })
+    vi.mocked(bettingApi.findCustomer).mockReset()
+    vi.mocked(bettingApi.getCustomerTeasers).mockReset()
+    vi.mocked(bettingApi.getTeasers).mockReset()
+    vi.mocked(bettingApi.getTeasers).mockResolvedValue([TEASER])
+  })
+
+  it('does not ask a player for a customer and places the bet on its own account', async () => {
+    renderPage()
+
+    expect(screen.getByRole('heading', { name: 'Place Bet' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Customer (login or ID)')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Risk Amount ($)'), '25')
+    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/wager/confirm'))
+    expect(useWagerDraftStore.getState()).toMatchObject({ customerId: 42, customerLoginName: 'player01', riskAmount: '25' })
+    expect(bettingApi.findCustomer).not.toHaveBeenCalled()
+  })
+
+  it('sends a player with an empty slip back to the games', () => {
+    useWagerDraftStore.getState().clearDraft()
+    renderPage()
+
+    expect(screen.getByText(/No games selected/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Pick a game' })).toHaveAttribute('href', '/sports')
+  })
+
+  it('names the plays the way they are bet', () => {
+    renderPage()
+
+    expect(screen.getByText('Ohio State +3.5')).toBeInTheDocument()
+    expect(screen.getByText('Over 45')).toBeInTheDocument()
+    expect(screen.queryByText(/Michigan Total/)).not.toBeInTheDocument()
+  })
+
+  it('offers the player the teasers offered to it', async () => {
+    renderPage()
+    await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'Teaser')
+
+    expect(await screen.findByRole('option', { name: '6pt Football (2–3 teams)' })).toBeInTheDocument()
+    expect(bettingApi.getTeasers).toHaveBeenCalledTimes(1)
+    expect(bettingApi.getCustomerTeasers).not.toHaveBeenCalled()
+
+    await userEvent.selectOptions(screen.getByLabelText('Teaser'), '4')
+    await userEvent.type(screen.getByLabelText('Risk Amount ($)'), '10')
+    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/wager/confirm'))
+    expect(useWagerDraftStore.getState()).toMatchObject({ customerId: 42, wagerType: 'Teaser', teaserId: 4 })
+  })
+
+  it('tells a player when no teasers are offered to it', async () => {
+    vi.mocked(bettingApi.getTeasers).mockResolvedValue([])
+    renderPage()
+    await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'Teaser')
+
+    expect(await screen.findByRole('option', { name: 'No teasers are offered to you' })).toBeInTheDocument()
   })
 })
