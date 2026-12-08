@@ -1,126 +1,197 @@
 -- =============================================================================
--- accounts-service: Initial Schema
+-- accounts-service: initial schema (Agent, Customer, CustomerBalance, CustomerLimits, CustomerTransaction)
 -- Replaces: Accounts/ Delphi desktop + Cog-web-betting/Accounts/ ASP pages
--- Source analysis: COGLib/Agent/Agent.cs, Sps/dbCreate/InsertNewCustomer.sql,
---                  Sps/dbCreate/UpdateCustomerCreditLimit.sql
--- Run order: 001
+-- Generated with `dotnet ef migrations script 0 20260409120000_InitialCreate --idempotent`:
+-- the same change as the EF migration, and it records itself in __EFMigrationsHistory,
+-- so the service's own migrations treat it as applied.
+-- Run order: 001. Idempotent. Run with sqlcmd -b -I (QUOTED_IDENTIFIER on).
 -- =============================================================================
-SET NOCOUNT ON;
+IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
+BEGIN
+    CREATE TABLE [__EFMigrationsHistory] (
+        [MigrationId] nvarchar(150) NOT NULL,
+        [ProductVersion] nvarchar(32) NOT NULL,
+        CONSTRAINT [PK___EFMigrationsHistory] PRIMARY KEY ([MigrationId])
+    );
+END;
 GO
 
--- ─── Agents ───────────────────────────────────────────────────────────────────
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [Agent] (
+        [idAgent] int NOT NULL IDENTITY,
+        [LoginName] nvarchar(10) NOT NULL,
+        [Name] nvarchar(100) NULL,
+        [ParentAgentId] int NULL,
+        [AgentType] nvarchar(20) NOT NULL,
+        [CreditLimitMax] decimal(18,2) NOT NULL,
+        [WagerLimitMax] decimal(18,2) NOT NULL,
+        [IsActive] bit NOT NULL DEFAULT CAST(1 AS bit),
+        [CreatedAt] datetime2 NOT NULL,
+        [CreatedBy] nvarchar(50) NOT NULL,
+        CONSTRAINT [PK_Agent] PRIMARY KEY ([idAgent]),
+        CONSTRAINT [FK_Agent_Agent_ParentAgentId] FOREIGN KEY ([ParentAgentId]) REFERENCES [Agent] ([idAgent]) ON DELETE NO ACTION
+    );
+END;
 
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'Agents')
-CREATE TABLE Agents (
-    Id                  INT           NOT NULL IDENTITY PRIMARY KEY,
-    ParentAgentId       INT           NULL,
-    LoginName           NVARCHAR(50)  NOT NULL,
-    FullName            NVARCHAR(200) NULL,
-    Email               NVARCHAR(200) NULL,
-    Phone               NVARCHAR(50)  NULL,
-    -- Legacy fields preserved for migration mapping
-    LegacyAgentId       INT           NULL,
-    MaxAccessLevel      INT           NOT NULL DEFAULT 0,
-    IsActive            BIT           NOT NULL DEFAULT 1,
-    CreatedAt           DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
-    UpdatedAt           DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
-    CONSTRAINT FK_Agents_Parent FOREIGN KEY (ParentAgentId) REFERENCES Agents(Id)
-);
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [Customer] (
+        [idCustomer] int NOT NULL IDENTITY,
+        [LoginName] nvarchar(10) NOT NULL,
+        [AlternateLoginName] nvarchar(20) NULL,
+        [AgentId] int NOT NULL,
+        [IsActive] bit NOT NULL DEFAULT CAST(1 AS bit),
+        [Status] nvarchar(20) NOT NULL,
+        [OddsFormat] nvarchar(20) NOT NULL,
+        [InstantActionEnabled] bit NOT NULL DEFAULT CAST(1 AS bit),
+        [Email] nvarchar(200) NULL,
+        [Phone] nvarchar(50) NULL,
+        [CreatedAt] datetime2 NOT NULL,
+        [CreatedBy] nvarchar(50) NOT NULL,
+        [UpdatedAt] datetime2 NULL,
+        [UpdatedBy] nvarchar(50) NULL,
+        CONSTRAINT [PK_Customer] PRIMARY KEY ([idCustomer]),
+        CONSTRAINT [FK_Customer_Agent_AgentId] FOREIGN KEY ([AgentId]) REFERENCES [Agent] ([idAgent]) ON DELETE NO ACTION
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [CustomerBalance] (
+        [CustomerId] int NOT NULL,
+        [CreditLimit] decimal(18,2) NOT NULL,
+        [WagerLimit] decimal(18,2) NOT NULL,
+        [CurrentBalance] decimal(18,2) NOT NULL,
+        [PendingWagerBalance] decimal(18,2) NOT NULL,
+        [PendingWagerCount] int NOT NULL,
+        [TempCreditAdjustment] decimal(18,2) NOT NULL,
+        [TempCreditAdjExpiry] datetime2 NULL,
+        [FreePlayBalance] decimal(18,2) NOT NULL,
+        [FreePlayPendingBalance] decimal(18,2) NOT NULL,
+        [FreePlayPendingCount] int NOT NULL,
+        CONSTRAINT [PK_CustomerBalance] PRIMARY KEY ([CustomerId]),
+        CONSTRAINT [FK_CustomerBalance_Customer_CustomerId] FOREIGN KEY ([CustomerId]) REFERENCES [Customer] ([idCustomer]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [CustomerLimits] (
+        [CustomerId] int NOT NULL,
+        [MaxStraightWager] decimal(18,2) NOT NULL,
+        [MaxParlayWager] decimal(18,2) NOT NULL,
+        [MaxParlayPayout] decimal(18,2) NOT NULL,
+        [MaxTeaserWager] decimal(18,2) NOT NULL,
+        [MaxIfBetWager] decimal(18,2) NOT NULL,
+        [MaxParlayLegs] int NOT NULL DEFAULT 8,
+        [MinimumWager] int NOT NULL DEFAULT 5,
+        [MaxLotteryPick3] decimal(18,2) NOT NULL,
+        [MaxLotteryPick4] decimal(18,2) NOT NULL,
+        [HardCreditLimit] decimal(18,2) NOT NULL,
+        CONSTRAINT [PK_CustomerLimits] PRIMARY KEY ([CustomerId]),
+        CONSTRAINT [FK_CustomerLimits_Customer_CustomerId] FOREIGN KEY ([CustomerId]) REFERENCES [Customer] ([idCustomer]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [CustomerTransaction] (
+        [Id] int NOT NULL IDENTITY,
+        [CustomerId] int NOT NULL,
+        [AgentId] int NOT NULL,
+        [Code] nvarchar(10) NOT NULL,
+        [Type] nvarchar(30) NOT NULL,
+        [Amount] decimal(18,2) NOT NULL,
+        [BalanceBefore] decimal(18,2) NOT NULL,
+        [BalanceAfter] decimal(18,2) NOT NULL,
+        [Description] nvarchar(255) NULL,
+        [Reference] nvarchar(50) NULL,
+        [PaymentMethod] nvarchar(50) NULL,
+        [EnteredBy] nvarchar(50) NOT NULL,
+        [IsVerified] bit NOT NULL,
+        [VerifiedAt] datetime2 NULL,
+        [TransactionDate] datetime2 NOT NULL,
+        [ValueDate] datetime2 NULL,
+        [IsCasinoAdjustment] bit NOT NULL,
+        CONSTRAINT [PK_CustomerTransaction] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_CustomerTransaction_Customer_CustomerId] FOREIGN KEY ([CustomerId]) REFERENCES [Customer] ([idCustomer]) ON DELETE NO ACTION
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE UNIQUE INDEX [IX_Agent_LoginName] ON [Agent] ([LoginName]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_Agent_ParentAgentId] ON [Agent] ([ParentAgentId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_Customer_AgentId] ON [Customer] ([AgentId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE UNIQUE INDEX [IX_Customer_LoginName] ON [Customer] ([LoginName]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_CustomerTransaction_CustomerId] ON [CustomerTransaction] ([CustomerId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_CustomerTransaction_Date] ON [CustomerTransaction] ([TransactionDate]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20260409120000_InitialCreate', N'10.0.15');
+END;
+
+COMMIT;
 GO
 
--- ─── Customers ────────────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'Customers')
-CREATE TABLE Customers (
-    Id                  INT            NOT NULL IDENTITY PRIMARY KEY,
-    AgentId             INT            NOT NULL,
-    LoginName           NVARCHAR(50)   NOT NULL,
-    PasswordHash        NVARCHAR(256)  NOT NULL,
-    FirstName           NVARCHAR(100)  NULL,
-    LastName            NVARCHAR(100)  NULL,
-    Email               NVARCHAR(200)  NULL,
-    Phone               NVARCHAR(50)   NULL,
-    IsActive            BIT            NOT NULL DEFAULT 1,
-    -- Legacy field for migration mapping
-    LegacyCustomerId    INT            NULL,
-    CreatedAt           DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME(),
-    UpdatedAt           DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME(),
-    CONSTRAINT FK_Customers_Agent FOREIGN KEY (AgentId) REFERENCES Agents(Id)
-);
-GO
-
--- ─── Customer Limits ──────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'CustomerLimits')
-CREATE TABLE CustomerLimits (
-    Id                  INT            NOT NULL IDENTITY PRIMARY KEY,
-    CustomerId          INT            NOT NULL UNIQUE,
-    CreditLimit         DECIMAL(18,2)  NOT NULL DEFAULT 0,
-    BalanceType         TINYINT        NOT NULL DEFAULT 0,  -- 0=Credit, 1=Debit
-    MaxWager            DECIMAL(18,2)  NULL,
-    MaxPayout           DECIMAL(18,2)  NULL,
-    -- Legacy bitmask flags preserved for migration phase
-    BitLimits           BIGINT         NOT NULL DEFAULT 0,
-    UpdatedAt           DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME(),
-    CONSTRAINT FK_CustomerLimits_Customer FOREIGN KEY (CustomerId) REFERENCES Customers(Id) ON DELETE CASCADE
-);
-GO
-
--- ─── Transactions ─────────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'Transactions')
-CREATE TABLE Transactions (
-    Id                  BIGINT         NOT NULL IDENTITY PRIMARY KEY,
-    CustomerId          INT            NOT NULL,
-    DocumentNumber      NVARCHAR(50)   NULL,
-    TranType            NVARCHAR(50)   NOT NULL,   -- Deposit, Withdrawal, Wager, Payout, Adjustment
-    Amount              DECIMAL(18,2)  NOT NULL,
-    RunningBalance      DECIMAL(18,2)  NOT NULL DEFAULT 0,
-    Description         NVARCHAR(500)  NULL,
-    Reference           NVARCHAR(200)  NULL,
-    CreatedAt           DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME(),
-    CreatedBy           NVARCHAR(100)  NULL,
-    -- Soft update tracking (mirrors UpdatedCustomerTransaction)
-    UpdatedAt           DATETIME2      NULL,
-    UpdatedBy           NVARCHAR(100)  NULL,
-    UpdatedReason       NVARCHAR(500)  NULL,
-    CONSTRAINT FK_Transactions_Customer FOREIGN KEY (CustomerId) REFERENCES Customers(Id)
-);
-GO
-
--- ─── Free Plays ───────────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'FreePlays')
-CREATE TABLE FreePlays (
-    Id                  INT            NOT NULL IDENTITY PRIMARY KEY,
-    CustomerId          INT            NOT NULL,
-    Amount              DECIMAL(18,2)  NOT NULL,
-    ExpiresAt           DATETIME2      NULL,
-    IsUsed              BIT            NOT NULL DEFAULT 0,
-    UsedAt              DATETIME2      NULL,
-    CreatedAt           DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME(),
-    CreatedBy           NVARCHAR(100)  NULL,
-    CONSTRAINT FK_FreePlays_Customer FOREIGN KEY (CustomerId) REFERENCES Customers(Id) ON DELETE CASCADE
-);
-GO
-
--- ─── Indexes ──────────────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Agents_LoginName')
-    CREATE UNIQUE INDEX IX_Agents_LoginName ON Agents(LoginName);
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Agents_ParentAgentId')
-    CREATE INDEX IX_Agents_ParentAgentId ON Agents(ParentAgentId);
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Customers_LoginName')
-    CREATE UNIQUE INDEX IX_Customers_LoginName ON Customers(LoginName);
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Customers_AgentId')
-    CREATE INDEX IX_Customers_AgentId ON Customers(AgentId);
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Transactions_CustomerId_CreatedAt')
-    CREATE INDEX IX_Transactions_CustomerId_CreatedAt ON Transactions(CustomerId, CreatedAt DESC);
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Transactions_TranType')
-    CREATE INDEX IX_Transactions_TranType ON Transactions(TranType);
-GO

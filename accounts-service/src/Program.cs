@@ -36,9 +36,7 @@ try
     builder.Services.AddDbContext<AccountsDbContext>(options =>
         options.UseSqlServer(
             builder.Configuration.GetConnectionString("DefaultConnection"),
-            sql => sql.EnableRetryOnFailure(maxRetryCount: 5))
-        .ConfigureWarnings(w =>
-            w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
+            sql => sql.EnableRetryOnFailure(maxRetryCount: 5)));
     Log.Information("[STARTUP] DbContext registered.");
 
     Log.Information("[STARTUP] Registering application services...");

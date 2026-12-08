@@ -224,6 +224,15 @@ dotnet run --launch-profile http
 # Listening on http://localhost:5020
 ```
 
+### Database schema
+
+Outside development, run the scripts in [database/migrations/accounts-service](../database/migrations/accounts-service/) in order with `sqlcmd -b -I` against `CogAccounts` (see [database/README.md](../database/README.md)).
+
+- Each script is the idempotent script EF generates for one migration. It records itself in `__EFMigrationsHistory`, so the service treats it as applied.
+- A new migration needs its script: `dotnet ef migrations script <previous> <new> --idempotent`, saved as the next `NNN_<Name>.sql`. A test fails until the script is there and matches.
+- The previous hand-written `001_InitialCreate.sql` built other tables (`Agents`, `Customers`, `Transactions`, `FreePlays`), not the ones the service uses (`Agent`, `Customer`, `CustomerBalance`, `LedgerOperation` and the rest), and had no EF history. A database built from it can't be used: drop it and build it again from these scripts.
+- The model has no changes outside the migrations, so start-up no longer ignores EF's `PendingModelChangesWarning`; a model change without its migration makes the script test fail.
+
 ### Ports
 
 | Profile | URL |
@@ -244,7 +253,7 @@ To test protected endpoints:
 
 ## Testing
 
-526 tests. Run from `modernization/`:
+529 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -275,6 +284,7 @@ What the suites cover, beyond the happy paths:
 - **Races on SQL Server's unique indexes** (`ConcurrencyRaceIntegrationTests`): the same login, ledger reference or settlement week inserted by another request mid-flight.
 - **Validation:** limits, free play, comments, settle figure, reassignment and batch bodies are refused with a 400 (negative amounts, more than 2 decimals, text longer than its column) instead of being stored or failing in SQL.
 - **Controllers:** every error code mapped to its status.
+- **SQL scripts:** one per migration, each matching what EF generates for it, and running them twice on a new database leaves nothing to migrate (`SqlScriptsTests`).
 
 ---
 

@@ -12,8 +12,11 @@ database/
 │   │   ├── 004_RefreshTokenRevocationConcurrency.sql — no schema change; records the migration
 │   │   ├── 005_UserProfileAndSystemRoles.sql — user first and last names, Roles.IsSystemRole
 │   │   └── 006_StaffRoles.sql      — the staff roles admin-service used to have
-│   ├── accounts-service/
-│   │   └── 001_InitialCreate.sql   — Agents, Customers, Limits, Transactions, FreePlays
+│   ├── accounts-service/        (generated from the EF migrations)
+│   │   ├── 001_InitialCreate.sql   — Agent, Customer, CustomerBalance, CustomerLimits, CustomerTransaction
+│   │   ├── 002_SyncModel.sql       — drops leftover column defaults
+│   │   ├── 003_AddAgentCommissionAndCustomerExtensions.sql — commissions, casino limits, distributions, comments, free play, permissions
+│   │   └── 004_LedgerAndBalanceConcurrency.sql — the LedgerOperation ledger, balance concurrency token
 │   ├── alerts-service/
 │   │   ├── 001_InitialCreate.sql   — alert tickets, legs and attributes, VIP settings and customers (generated from the EF migration)
 │   │   └── 002_AddVipEmailSentAt.sql — when each VIP alert's e-mail was sent
@@ -78,9 +81,10 @@ for f in migrations/auth-service/*.sql; do
   sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Auth -b -I -i "$f" || break
 done
 
-# Accounts service schema
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAccounts \
-  -i migrations/accounts-service/001_InitialCreate.sql
+# Accounts service schema (generated from its EF migrations; -I is required)
+for f in migrations/accounts-service/*.sql; do
+  sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAccounts -b -I -i "$f" || break
+done
 
 # etc...
 
