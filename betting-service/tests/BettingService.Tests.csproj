@@ -34,4 +34,9 @@
     <ProjectReference Include="..\src\BettingService.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The hand-run SQL scripts, checked against the EF migrations by SqlScriptsTests. -->
+    <None Include="..\..\database\migrations\betting-service\*.sql" LinkBase="sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

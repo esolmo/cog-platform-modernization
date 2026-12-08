@@ -9,7 +9,7 @@ namespace BettingService.Migrations
     /// <c>TeaserPayCard</c>): <c>TeaserSpecs</c>, <c>TeaserSportRules</c> (points by sport and
     /// market) and <c>TeaserPayCards</c> (price by legs picked and won). Every step is guarded, so
     /// the migration also completes on a database where
-    /// <c>database/migrations/betting-service/004_AddTeaserSpecs.sql</c> ran first.
+    /// the earlier hand-written <c>004_AddTeaserSpecs.sql</c> ran first.
     /// </summary>
     public partial class AddTeaserSpecs : Migration
     {
@@ -29,7 +29,7 @@ namespace BettingService.Migrations
                 """);
         }
 
-        /// <summary>The same statements as <c>004_AddTeaserSpecs.sql</c>, without its GO separators and messages.</summary>
+        /// <summary>The same statements as the earlier hand-written <c>004_AddTeaserSpecs.sql</c>, without its GO separators and messages.</summary>
         internal const string CreateTablesSql = """
             IF OBJECT_ID(N'dbo.TeaserSpecs', N'U') IS NULL
             BEGIN

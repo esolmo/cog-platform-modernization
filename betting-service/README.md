@@ -186,6 +186,14 @@ dotnet run --launch-profile http
 # Listening on http://localhost:5050
 ```
 
+### Database schema
+
+Outside development, run the scripts in [database/migrations/betting-service](../database/migrations/betting-service/) in order with `sqlcmd -b -I` against `COGDB_Betting` (see [database/README.md](../database/README.md)).
+
+- Each script is the idempotent script EF generates for one migration. It records itself in `__EFMigrationsHistory`, so the service treats it as applied. The sport types come with `001`; `seed/06_betting_sport_types.sql` then finds them present.
+- A new migration needs its script: `dotnet ef migrations script <previous> <new> --idempotent`, saved as the next `NNN_<Name>.sql`. A test fails until the script is there and matches.
+- The previous hand-written scripts stopped before finding #20: they kept betting's own agent and customer tables, a foreign key from `Wagers.CustomerId` to them (so wagers with accounts-service ids could not be stored) and no `Wagers.CustomerLoginName`, and they wrote no EF history. A database built from them has to be dropped and built again from these scripts.
+
 ### Ports
 
 | Profile | URL |
@@ -206,7 +214,7 @@ To test protected endpoints:
 
 ## Testing
 
-501 tests. Run from `modernization/`:
+504 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -246,7 +254,7 @@ What the suites cover, beyond the happy paths:
   - an edit or status change that loses a race is a 409, not a silent overwrite.
 - **Controllers:** every error code mapped to its status (`ErrorCodeResults`).
 - **Startup:** Swagger only in Development, health endpoints.
-- **Deploy script:** the idempotent script EF generates builds a new database, and running it again changes nothing (`SqlScriptsTests`).
+- **SQL scripts:** one per migration, each matching what EF generates for it; running them twice on a new database, or the full idempotent script EF generates, leaves nothing to migrate (`SqlScriptsTests`).
 
 ---
 

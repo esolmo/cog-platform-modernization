@@ -9,7 +9,7 @@ namespace BettingService.Migrations
     /// <c>TeaserSpecs.IsBaseOffering</c> (default 1, so every existing teaser stays offered to
     /// everyone), <c>CustomerTeaserLists</c> (a customer with its own list) and
     /// <c>CustomerTeasers</c> (the teasers on it). Every step is guarded, so the migration also
-    /// completes on a database where <c>database/migrations/betting-service/005_AddCustomerTeasers.sql</c> ran first.
+    /// completes on a database where the earlier hand-written <c>005_AddCustomerTeasers.sql</c> ran first.
     /// </summary>
     public partial class AddCustomerTeasers : Migration
     {
@@ -40,7 +40,7 @@ namespace BettingService.Migrations
                 """);
         }
 
-        /// <summary>The same statements as <c>005_AddCustomerTeasers.sql</c>, without its GO separators and messages.</summary>
+        /// <summary>The same statements as the earlier hand-written <c>005_AddCustomerTeasers.sql</c>, without its GO separators and messages.</summary>
         internal const string CreateTablesSql = """
             IF COL_LENGTH(N'dbo.TeaserSpecs', N'IsBaseOffering') IS NULL
                 ALTER TABLE [dbo].[TeaserSpecs]

@@ -7,7 +7,7 @@ namespace BettingService.Migrations
     /// <summary>
     /// <c>WagerItems.LineAtTimeOfWager</c> becomes nullable: a teaser leg on a spread or total with
     /// no posted price is accepted without one, because a teaser pays from its pay card. Guarded,
-    /// so it also completes after <c>database/migrations/betting-service/006_AllowUnpricedTeaserLegs.sql</c>.
+    /// so it also completes after the earlier hand-written <c>006_AllowUnpricedTeaserLegs.sql</c>.
     /// Rolling back refuses (50023) while any leg has no price: there is no price to give it.
     /// </summary>
     public partial class AllowUnpricedTeaserLegs : Migration
@@ -31,7 +31,7 @@ namespace BettingService.Migrations
                 """);
         }
 
-        /// <summary>The same statement as <c>006_AllowUnpricedTeaserLegs.sql</c>, without its GO separators and messages.</summary>
+        /// <summary>The same statement as the earlier hand-written <c>006_AllowUnpricedTeaserLegs.sql</c>, without its GO separators and messages.</summary>
         internal const string AllowNullSql = """
             IF EXISTS (SELECT 1 FROM sys.columns
                        WHERE object_id = OBJECT_ID(N'dbo.WagerItems') AND name = N'LineAtTimeOfWager' AND is_nullable = 0)

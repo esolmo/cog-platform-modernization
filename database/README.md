@@ -29,14 +29,16 @@ database/
 │   ├── casino-service/
 │   │   ├── 001_InitialCreate.sql   — CasinoPlayers, CasinoTransactions (generated from the EF migration)
 │   │   └── 002_FilterUnnumberedDocumentNumber.sql — the DocumentNumber index ignores 0
-│   └── betting-service/
-│       ├── 001_InitialCreate.sql   — SportTypes, Agents, Games, Customers, Wagers, Lines
-│       ├── 002_AddPointsAtTimeOfWager.sql — the spread/total each wager leg was accepted at
-│       ├── 003_AddTeaserAndIfBetTerms.sql — teaser terms, if-bet continue-on-push, leg order and amounts
-│       ├── 004_AddTeaserSpecs.sql — the teasers offered: points by sport, pay card
-│       ├── 005_AddCustomerTeasers.sql — teasers per customer, base offering
-│       ├── 006_AllowUnpricedTeaserLegs.sql — a teaser leg may have no price (LineAtTimeOfWager NULL)
-│       └── 007_AddWagerPlacedBy.sql — the login that placed each wager (customer, agent or ticket writer)
+│   └── betting-service/         (generated from the EF migrations)
+│       ├── 001_InitialCreate.sql   — sport types, games, periods, lines, wagers; the sport type rows
+│       ├── 002_AccountsServiceIds.sql — wagers and shades use accounts-service ids (refuses 50020 while they hold rows)
+│       ├── 003_DropAccountsCopies.sql — drops betting's agent and customer copies (refuses 50022 on old transactions)
+│       ├── 004_AddPointsAtTimeOfWager.sql — the spread/total each wager leg was accepted at
+│       ├── 005_AddTeaserAndIfBetTerms.sql — teaser terms, if-bet continue-on-push, leg order and amounts
+│       ├── 006_AddTeaserSpecs.sql — the teasers offered: points by sport, pay card
+│       ├── 007_AddCustomerTeasers.sql — teasers per customer, base offering
+│       ├── 008_AllowUnpricedTeaserLegs.sql — a teaser leg may have no price (LineAtTimeOfWager NULL)
+│       └── 009_AddWagerPlacedBy.sql — the login that placed each wager (customer, agent or ticket writer)
 └── seed/
     ├── 01_sport_types.sql           — Legacy sport type codes (FB, BB, BL, etc.) — shared/legacy use
     ├── 04_lottery_games.sql         — Pick 3 / Pick 4 games + 7-day rolling drawings
@@ -94,23 +96,12 @@ sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogLottery \
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAdmin \
   -i seed/05_system_config_defaults.sql
 
-# Betting service schema + sport type seed
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
-  -i migrations/betting-service/001_InitialCreate.sql
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
-  -i migrations/betting-service/002_AddPointsAtTimeOfWager.sql
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
-  -i migrations/betting-service/003_AddTeaserAndIfBetTerms.sql
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
-  -i migrations/betting-service/004_AddTeaserSpecs.sql
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
-  -i migrations/betting-service/005_AddCustomerTeasers.sql
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
-  -i migrations/betting-service/006_AllowUnpricedTeaserLegs.sql
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
-  -i migrations/betting-service/007_AddWagerPlacedBy.sql
+# Betting service schema (generated from its EF migrations; -I is required) + sport type seed
+for f in migrations/betting-service/*.sql; do
+  sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting -b -I -i "$f" || break
+done
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS \
-  -i seed/06_betting_sport_types.sql   # uses USE COGDB_Betting internally
+  -i seed/06_betting_sport_types.sql   # uses USE COGDB_Betting internally; the scripts already add these rows
 
 # Casino service schema (generated from its EF migrations; -I is required)
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Casino -b -I \
