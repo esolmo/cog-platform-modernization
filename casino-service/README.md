@@ -61,7 +61,7 @@ cd casino-service/src
 dotnet run          # http://localhost:5080, Swagger at /swagger in Development
 ```
 
-In Development the service applies its EF migrations at start-up. A failed migration is logged and the service still starts. Elsewhere, deploy the migrations as an idempotent script (see [database/README.md](../database/README.md)).
+In Development the service applies its EF migrations at start-up. A failed migration is logged and the service still starts. Elsewhere, run the scripts in [database/migrations/casino-service](../database/migrations/casino-service/) in order with `sqlcmd -b -I` (see [database/README.md](../database/README.md)). Each is the idempotent script EF generates for one migration and records itself in `__EFMigrationsHistory`, so the service treats it as applied. A new migration needs its script: `dotnet ef migrations script <previous> <new> --idempotent`, saved as the next `NNN_<Name>.sql`; a test fails until it is there and matches.
 
 - Migration `20261208041848_FilterUnnumberedDocumentNumber` makes the unique index on `DocumentNumber` ignore 0. A transfer is first saved with 0 and numbered in a second save, so before this two transfers starting together collided on the index. The migration also drops a leftover database default on `CasinoPlayers.CasinoId`; the service always writes the value.
 
@@ -73,9 +73,9 @@ Health: `/health/live` (the process is up) and `/health/ready` (the database ans
 dotnet test CasinoService.sln --settings ../coverage.runsettings --collect:"XPlat Code Coverage"
 ```
 
-118 tests (94 unit, 24 integration). The integration tests need Docker: they start SQL Server with Testcontainers and replace the vendor and accounts-service with in-memory stubs.
+121 tests (94 unit, 27 integration). The integration tests need Docker: they start SQL Server with Testcontainers and replace the vendor and accounts-service with in-memory stubs.
 
 - **Unit:** the service's registration, session, balance and both transfer flows, including refusals at each step, no answer from the vendor's init or confirm, failed refunds and credits, a caller that disconnects mid-transfer, and a registration race. Also the controller's access rule and status codes, the request validators, and the XML client: escaping, invariant amounts, missing elements, a DTD in the answer, failures without details, every kind of no answer, cancellation, and the ticket never reaching the log.
-- **Integration:** the HTTP API end to end on SQL Server. Also how the host starts (Swagger in Development only, a failed start-up migration, readiness following the database), that the migrated schema matches the model, and that transfers starting together do not collide on the document number.
+- **Integration:** the HTTP API end to end on SQL Server. Also how the host starts (Swagger in Development only, a failed start-up migration, readiness following the database), that the migrated schema matches the model, that transfers starting together do not collide on the document number, and that the SQL scripts match the migrations one for one and build a database the service accepts (run twice, they change nothing).
 
 CI (`build-test-casino`) fails below 90% line or branch coverage.

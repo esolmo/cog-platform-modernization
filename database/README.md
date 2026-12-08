@@ -17,6 +17,9 @@ database/
 │   │   └── 003_DropAdminBackupTables.sql — drops them one release later (-v ConfirmDrop=YES)
 │   ├── lottery-service/
 │   │   └── 001_InitialCreate.sql   — LotteryGames, DrawingDetails, Tickets, Picks
+│   ├── casino-service/
+│   │   ├── 001_InitialCreate.sql   — CasinoPlayers, CasinoTransactions (generated from the EF migration)
+│   │   └── 002_FilterUnnumberedDocumentNumber.sql — the DocumentNumber index ignores 0
 │   └── betting-service/
 │       ├── 001_InitialCreate.sql   — SportTypes, Agents, Games, Customers, Wagers, Lines
 │       ├── 002_AddPointsAtTimeOfWager.sql — the spread/total each wager leg was accepted at
@@ -46,6 +49,7 @@ CREATE DATABASE CogAlerts;
 CREATE DATABASE CogAdmin;
 CREATE DATABASE CogLottery;
 CREATE DATABASE COGDB_Betting;
+CREATE DATABASE COGDB_Casino;
 
 -- 2. Run per-service migrations
 USE CogAuth;       EXEC sp_executesql N'...'; -- or run file via sqlcmd
@@ -95,6 +99,12 @@ sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Betting \
   -i migrations/betting-service/007_AddWagerPlacedBy.sql
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS \
   -i seed/06_betting_sport_types.sql   # uses USE COGDB_Betting internally
+
+# Casino service schema (generated from its EF migrations; -I is required)
+sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Casino -b -I \
+  -i migrations/casino-service/001_InitialCreate.sql
+sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Casino -b -I \
+  -i migrations/casino-service/002_FilterUnnumberedDocumentNumber.sql
 ```
 
 ## EF Core Migrations (in-app)
