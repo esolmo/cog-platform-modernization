@@ -9,8 +9,8 @@ namespace AdminService.Migrations
     /// user and role tables that <see cref="RetireUserAndRoleTables"/> kept in the
     /// <c>admin_backup</c> schema, then the schema itself if nothing else is in it. Users, roles
     /// and permissions live in auth-service. Tables already gone are skipped, so the migration
-    /// also completes on a database that ran
-    /// <c>database/migrations/admin-service/003_DropAdminBackupTables.sql</c>.
+    /// also completes on a database that ran the earlier hand-written
+    /// <c>003_DropAdminBackupTables.sql</c>.
     /// <para>
     /// The backups are a one-release safety net, so the drop refuses (error 50034) while they
     /// still hold users or role assignments and were moved less than <see cref="MinimumDaysKept"/>

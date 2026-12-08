@@ -170,7 +170,7 @@ To test protected endpoints:
 
 ## Testing
 
-190 tests. Run from `modernization/`:
+193 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -214,12 +214,15 @@ What the suites cover, beyond the happy paths:
   - the auth-service client's address and timeout.
 - **Migrations** (integration): moving the user and role tables to auth-service, with roll-back and the backup tables.
 - **Model and migrations:** the EF model is exactly the schema the migrations build (`MigrationSnapshotTests`), so start-up no longer ignores `PendingModelChangesWarning`. Older rows without a setting description or an audit IP address read as blank.
+- **SQL scripts:** one per migration, each matching what EF generates for it, and running them twice on a new database leaves nothing to migrate (`SqlScriptsTests`).
 
 ---
 
 ## Deploying migrations
 
-Outside Development, apply the EF migrations as one reviewed SQL script, generated from the release's source in CI or on a build machine. The deploy target then needs only `sqlcmd`, not the source code or the EF tool:
+Outside Development, apply the scripts in [database/migrations/admin-service](../database/migrations/admin-service/) in order with `sqlcmd -b -I` (see [database/README.md](../database/README.md)). Each is the idempotent script EF generates for one migration and records itself in `__EFMigrationsHistory`, so the service treats it as applied. A new migration needs its script: `dotnet ef migrations script <previous> <new> --idempotent`, saved as the next `NNN_<Name>.sql`; a test fails until it is there and matches.
+
+Or apply the EF migrations as one reviewed SQL script, generated from the release's source in CI or on a build machine. The deploy target then needs only `sqlcmd`, not the source code or the EF tool:
 
 ```bash
 dotnet ef migrations script --idempotent -p admin-service/src -o admin-migrations.sql
@@ -230,7 +233,7 @@ sqlcmd -S <server> -U <user> -P <password> -d COGDB_Admin -b -I -i admin-migrati
 - `--idempotent` checks `__EFMigrationsHistory` before each migration, so the same script runs on a database at any earlier migration, and running it twice changes nothing.
 - `-b` stops at the first error. Each migration runs in its own transaction, so a refused one leaves the database at the migration before it.
 - **DropAdminBackupTables (error 50034).** The drop refuses while `admin_backup` still holds users and was moved less than 7 days ago. This is expected when one deployment applies both `RetireUserAndRoleTables` and the drop: the database stays at `RetireUserAndRoleTables`, and the next release's script drops the backups. To drop them now on purpose, take a backup, run `CREATE TABLE admin_backup.ConfirmEarlyDrop (Id int);` and run the script again. The marker is dropped with the backups.
-- The hand-written `database/migrations/admin-service/003_DropAdminBackupTables.sql` does the same drop for databases managed without EF. It is gated by `-v ConfirmDrop=YES` instead of the 7-day check.
+- `006_DropAdminBackupTables.sql` holds the same check. The earlier hand-written scripts (`001`-`003`, gated by `-v ConfirmDrop=YES`) wrote no EF history and built a different `SystemConfigurations` and `AuditLogs` (nullable columns, `UpdatedByUserId` instead of `UpdatedBy`), so a database built from them has to be built again from these scripts. Copy out any settings or audit entries you need first.
 
 ## Docker
 

@@ -48,7 +48,7 @@ jobs:
             auth:     ['auth-service/**', 'database/migrations/auth-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             betting:  ['betting-service/**', 'database/migrations/betting-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             accounts: ['accounts-service/**', 'database/migrations/accounts-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
-            admin:    ['admin-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
+            admin:    ['admin-service/**', 'database/migrations/admin-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             alerts:   ['alerts-service/**', 'database/migrations/alerts-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             lottery:  ['lottery-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             reports:  ['reports-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
