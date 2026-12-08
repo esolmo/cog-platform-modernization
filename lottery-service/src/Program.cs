@@ -103,10 +103,14 @@ try
             // so EF skips InitialCreate and doesn't try to recreate existing tables.
             // Only relevant when the database already exists — on a brand-new database this
             // raw SQL would fail (login error) before MigrateAsync() gets a chance to create it.
+            // The id comes from the migrations assembly: a hard-coded one ('20260409120000_InitialCreate')
+            // had drifted from the real migration, so EF re-ran InitialCreate on existing tables and failed.
             Log.Information("[STARTUP] Ensuring migration history is seeded...");
             if (await db.Database.CanConnectAsync())
             {
-                await db.Database.ExecuteSqlRawAsync("""
+                var initialCreate = db.Database.GetMigrations().First();
+                var productVersion = Microsoft.EntityFrameworkCore.Infrastructure.ProductInfo.GetVersion();
+                await db.Database.ExecuteSqlAsync($"""
                     IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES
                                    WHERE TABLE_NAME = '__EFMigrationsHistory')
                     BEGIN
@@ -117,13 +121,12 @@ try
                         );
                     END
 
-                    IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory]
-                                   WHERE [MigrationId] = '20260409120000_InitialCreate')
+                    IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory])
                         AND EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES
                                     WHERE TABLE_NAME = 'LotteryGames')
                     BEGIN
                         INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-                        VALUES ('20260409120000_InitialCreate', '8.0.0');
+                        VALUES ({initialCreate}, {productVersion});
                     END
                     """);
             }

@@ -197,6 +197,8 @@ public class LotteryGameService(
             return "Unknown pick type.";
         if (request.Picks is null || request.Picks.Count == 0)
             return "At least one pick is required.";
+        if (request.Picks.Any(p => p is null))
+            return "A pick cannot be empty.";
         if (request.Picks.Count > MaxPicksPerTicket)
             return $"A ticket can have at most {MaxPicksPerTicket} picks.";
         foreach (var pick in request.Picks)
@@ -217,8 +219,9 @@ public class LotteryGameService(
             .Include(t => t.Picks)
             .Where(t => t.CustomerId == customerId);
 
-        if (from.HasValue) query = query.Where(t => t.PurchasedAt >= from.Value);
-        if (to.HasValue) query = query.Where(t => t.PurchasedAt <= to.Value);
+        // PurchasedAt is UTC; a bound sent with an offset arrives as server-local time.
+        if (from.HasValue) { var fromUtc = ToUtc(from.Value); query = query.Where(t => t.PurchasedAt >= fromUtc); }
+        if (to.HasValue)   { var toUtc   = ToUtc(to.Value);   query = query.Where(t => t.PurchasedAt <= toUtc); }
 
         var tickets = await query.AsNoTracking()
             .OrderByDescending(t => t.PurchasedAt)
@@ -278,6 +281,10 @@ public class LotteryGameService(
 
         return result;
     }
+
+    /// <summary>A time with an offset (Local) is converted; one without is taken as UTC.</summary>
+    internal static DateTime ToUtc(DateTime value) =>
+        value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
     private static string BuildDescription(PickEntryDto pick, LotteryGameType gameType, string drawingName, DateTime dateToPlay)
     {

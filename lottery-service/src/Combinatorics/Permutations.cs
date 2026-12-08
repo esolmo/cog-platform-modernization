@@ -8,12 +8,10 @@ public class Permutations<T> : IEnumerable<IList<T>>
 {
     private readonly List<T> _values;
     private readonly int[] _lexicographicOrders;
-    private readonly GenerateOption _type;
     private readonly long _count;
 
     public Permutations(IList<T> values, GenerateOption type = GenerateOption.WithoutRepetition, IComparer<T>? comparer = null)
     {
-        _type = type;
         _values = new List<T>(values);
         _lexicographicOrders = new int[values.Count];
 
@@ -38,9 +36,6 @@ public class Permutations<T> : IEnumerable<IList<T>>
     }
 
     public long Count => _count;
-    public GenerateOption Type => _type;
-    public int UpperIndex => _values.Count;
-    public int LowerIndex => _values.Count;
 
     public IEnumerator<IList<T>> GetEnumerator() => new Enumerator(this);
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => new Enumerator(this);
