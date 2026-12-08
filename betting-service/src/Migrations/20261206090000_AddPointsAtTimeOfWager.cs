@@ -14,7 +14,7 @@ namespace BettingService.Migrations
     /// migration runs: the closest value still known, and what grading would have used anyway.
     /// Legs whose line has no value stay NULL and are graded no action (stake returned). Graded
     /// legs are left NULL. The column is added only if missing, so the migration also completes on
-    /// a database that ran <c>database/migrations/betting-service/002_AddPointsAtTimeOfWager.sql</c>.
+    /// a database that ran the earlier hand-written <c>002_AddPointsAtTimeOfWager.sql</c>.
     /// </para>
     /// </summary>
     public partial class AddPointsAtTimeOfWager : Migration

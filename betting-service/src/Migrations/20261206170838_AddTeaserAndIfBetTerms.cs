@@ -14,7 +14,7 @@ namespace BettingService.Migrations
     ///   <item><c>WagerItems.RiskAmount</c> / <c>WinAmount</c>: an if-bet leg's own amounts.</item>
     /// </list>
     /// Every step is guarded, so the migration also completes on a database where
-    /// <c>database/migrations/betting-service/003_AddTeaserAndIfBetTerms.sql</c> ran first.
+    /// the earlier hand-written <c>003_AddTeaserAndIfBetTerms.sql</c> ran first.
     /// </summary>
     public partial class AddTeaserAndIfBetTerms : Migration
     {

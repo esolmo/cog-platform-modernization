@@ -7,7 +7,7 @@ namespace BettingService.Migrations
     /// <summary>
     /// <c>Wagers.PlacedBy</c>: the login that placed a wager (the customer, its agent or a ticket
     /// writer taking the customer's call). Guarded, so it also completes after
-    /// <c>database/migrations/betting-service/007_AddWagerPlacedBy.sql</c>. Rolling back refuses
+    /// the earlier hand-written <c>007_AddWagerPlacedBy.sql</c>. Rolling back refuses
     /// (50024) while any wager records who placed it: that audit trail would be lost.
     /// </summary>
     public partial class AddWagerPlacedBy : Migration
@@ -38,7 +38,7 @@ namespace BettingService.Migrations
                 """);
         }
 
-        /// <summary>The same statement as <c>007_AddWagerPlacedBy.sql</c>, without its GO separators and messages.</summary>
+        /// <summary>The same statement as the earlier hand-written <c>007_AddWagerPlacedBy.sql</c>, without its GO separators and messages.</summary>
         internal const string AddColumnSql = """
             IF COL_LENGTH(N'dbo.Wagers', N'PlacedBy') IS NULL
                 ALTER TABLE [dbo].[Wagers] ADD [PlacedBy] nvarchar(100) NULL;
