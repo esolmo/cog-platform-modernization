@@ -51,7 +51,7 @@ USING (VALUES
 ) AS source (ConfigKey, ConfigValue, Category, Description, IsEncrypted)
 ON target.[Key] = source.ConfigKey
 WHEN NOT MATCHED THEN
-    INSERT ([Key], [Value], Category, Description, IsEncrypted, UpdatedByUserId)
-    VALUES (source.ConfigKey, source.ConfigValue, source.Category, source.Description, source.IsEncrypted, NULL);
+    INSERT ([Key], [Value], Category, Description, IsEncrypted, UpdatedAt, UpdatedBy)
+    VALUES (source.ConfigKey, source.ConfigValue, source.Category, source.Description, source.IsEncrypted, SYSUTCDATETIME(), NULL);
 
 PRINT 'System configuration defaults seeded.';

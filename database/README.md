@@ -20,10 +20,13 @@ database/
 │   ├── alerts-service/
 │   │   ├── 001_InitialCreate.sql   — alert tickets, legs and attributes, VIP settings and customers (generated from the EF migration)
 │   │   └── 002_AddVipEmailSentAt.sql — when each VIP alert's e-mail was sent
-│   ├── admin-service/
-│   │   ├── 001_InitialCreate.sql   — SystemConfigurations, AuditLogs
-│   │   ├── 002_RetireUserAndRoleTables.sql — moves the user/role tables to admin_backup
-│   │   └── 003_DropAdminBackupTables.sql — drops them one release later (-v ConfirmDrop=YES)
+│   ├── admin-service/           (generated from the EF migrations)
+│   │   ├── 001_InitialCreate.sql   — SystemConfigurations, AuditLogs and the old user/role tables
+│   │   ├── 002_AddUsernameToAuditLog.sql — AuditLogs.Username
+│   │   ├── 003_AddMissingColumns.sql — user and role-assignment audit columns
+│   │   ├── 004_AuditLogUsesAuthIds.sql — the audit log keeps auth-service ids (no foreign key)
+│   │   ├── 005_RetireUserAndRoleTables.sql — moves the user/role tables to admin_backup
+│   │   └── 006_DropAdminBackupTables.sql — drops them one release later (refuses 50034 within 7 days while they hold users)
 │   ├── lottery-service/
 │   │   └── 001_InitialCreate.sql   — LotteryGames, DrawingDetails, Tickets, Picks
 │   ├── casino-service/
@@ -56,7 +59,7 @@ Each migration script is **idempotent** — safe to re-run. Scripts check for ta
 -- 1. Create databases (once)
 CREATE DATABASE COGDB_Auth;    -- the name auth-service is configured with
 CREATE DATABASE CogAccounts;
-CREATE DATABASE CogAdmin;
+CREATE DATABASE COGDB_Admin;   -- the name admin-service is configured with
 CREATE DATABASE CogLottery;
 CREATE DATABASE COGDB_Betting;
 CREATE DATABASE COGDB_Casino;
@@ -66,12 +69,12 @@ CREATE DATABASE COGDB_Alerts;   -- the name alerts-service is configured with
 USE COGDB_Auth;    EXEC sp_executesql N'...'; -- or run file via sqlcmd
 USE CogAccounts;   -- etc.
 
--- 3. Run seed data (against CogAdmin and CogLottery)
+-- 3. Run seed data (against COGDB_Admin and CogLottery)
 -- Roles and permissions are seeded by auth-service's EF migrations (finding #20, phase 4b).
 USE CogLottery;
 -- run 04_lottery_games.sql
 
--- run 05_system_config_defaults.sql against CogAdmin
+-- run 05_system_config_defaults.sql against COGDB_Admin
 ```
 
 ### Via sqlcmd (recommended for CI)
@@ -88,12 +91,19 @@ for f in migrations/accounts-service/*.sql; do
   sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAccounts -b -I -i "$f" || break
 done
 
+# Admin service schema (generated from its EF migrations; -I is required).
+# Run the auth-user reconciliation (see "Repair scripts") before 005. 006 refuses (50034) while
+# the admin_backup tables hold users and were moved less than 7 days ago: run it with the next release.
+for f in migrations/admin-service/*.sql; do
+  sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Admin -b -I -i "$f" || break
+done
+
 # etc...
 
 # Seed data
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogLottery \
   -i seed/04_lottery_games.sql
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAdmin \
+sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Admin \
   -i seed/05_system_config_defaults.sql
 
 # Betting service schema (generated from its EF migrations; -I is required) + sport type seed
@@ -164,5 +174,5 @@ They are dry-run by default (`Apply=0`) and idempotent.
 
 | Script | Fixes |
 | --- | --- |
-| `2026-12_auth-user-reconciliation.sql` | admin-service and auth-service user stores that drifted apart (finding #20, phase 4). Reports every difference; auth-service wins. `Apply=1` creates admin-only users in auth-service as **inactive with an unusable password** (an administrator activates them and resets the password) and fills empty e-mail/name fields. Run it, have the project owner review the report, then apply, before admin-service becomes a facade. `AdminSchema` is `dbo`, or `admin_backup` once `002_RetireUserAndRoleTables` (EF: `RetireUserAndRoleTables`) has moved the tables. It cannot run after `003_DropAdminBackupTables` (EF: `DropAdminBackupTables`). |
+| `2026-12_auth-user-reconciliation.sql` | admin-service and auth-service user stores that drifted apart (finding #20, phase 4). Reports every difference; auth-service wins. `Apply=1` creates admin-only users in auth-service as **inactive with an unusable password** (an administrator activates them and resets the password) and fills empty e-mail/name fields. Run it, have the project owner review the report, then apply, before admin-service becomes a facade. `AdminSchema` is `dbo`, or `admin_backup` once `RetireUserAndRoleTables` (script `005`) has moved the tables. It cannot run after `DropAdminBackupTables` (script `006`). |
 | `2026-12_lottery-ticket-play-date-audit.sql` | Lottery tickets sold before PRs #16/#18 whose `DateToPlay` / `EventDate` name another day than their drawing. Lists them (old and new values); `Apply=1` sets both to the drawing's own date and time and fixes the date in the description. No money moves (the price does not depend on the date). Run before ticket grading is built. Variables: `LotteryDb`, `Apply`. |

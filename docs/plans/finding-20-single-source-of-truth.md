@@ -241,22 +241,24 @@ What the code showed when phase 4 started:
    **Done (4b, step 4):**
 
    - admin-service migration `20261207090000_RetireUserAndRoleTables` (and the equivalent
-     `database/migrations/admin-service/002_RetireUserAndRoleTables.sql`) moves `ApplicationUsers`,
+     hand-written `002_RetireUserAndRoleTables.sql`, since replaced by the EF-generated `005`) moves `ApplicationUsers`,
      `Roles`, `Permissions`, `UserRoles` and `RolePermissions`, with rows, keys and indexes, to the
      `admin_backup` schema. Foreign keys from tables that stay are dropped first (the SQL scripts
      gave `SystemConfigurations` one). Rollback moves them back, and refuses (50031) if any backup
      has been dropped. Both directions skip tables already moved, so the EF migration still
      completes on a database that ran the `002` script first.
-   - `001_InitialCreate.sql` no longer creates the five tables, their indexes or the
-     `SystemConfigurations` foreign key, so re-running it never brings them back.
+   - The hand-written `001_InitialCreate.sql` no longer created the five tables, their indexes or
+     the `SystemConfigurations` foreign key. The EF-generated scripts that replaced it create them
+     in `001` and retire them in `005`, as the migrations do; each records itself, so none runs twice.
    - The entities, their `DbSet`s and seed data are gone from `AdminDbContext`; the seeds
      `02_admin_permissions.sql` and `03_admin_roles.sql` are deleted (auth-service seeds roles and
      permissions); `05_system_config_defaults.sql` no longer looks up a `system` user.
    - The reconciliation script takes `AdminSchema` (`dbo`, or `admin_backup` after this step), so
      it still runs if this ships in the same release as step 3. Run it before either ships.
    - **Done (the release after step 4):** migration `20261208090000_DropAdminBackupTables` (and
-     `003_DropAdminBackupTables.sql`, which needs `-v ConfirmDrop=YES` so running every script in
-     order never moves and drops in one go) drops the five backup tables, any foreign key into
+     the hand-written `003_DropAdminBackupTables.sql`, which needed `-v ConfirmDrop=YES` so running
+     every script in order never moves and drops in one go; the EF-generated `006` has replaced it)
+     drops the five backup tables, any foreign key into
      them, and the schema when nothing else is in it. There is no undo: its rollback changes
      nothing, and rolling back further is refused by `RetireUserAndRoleTables` (50031). Ship it
      only after the reconciliation script has been applied, which can no longer read the old

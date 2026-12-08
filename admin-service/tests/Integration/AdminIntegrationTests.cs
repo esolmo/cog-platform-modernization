@@ -265,7 +265,7 @@ public class AdminIntegrationTests : IAsyncLifetime
         {
             var migrator = await FreshDatabaseAtAsync(db, AuditLogUsesAuthIds.Id);
 
-            // What database/migrations/admin-service/002_RetireUserAndRoleTables.sql leaves behind.
+            // What the earlier hand-written 002_RetireUserAndRoleTables.sql left behind.
             await db.Database.ExecuteSqlRawAsync("EXEC(N'CREATE SCHEMA [admin_backup]');");
             foreach (var table in RetireUserAndRoleTables.Tables)
                 await db.Database.ExecuteSqlRawAsync($"ALTER SCHEMA [admin_backup] TRANSFER [dbo].[{table}];");
@@ -375,7 +375,7 @@ public class AdminIntegrationTests : IAsyncLifetime
         {
             var migrator = await FreshDatabaseAtAsync(db, RetireUserAndRoleTables.Id);
 
-            // What database/migrations/admin-service/003_DropAdminBackupTables.sql leaves behind.
+            // What the earlier hand-written 003_DropAdminBackupTables.sql left behind.
             foreach (var table in RetireUserAndRoleTables.Tables)
                 await db.Database.ExecuteSqlRawAsync($"DROP TABLE [admin_backup].[{table}];");
             await db.Database.ExecuteSqlRawAsync("DROP SCHEMA [admin_backup];");
@@ -488,14 +488,11 @@ public class AdminApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public new async Task DisposeAsync() => await _sql.DisposeAsync();
 
-    private string GetTestConnectionString()
-    {
-        var builder = new SqlConnectionStringBuilder(_sql.GetConnectionString())
-        {
-            InitialCatalog = "AdminServiceTest"
-        };
-        return builder.ConnectionString;
-    }
+    private string GetTestConnectionString() => ConnectionStringFor("AdminServiceTest");
+
+    /// <summary>A connection string for another database on the same SQL container.</summary>
+    public string ConnectionStringFor(string database) =>
+        new SqlConnectionStringBuilder(_sql.GetConnectionString()) { InitialCatalog = database }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

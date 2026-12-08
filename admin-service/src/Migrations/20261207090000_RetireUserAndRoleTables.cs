@@ -11,8 +11,8 @@ namespace AdminService.Migrations
     /// that schema. Foreign keys from tables that stay (the SQL scripts gave
     /// <c>SystemConfigurations</c> one to <c>ApplicationUsers</c>) are dropped first, so the
     /// backups can be dropped on their own. Both directions skip tables already moved, so the
-    /// migration also completes on a database that ran
-    /// <c>database/migrations/admin-service/002_RetireUserAndRoleTables.sql</c>.
+    /// migration also completes on a database that ran the earlier hand-written
+    /// <c>002_RetireUserAndRoleTables.sql</c>.
     /// </summary>
     public partial class RetireUserAndRoleTables : Migration
     {

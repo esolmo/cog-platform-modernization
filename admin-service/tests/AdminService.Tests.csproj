@@ -28,4 +28,9 @@
     <ProjectReference Include="..\src\AdminService.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The hand-run SQL scripts, checked against the EF migrations by SqlScriptsTests. -->
+    <None Include="..\..\database\migrations\admin-service\*.sql" LinkBase="sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
