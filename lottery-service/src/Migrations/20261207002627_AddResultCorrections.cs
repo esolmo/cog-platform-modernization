@@ -21,7 +21,8 @@ namespace LotteryService.Migrations
 
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            // Separate batches: a batch cannot use a column it adds.
+            // The backfill uses the new columns through dynamic SQL: in the idempotent deploy script
+            // both steps share a batch, and SQL Server compiles a batch before running it.
             migrationBuilder.Sql(AddColumnsSql);
             migrationBuilder.Sql(BackfillAndHistorySql);
         }
@@ -51,12 +52,14 @@ namespace LotteryService.Migrations
                     ADD [GradedVersion] int NOT NULL CONSTRAINT [DF_LotteryTickets_GradedVersion] DEFAULT (0);
             """;
 
-        /// <summary>The second batch of <c>003_AddResultCorrections.sql</c>.</summary>
+        /// <summary>The second batch of <c>003_AddResultCorrections.sql</c>, its backfill as dynamic SQL.</summary>
         internal const string BackfillAndHistorySql = """
+            EXEC(N'
             UPDATE [dbo].[DrawingDetails] SET [ResultVersion] = 1
                 WHERE [WinningNumbers] IS NOT NULL AND [ResultVersion] = 0;
             UPDATE [dbo].[LotteryTickets] SET [GradedVersion] = 1
                 WHERE [Status] <> 0 AND [GradedVersion] = 0;
+            ');
 
             IF OBJECT_ID(N'dbo.DrawingResultCorrections', N'U') IS NULL
             BEGIN

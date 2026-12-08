@@ -467,14 +467,11 @@ public class LotteryApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public new async Task DisposeAsync() => await _sql.DisposeAsync();
 
-    private string GetTestConnectionString()
-    {
-        var builder = new SqlConnectionStringBuilder(_sql.GetConnectionString())
-        {
-            InitialCatalog = "LotteryServiceTest"
-        };
-        return builder.ConnectionString;
-    }
+    private string GetTestConnectionString() => ConnectionStringFor("LotteryServiceTest");
+
+    /// <summary>A connection string for another database on the same SQL container.</summary>
+    public string ConnectionStringFor(string database) =>
+        new SqlConnectionStringBuilder(_sql.GetConnectionString()) { InitialCatalog = database }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
