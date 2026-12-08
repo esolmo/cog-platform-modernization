@@ -15,6 +15,7 @@ on:
       - 'reports-service/**'
       - 'casino-service/**'
       - 'scripts/check-coverage.py'
+      - 'coverage.runsettings'
   pull_request:
     # Run tests on ALL pull requests to main/develop regardless of path — per project policy
     branches: [master, main, develop]
@@ -43,14 +44,14 @@ jobs:
         id: filter
         with:
           filters: |
-            auth:     ['auth-service/**', 'shared/domain/**', 'shared/service-defaults/**']
-            betting:  ['betting-service/**', 'shared/domain/**', 'shared/service-defaults/**']
-            accounts: ['accounts-service/**', 'shared/domain/**', 'shared/service-defaults/**']
-            admin:    ['admin-service/**', 'shared/domain/**', 'shared/service-defaults/**']
-            alerts:   ['alerts-service/**', 'shared/domain/**', 'shared/service-defaults/**']
-            lottery:  ['lottery-service/**', 'shared/domain/**', 'shared/service-defaults/**']
-            reports:  ['reports-service/**', 'shared/domain/**', 'shared/service-defaults/**']
-            casino:   ['casino-service/**', 'shared/domain/**', 'shared/service-defaults/**']
+            auth:     ['auth-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
+            betting:  ['betting-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
+            accounts: ['accounts-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
+            admin:    ['admin-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
+            alerts:   ['alerts-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
+            lottery:  ['lottery-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
+            reports:  ['reports-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
+            casino:   ['casino-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             shared:   ['shared/service-defaults/**', 'scripts/check-coverage.py']
             docker:   ['*-service/Dockerfile', '.dockerignore', 'shared/**', '*-service/src/*.csproj']
 
@@ -109,8 +110,11 @@ jobs:
       - name: Build
         run: dotnet build auth-service/AuthService.sln --no-restore -c Release
       - name: Test
-        run: dotnet test auth-service/AuthService.sln --no-build -c Release --collect:"XPlat Code Coverage" --results-directory coverage
+        run: dotnet test auth-service/AuthService.sln --no-build -c Release --settings coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
+      - name: Coverage >= 90% (lines and branches)
+        run: python3 scripts/check-coverage.py --min-line 90 --min-branch 90 "coverage/**/coverage.cobertura.xml"
       - name: Upload coverage
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: auth-coverage

@@ -231,24 +231,34 @@ The default seed admin account (`admin` / `Admin123!`) is created by the `SeedAd
 
 ## Testing
 
-### Unit tests
+188 tests. Run from `modernization/`:
+
 ```bash
-dotnet test tests/ --filter "Category!=Integration"
+# Unit tests only (no Docker)
+dotnet test auth-service/AuthService.sln --filter "FullyQualifiedName!~Integration"
+# Everything, including integration tests (Testcontainers starts SQL Server 2022 + Redis 7)
+dotnet test auth-service/AuthService.sln
 ```
 
-### Integration tests
-Require Docker (Testcontainers spins up SQL Server 2022 + Redis 7 containers automatically):
+**Coverage gate.** CI fails below 90% line or branch coverage. Shared libraries and EF migrations
+are left out of the numbers (see `coverage.runsettings`). To check locally:
+
 ```bash
-dotnet test tests/ --filter "Category=Integration"
-# or run everything:
-dotnet test tests/
+dotnet test auth-service/AuthService.sln --settings coverage.runsettings   --collect:"XPlat Code Coverage" --results-directory coverage
+python3 scripts/check-coverage.py "coverage/**/coverage.cobertura.xml"
 ```
 
-Coverage:
-- `LoginAsync` — valid credentials, bad password, locked account
-- `RefreshAsync` — token rotation, reuse detection (replay attack)
-- `LogoutAsync` — token revocation
-- `GetCurrentUser` — authenticated / unauthenticated
+What the suites cover, beyond the happy paths:
+- **Login and refresh:** wrong password, unknown or inactive user, the per-login lockout (and that it fails open when Redis is down), refresh-token rotation, reuse detection, and two refreshes racing with one token (all sessions revoked).
+- **Rate limiting:** the per-IP limit, a separate limit per forwarded client behind a trusted proxy, and a forged `X-Forwarded-For` that buys nothing when no proxy is trusted.
+- **Users and roles:**
+  - every controller outcome mapped to its status (404, 409, 403, 400);
+  - who may read, create and change whom (self, admin, trusted service, master agent);
+  - the acting-user audit name;
+  - the last-admin guard;
+  - password-change rules;
+  - a role created concurrently under the same name.
+- **Startup:** Swagger only in Development, health endpoints.
 
 ---
 
