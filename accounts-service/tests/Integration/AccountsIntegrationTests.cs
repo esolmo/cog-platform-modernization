@@ -378,6 +378,9 @@ public class AccountsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public new async Task DisposeAsync() => await _sql.DisposeAsync();
 
+    /// <summary>The test database, for tests that build their own contexts (e.g. to inject a race).</summary>
+    public string ConnectionString => GetTestConnectionString();
+
     private string GetTestConnectionString()
     {
         var builder = new SqlConnectionStringBuilder(_sql.GetConnectionString())

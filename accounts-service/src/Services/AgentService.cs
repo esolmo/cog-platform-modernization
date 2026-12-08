@@ -431,6 +431,24 @@ public class AgentService(
     public async Task<Result<AgentDistributionResponse>> CalculateDistributionAsync(
         int agentId, DateTime weekEnding, string calculatedBy, CancellationToken ct)
     {
+        try
+        {
+            return await CalculateDistributionCoreAsync(agentId, weekEnding, calculatedBy, ct);
+        }
+        catch (DbUpdateException ex) when (BalanceWriteExecutor.IsUniqueConstraintViolation(ex))
+        {
+            // Another request inserted this week's row first (unique AgentId + WeekEnding).
+            // Calculate again: this time the row exists and is recalculated in place, or refused
+            // if the other request also confirmed it.
+            logger.LogInformation("Concurrent distribution calculation for agent {Id}; recalculating", agentId);
+            db.ChangeTracker.Clear();
+            return await CalculateDistributionCoreAsync(agentId, weekEnding, calculatedBy, ct);
+        }
+    }
+
+    private async Task<Result<AgentDistributionResponse>> CalculateDistributionCoreAsync(
+        int agentId, DateTime weekEnding, string calculatedBy, CancellationToken ct)
+    {
         var agent = await db.Agents.FindAsync([agentId], ct);
         if (agent is null)
             return Result<AgentDistributionResponse>.Failure($"Agent {agentId} not found.", "NOT_FOUND");

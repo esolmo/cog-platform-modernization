@@ -24,6 +24,8 @@ public interface ICustomerService
     // Extended: permissions, limits, settle figure
     Task<Result<CustomerPermissionsResponse>>    GetPermissionsAsync(int customerId, CancellationToken ct);
     Task<Result<CustomerPermissionsResponse>>    UpdatePermissionsAsync(int customerId, UpdateCustomerPermissionsRequest request, CancellationToken ct);
+    Task<Result<CustomerWagerLimitsResponse>>    GetWagerLimitsAsync(int customerId, CancellationToken ct);
+    Task<Result<CustomerCasinoLimitsResponse>>   GetCasinoLimitsAsync(int customerId, CancellationToken ct);
     Task<Result<CustomerWagerLimitsResponse>>    UpdateWagerLimitsAsync(int customerId, UpdateCustomerWagerLimitsRequest request, CancellationToken ct);
     Task<Result<CustomerCasinoLimitsResponse>>   UpdateCasinoLimitsAsync(int customerId, UpdateCustomerCasinoLimitsRequest request, CancellationToken ct);
     Task<Result>                                 SetSettleFigureAsync(int customerId, UpdateCustomerSettleFigureRequest request, CancellationToken ct);
@@ -401,6 +403,22 @@ public class CustomerService(
     // Wager and casino limits (replaces legacy SP UpdateCustomerLimits)
     // -------------------------------------------------------------------------
 
+    public async Task<Result<CustomerWagerLimitsResponse>> GetWagerLimitsAsync(int customerId, CancellationToken ct)
+    {
+        var limits = await db.CustomerLimits.AsNoTracking().FirstOrDefaultAsync(l => l.CustomerId == customerId, ct);
+        return limits is null
+            ? Result<CustomerWagerLimitsResponse>.Failure($"Customer {customerId} not found.", "NOT_FOUND")
+            : Result<CustomerWagerLimitsResponse>.Success(MapWagerLimits(customerId, limits));
+    }
+
+    public async Task<Result<CustomerCasinoLimitsResponse>> GetCasinoLimitsAsync(int customerId, CancellationToken ct)
+    {
+        var limits = await db.CustomerLimits.AsNoTracking().FirstOrDefaultAsync(l => l.CustomerId == customerId, ct);
+        return limits is null
+            ? Result<CustomerCasinoLimitsResponse>.Failure($"Customer {customerId} not found.", "NOT_FOUND")
+            : Result<CustomerCasinoLimitsResponse>.Success(MapCasinoLimits(customerId, limits));
+    }
+
     public async Task<Result<CustomerWagerLimitsResponse>> UpdateWagerLimitsAsync(
         int customerId, UpdateCustomerWagerLimitsRequest request, CancellationToken ct)
     {
@@ -432,19 +450,7 @@ public class CustomerService(
 
         logger.LogInformation("Updated wager limits for customer {Id} by {UpdatedBy}", customerId, request.UpdatedBy);
 
-        return Result<CustomerWagerLimitsResponse>.Success(new CustomerWagerLimitsResponse
-        {
-            CustomerId       = customerId,
-            MaxStraightWager = limits.MaxStraightWager,
-            MaxParlayWager   = limits.MaxParlayWager,
-            MaxParlayPayout  = limits.MaxParlayPayout,
-            MaxTeaserWager   = limits.MaxTeaserWager,
-            MaxIfBetWager    = limits.MaxIfBetWager,
-            MaxLotteryPick3  = limits.MaxLotteryPick3,
-            MaxLotteryPick4  = limits.MaxLotteryPick4,
-            MaxParlayLegs    = limits.MaxParlayLegs,
-            MinimumWager     = limits.MinimumWager
-        });
+        return Result<CustomerWagerLimitsResponse>.Success(MapWagerLimits(customerId, limits));
     }
 
     public async Task<Result<CustomerCasinoLimitsResponse>> UpdateCasinoLimitsAsync(
@@ -470,12 +476,7 @@ public class CustomerService(
 
         logger.LogInformation("Updated casino limits for customer {Id} by {UpdatedBy}", customerId, request.UpdatedBy);
 
-        return Result<CustomerCasinoLimitsResponse>.Success(new CustomerCasinoLimitsResponse
-        {
-            CustomerId       = customerId,
-            CasinoWagerLimit  = limits.CasinoWagerLimit,
-            CasinoCreditLimit = limits.CasinoCreditLimit
-        });
+        return Result<CustomerCasinoLimitsResponse>.Success(MapCasinoLimits(customerId, limits));
     }
 
     // -------------------------------------------------------------------------
@@ -559,7 +560,12 @@ public class CustomerService(
     // Free play (replaces AgCustFreePlayFrame.asp logic)
     // -------------------------------------------------------------------------
 
-    public async Task<Result<CustomerFreePlayResponse>> AwardFreePlayAsync(
+    public Task<Result<CustomerFreePlayResponse>> AwardFreePlayAsync(
+        int customerId, AwardFreePlayRequest request, CancellationToken ct) =>
+        // The free-play balance lives on the shared balance row: retried like every balance write.
+        BalanceWriteExecutor.ExecuteAsync(db, token => AwardFreePlayCoreAsync(customerId, request, token), logger, ct);
+
+    private async Task<Result<CustomerFreePlayResponse>> AwardFreePlayCoreAsync(
         int customerId, AwardFreePlayRequest request, CancellationToken ct)
     {
         var customer = await db.Customers
@@ -664,6 +670,33 @@ public class CustomerService(
         if (request.Transactions.Count == 0)
             return Result<int>.Failure("No transactions provided.", "EMPTY_BATCH");
 
+        // The whole batch is checked before any balance changes: one bad line refuses the batch
+        // and leaves every customer as it was.
+        foreach (var item in request.Transactions)
+        {
+            var type = item.Type?.ToUpperInvariant();
+            if (type != "CREDIT" && type != "DEBIT")
+            {
+                return Result<int>.Failure(
+                    $"Invalid transaction type '{item.Type}' for customer {item.CustomerId}. Must be Credit or Debit.",
+                    "INVALID_TYPE");
+            }
+
+            if (item.Amount <= 0 || item.Amount > TransactionLimits.MaxAmount)
+            {
+                return Result<int>.Failure(
+                    $"Amount for customer {item.CustomerId} must be greater than 0 and at most {TransactionLimits.MaxAmount:N0}.",
+                    "INVALID_AMOUNT");
+            }
+        }
+
+        // Balances are shared with wager holds and the other money paths: write them the same
+        // way, in one transaction that is retried when another writer got there first.
+        return await BalanceWriteExecutor.ExecuteAsync(db, token => ApplyBatchAsync(request, token), logger, ct);
+    }
+
+    private async Task<Result<int>> ApplyBatchAsync(BatchTransactionRequest request, CancellationToken ct)
+    {
         var customerIds = request.Transactions.Select(t => t.CustomerId).Distinct().ToList();
 
         var customers = await db.Customers
@@ -684,40 +717,22 @@ public class CustomerService(
         foreach (var item in request.Transactions)
         {
             var customer = customers[item.CustomerId];
-            var type     = item.Type.ToUpperInvariant();
-
-            if (type != "CREDIT" && type != "DEBIT")
-            {
-                return Result<int>.Failure(
-                    $"Invalid transaction type '{item.Type}' for customer {item.CustomerId}. Must be Credit or Debit.",
-                    "INVALID_TYPE");
-            }
-
-            if (item.Amount <= 0 || item.Amount > TransactionLimits.MaxAmount)
-            {
-                return Result<int>.Failure(
-                    $"Amount for customer {item.CustomerId} must be greater than 0 and at most {TransactionLimits.MaxAmount:N0}.",
-                    "INVALID_AMOUNT");
-            }
+            var isCredit = string.Equals(item.Type, "CREDIT", StringComparison.OrdinalIgnoreCase);
+            var balanceBefore = customer.Balance.CurrentBalance;
 
             // Same convention as TransactionService: CurrentBalance is the customer's figure,
             // so a Credit raises it and a Debit lowers it. (This path used to apply the
             // opposite signs, silently turning deposits into withdrawals.)
-            if (type == "CREDIT")
-                customer.Balance.CurrentBalance += item.Amount;
-            else
-                customer.Balance.CurrentBalance -= item.Amount;
+            customer.Balance.CurrentBalance += isCredit ? item.Amount : -item.Amount;
 
             transactions.Add(new CustomerTransaction
             {
                 CustomerId      = item.CustomerId,
                 AgentId         = customer.AgentId,
-                Code            = type == "CREDIT" ? TransactionCode.Credit : TransactionCode.Debit,
+                Code            = isCredit ? TransactionCode.Credit : TransactionCode.Debit,
                 Type            = TransactionType.ManualCorrection,
                 Amount          = item.Amount,
-                BalanceBefore   = type == "CREDIT"
-                    ? customer.Balance.CurrentBalance - item.Amount
-                    : customer.Balance.CurrentBalance + item.Amount,
+                BalanceBefore   = balanceBefore,
                 BalanceAfter    = customer.Balance.CurrentBalance,
                 Description     = item.Note,
                 EnteredBy       = request.CreatedBy,
@@ -763,6 +778,29 @@ public class CustomerService(
                 FreePlayBalance     = customer.Balance.FreePlayBalance,
                 HardCreditLimit     = customer.Limits?.HardCreditLimit
             }
+        };
+
+    private static CustomerWagerLimitsResponse MapWagerLimits(int customerId, CustomerLimits limits) =>
+        new()
+        {
+            CustomerId       = customerId,
+            MaxStraightWager = limits.MaxStraightWager,
+            MaxParlayWager   = limits.MaxParlayWager,
+            MaxParlayPayout  = limits.MaxParlayPayout,
+            MaxTeaserWager   = limits.MaxTeaserWager,
+            MaxIfBetWager    = limits.MaxIfBetWager,
+            MaxLotteryPick3  = limits.MaxLotteryPick3,
+            MaxLotteryPick4  = limits.MaxLotteryPick4,
+            MaxParlayLegs    = limits.MaxParlayLegs,
+            MinimumWager     = limits.MinimumWager
+        };
+
+    private static CustomerCasinoLimitsResponse MapCasinoLimits(int customerId, CustomerLimits limits) =>
+        new()
+        {
+            CustomerId        = customerId,
+            CasinoWagerLimit  = limits.CasinoWagerLimit,
+            CasinoCreditLimit = limits.CasinoCreditLimit
         };
 
     private static CustomerPermissionsResponse MapPermissions(CustomerPermissions p) =>
