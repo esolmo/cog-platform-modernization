@@ -208,6 +208,16 @@ test.describe('Player sportsbook', () => {
     await expect(page.getByRole('article', { name: `Bet #${placed}` })).toContainText('Open')
   })
 
+  test('shows its balance in the top bar and its account, read from accounts-service', async ({ page }) => {
+    await expect(page.getByTestId('summary-available')).toHaveText(/^\$[\d,]+\.\d\d$/)
+
+    await page.getByRole('link', { name: 'Account', exact: true }).click()
+    await expect(page).toHaveURL('/account')
+    await expect(page.getByTestId('account-credit')).toHaveText(/^\$[\d,]+\.\d\d$/)
+    await expect(page.getByTestId('account-wager-limit')).toHaveText(/^\$[\d,]+\.\d\d$/)
+    await expect(page.getByTestId('account-week')).toHaveText(/\$[\d,]+\.\d\d$/)
+  })
+
   test('shows the settled bets a week at a time', async ({ page }) => {
     await page.getByRole('link', { name: 'My Bets' }).click()
     await page.getByRole('tab', { name: 'Settled' }).click()

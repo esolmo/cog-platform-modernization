@@ -16,6 +16,7 @@ Web betting single-page application for the COG platform. Guides the bettor thro
               └── /wager/new     ← Wager slip page (staff and agents name the customer here)
                     └── /wager/confirm  ← Quote at the customer's prices, then place
 /bets                            ← My Bets (players): open bets, and settled bets by week and day
+/account                         ← Account (players): balance, pending, available, limits, this week
 /wagers/pending                  ← Pending wagers list with cancel (agents for their tree; Admin and
                                    staff with Wagers.Read enter the agent to review)
 /shades                          ← Line shades: an agent's offered lines and its own shade
@@ -46,6 +47,20 @@ and daily figures (`AlDailyFigure.asp`):
   and what it came to (payout less stake), with the week's total. Picking a day lists only its
   bets. Bets are dated by when they were graded.
 
+**Account** (`/account`, players only) replaces the legacy header figures and `AlDetails.asp`.
+The top bar shows Balance, Pending and Available on every page (re-read every minute and right
+after a bet is placed). The Account page adds the credit limit, the wager limit (the most one
+bet may risk), free play when there is any, and this week's figure from the settled bets. The
+figures come from **accounts-service** itself (`GET /api/customers/{id}`, which a customer may
+read only for itself), through the `/accounts-api` prefix:
+
+| Host | Route |
+|------|-------|
+| vite dev server | `/accounts-api/*` → `http://localhost:5020/api/*` (`vite.config.ts`) |
+| demo (nginx) | `/accounts-api/*` → `accounts-service:8080/api/*` (`demo/nginx/betting-ui.conf`) |
+
+Any other host serving betting-ui must route `/accounts-api/*` the same way, beside `/api`.
+
 All routes except `/login` require a valid JWT. Unauthenticated requests redirect to `/login`.
 
 Staff (Employee) logins are shown what the permissions auth-service gives their role allow
@@ -70,7 +85,7 @@ line shows its reason under the editor.
 ### Prerequisites
 - Node.js 20+
 - npm 10+
-- `auth-service` and `betting-service` running locally (or point `VITE_API_BASE_URL` at a remote environment)
+- `auth-service`, `betting-service` and (for a player's balance) `accounts-service` running locally (or point `VITE_API_BASE_URL` at a remote environment)
 
 ### Install & run
 ```bash

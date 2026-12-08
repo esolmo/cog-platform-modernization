@@ -6,14 +6,25 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { PlayerLayout } from '@/components/layout/PlayerLayout'
 import { bettingApi } from '@/api/bettingApi'
+import { accountsApi } from '@/api/accountsApi'
 import { useAuthStore } from '@/stores/authStore'
 import { useWagerDraftStore, type WagerDraftItem } from '@/stores/wagerDraftStore'
-import { LocationProbe } from './pageHelpers'
+import { LocationProbe, httpError } from './pageHelpers'
 
 vi.mock('@/api/bettingApi', () => ({
   bettingApi: { getSportTypes: vi.fn(), getTeasers: vi.fn(), getCustomerTeasers: vi.fn(), findCustomer: vi.fn() },
 }))
+vi.mock('@/api/accountsApi', () => ({ accountsApi: { getAccount: vi.fn() } }))
 const api = vi.mocked(bettingApi)
+const accounts = vi.mocked(accountsApi)
+
+const ACCOUNT = {
+  id: 2, loginName: 'player01', status: 'Active',
+  balance: {
+    creditLimit: 500, wagerLimit: 250, currentBalance: 3, pendingWagerBalance: 20, pendingWagerCount: 2,
+    availableCredit: 483, freePlayBalance: 0,
+  },
+}
 
 const PICK: WagerDraftItem = {
   gamePeriodId: 70, homeTeam: 'Bills', awayTeam: 'Chiefs', periodDescription: 'Game', itemType: 'Spread', side: 'Away', line: 3,
@@ -61,6 +72,7 @@ beforeEach(() => {
   useWagerDraftStore.getState().clearDraft()
   api.getSportTypes.mockResolvedValue([{ id: 1, name: 'Football', code: 'NFL' }, { id: 2, name: 'Hockey', code: 'NHL' }])
   api.getTeasers.mockResolvedValue([])
+  accounts.getAccount.mockResolvedValue(ACCOUNT)
 })
 
 afterEach(() => vi.unstubAllGlobals())
@@ -77,6 +89,25 @@ describe('PlayerLayout', () => {
       ['Football', '/sports/1/games'], ['Hockey', '/sports/2/games'],
     ])
     expect(screen.getByText('board')).toBeInTheDocument()
+  })
+
+  it("shows the player's balance, pending and available in the top bar, linking to the account", async () => {
+    renderLayout()
+
+    await waitFor(() => expect(screen.getByTestId('summary-balance')).toHaveTextContent('$3.00'))
+    expect(screen.getByTestId('summary-pending')).toHaveTextContent('$20.00')
+    expect(screen.getByTestId('summary-available')).toHaveTextContent('$483.00')
+    expect(accounts.getAccount).toHaveBeenCalledWith(2)
+    expect(screen.getByRole('link', { name: 'Account' })).toHaveAttribute('href', '/account')
+    expect(screen.getByTestId('summary-balance').closest('a')).toHaveAttribute('href', '/account')
+  })
+
+  it('shows dots until the balance arrives, and says when it cannot be read', async () => {
+    accounts.getAccount.mockRejectedValue(httpError(503))
+    renderLayout()
+
+    expect(screen.getByTestId('summary-balance')).toHaveTextContent('…')
+    expect(await screen.findByText('Balance unavailable')).toBeInTheDocument()
   })
 
   it('shows no sport tabs until there are sports', async () => {

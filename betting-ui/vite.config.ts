@@ -20,6 +20,12 @@ export default defineConfig({
         target: 'http://localhost:5010',
         changeOrigin: true,
       },
+      // A player's balance and limits come from accounts-service itself.
+      '/accounts-api': {
+        target: 'http://localhost:5020',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/accounts-api/, '/api'),
+      },
       '/api': {
         target: 'http://localhost:5050',
         changeOrigin: true,

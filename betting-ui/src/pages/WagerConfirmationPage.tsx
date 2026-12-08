@@ -1,11 +1,12 @@
 'use strict'
 
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { v4 as uuidv4 } from 'uuid'
 import { bettingApi } from '@/api/bettingApi'
 import { formatQuotedLeg } from '@/lib/formatWagerLeg'
 import { useAuthStore } from '@/stores/authStore'
+import { MY_BETS_KEY, PLAYER_ACCOUNT_KEY } from '@/lib/playerQueries'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 import { useEffect, useRef } from 'react'
 import type { CreateWagerRequest } from '@/types/betting'
@@ -13,6 +14,7 @@ import type { CreateWagerRequest } from '@/types/betting'
 export function WagerConfirmationPage(): React.ReactElement {
   const navigate = useNavigate()
   const isPlayer = useAuthStore((s) => s.customerId !== null)
+  const queryClient = useQueryClient()
   const { customerId, customerLoginName, wagerType, riskAmount, teaserId, continueOnPush, items, clearDraft } = useWagerDraftStore()
   const idempotencyKey = useRef(uuidv4())
   // A plain ref (not React state) so it's immediately visible on the very next render,
@@ -47,6 +49,9 @@ export function WagerConfirmationPage(): React.ReactElement {
     mutationFn: () => bettingApi.createWager({ ...request, idempotencyKey: idempotencyKey.current }),
     onSuccess: (wager) => {
       submittedRef.current = true
+      // The bet moves the balance and joins the open bets.
+      void queryClient.invalidateQueries({ queryKey: [PLAYER_ACCOUNT_KEY] })
+      void queryClient.invalidateQueries({ queryKey: [MY_BETS_KEY] })
       // A player goes back to the board, which says the bet was placed; staff and agents to the
       // pending wagers.
       if (isPlayer) navigate('/sports', { state: { placedWagerId: wager.id } })
