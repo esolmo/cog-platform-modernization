@@ -153,7 +153,7 @@ To test protected endpoints:
 
 ## Testing
 
-161 tests. Run from `modernization/`:
+162 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)

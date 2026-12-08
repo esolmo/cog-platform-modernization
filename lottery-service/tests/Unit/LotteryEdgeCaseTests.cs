@@ -120,25 +120,50 @@ public class LotteryServiceEdgeCaseTests : IDisposable
             throw new DbUpdateException("disk full");
     }
 
-    [Fact]
-    public async Task WhenTheTicketCannotBeStored_TheDebitIsRefunded_AndTheErrorSurfaces()
+    private void ChargeAndRecordTheReference(Action? afterDebit = null)
     {
-        string? debitReference = null;
         _ledger.Setup(l => l.DebitAsync(It.IsAny<string>(), It.IsAny<LedgerCustomer>(), 1m,
                 It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Callback<string, LedgerCustomer, decimal, LedgerEntryType, string?, CancellationToken>((reference, _, _, _, _, _) => debitReference = reference)
+            .Callback<string, LedgerCustomer, decimal, LedgerEntryType, string?, CancellationToken>((reference, _, _, _, _, _) =>
+            {
+                _debitReference = reference;
+                afterDebit?.Invoke();
+            })
             .ReturnsAsync(LedgerResult.Ok);
         _ledger.Setup(l => l.CreditAsync(It.IsAny<string>(), It.IsAny<LedgerCustomer>(), It.IsAny<decimal>(),
                 It.IsAny<LedgerEntryType>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(LedgerResult.Ok);
+    }
+
+    private string? _debitReference;
+
+    private void RefundedOnce() =>
+        _ledger.Verify(l => l.CreditAsync($"{_debitReference}:refund", It.Is<LedgerCustomer>(c => c == LedgerCustomer.ById(7)), 1m,
+            LedgerEntryType.ManualCorrection, "Lottery purchase reversed", CancellationToken.None), Times.Once);
+
+    [Fact]
+    public async Task WhenTheTicketCannotBeStored_TheDebitIsRefunded_AndTheErrorSurfaces()
+    {
+        ChargeAndRecordTheReference();
         await using var failing = Context(new FailingSave());
+
+        var purchase = () => Service(failing).PurchaseTicketAsync(7, 0, Request());
+
+        await purchase.Should().ThrowAsync<DbUpdateException>();
+        RefundedOnce();
+    }
+
+    [Fact]
+    public async Task ARequestCancelledAfterTheDebit_IsStillRefunded()
+    {
         using var cancelled = new CancellationTokenSource();
+        ChargeAndRecordTheReference(afterDebit: cancelled.Cancel);
+        await using var failing = Context(new FailingSave());
 
         var purchase = () => Service(failing).PurchaseTicketAsync(7, 0, Request(), cancelled.Token);
 
-        await purchase.Should().ThrowAsync<DbUpdateException>();
-        _ledger.Verify(l => l.CreditAsync($"{debitReference}:refund", It.Is<LedgerCustomer>(c => c == LedgerCustomer.ById(7)), 1m,
-            LedgerEntryType.ManualCorrection, "Lottery purchase reversed", CancellationToken.None), Times.Once);
+        await purchase.Should().ThrowAsync<Exception>();
+        RefundedOnce();
     }
 
     [Fact]
