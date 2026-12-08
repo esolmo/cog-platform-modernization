@@ -88,12 +88,15 @@ metadata:
   name: casino-service
   namespace: cog
 spec:
+  type: NodePort
   selector:
     app: casino-service
   ports:
     - protocol: TCP
       port: 80
       targetPort: 8080
+      # Fixed: the ALB target group for casino (terraform/modules/alb) uses this port.
+      nodePort: 30080
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler

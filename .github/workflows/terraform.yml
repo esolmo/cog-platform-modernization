@@ -37,6 +37,10 @@ jobs:
       - run: terraform validate
       - name: Plan
         id: plan
+        env:
+          # Per environment: the ALB's ACM certificate and the API host name CloudFront uses.
+          TF_VAR_alb_certificate_arn: ${{ secrets[format('ALB_CERTIFICATE_ARN_{0}', matrix.env)] }}
+          TF_VAR_api_origin_domain:   ${{ secrets[format('API_ORIGIN_DOMAIN_{0}', matrix.env)] }}
         run: terraform plan -var="db_password=${{ secrets.DB_PASSWORD }}" -no-color -out=tfplan
         continue-on-error: true
       - uses: actions/upload-artifact@v4

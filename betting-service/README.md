@@ -276,7 +276,7 @@ docker run -p 5050:8080 \
 
 ## Kubernetes
 
-Manifests in `k8s/`: deployment (2 replicas), ClusterIP service, HPA (2–10 replicas).
+Manifests in `k8s/`: deployment (2 replicas), NodePort service (node port 30050, the ALB target; see `terraform/README.md`), HPA (2–10 replicas).
 
 ---
 

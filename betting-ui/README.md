@@ -58,6 +58,7 @@ read only for itself), through the `/accounts-api` prefix:
 |------|-------|
 | vite dev server | `/accounts-api/*` → `http://localhost:5020/api/*` (`vite.config.ts`) |
 | demo (nginx) | `/accounts-api/*` → `accounts-service:8080/api/*` (`demo/nginx/betting-ui.conf`) |
+| AWS (CloudFront) | `/accounts-api/*` → rewritten to `/api/*`, ALB → accounts-service (`terraform/modules/s3-frontend`) |
 
 Any other host serving betting-ui must route `/accounts-api/*` the same way, beside `/api`.
 

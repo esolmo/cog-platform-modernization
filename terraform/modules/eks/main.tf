@@ -4,9 +4,9 @@ terraform {
   }
 }
 
-variable "project"            { type = string }
-variable "environment"        { type = string }
-variable "vpc_id"             { type = string }
+variable "project" { type = string }
+variable "environment" { type = string }
+variable "vpc_id" { type = string }
 variable "private_subnet_ids" { type = list(string) }
 variable "kubernetes_version" {
   type    = string
@@ -93,7 +93,7 @@ resource "aws_eks_cluster" "main" {
   }
 
   depends_on = [aws_iam_role_policy_attachment.eks_cluster_policy]
-  tags = { Name = "${local.name}-eks" }
+  tags       = { Name = "${local.name}-eks" }
 }
 
 data "aws_iam_policy_document" "node_assume_role" {
@@ -138,9 +138,14 @@ resource "aws_eks_node_group" "main" {
   update_config { max_unavailable = 1 }
 
   depends_on = [aws_iam_role_policy_attachment.node_policies]
-  tags = { Name = "${local.name}-node-group" }
+  tags       = { Name = "${local.name}-node-group" }
 }
 
-output "cluster_endpoint"            { value = aws_eks_cluster.main.endpoint }
-output "cluster_name"                { value = aws_eks_cluster.main.name }
+output "cluster_endpoint" { value = aws_eks_cluster.main.endpoint }
+output "cluster_name" { value = aws_eks_cluster.main.name }
 output "cluster_certificate_authority" { value = aws_eks_cluster.main.certificate_authority[0].data }
+
+# The ALB sends API traffic to Service node ports on these nodes (see modules/alb).
+output "node_autoscaling_group_name" { value = aws_eks_node_group.main.resources[0].autoscaling_groups[0].name }
+# The managed node group runs in the security group EKS creates for the cluster.
+output "node_security_group_id" { value = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id }
