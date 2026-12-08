@@ -3,6 +3,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { useAuthStore } from '@/stores/authStore'
 import { MainLayout } from '@/components/layout/MainLayout'
+import { PlayerLayout } from '@/components/layout/PlayerLayout'
 import { LoginPage } from '@/pages/LoginPage'
 import { SportSelectionPage } from '@/pages/SportSelectionPage'
 import { GameSelectionPage } from '@/pages/GameSelectionPage'
@@ -19,6 +20,12 @@ function RequireAuth({ children }: { children: React.ReactNode }): React.ReactEl
   return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />
 }
 
+/** A player (customer login) gets the sportsbook; staff and agents the back-office layout. */
+function AppLayout(): React.ReactElement {
+  const isPlayer = useAuthStore((s) => s.customerId !== null)
+  return isPlayer ? <PlayerLayout /> : <MainLayout />
+}
+
 export default function App(): React.ReactElement {
   return (
     <BrowserRouter>
@@ -27,7 +34,7 @@ export default function App(): React.ReactElement {
         <Route
           element={
             <RequireAuth>
-              <MainLayout />
+              <AppLayout />
             </RequireAuth>
           }
         >

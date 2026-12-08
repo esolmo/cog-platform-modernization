@@ -5,12 +5,14 @@ import { useNavigate } from 'react-router-dom'
 import { v4 as uuidv4 } from 'uuid'
 import { bettingApi } from '@/api/bettingApi'
 import { formatQuotedLeg } from '@/lib/formatWagerLeg'
+import { useAuthStore } from '@/stores/authStore'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 import { useEffect, useRef } from 'react'
 import type { CreateWagerRequest } from '@/types/betting'
 
 export function WagerConfirmationPage(): React.ReactElement {
   const navigate = useNavigate()
+  const isPlayer = useAuthStore((s) => s.customerId !== null)
   const { customerId, customerLoginName, wagerType, riskAmount, teaserId, continueOnPush, items, clearDraft } = useWagerDraftStore()
   const idempotencyKey = useRef(uuidv4())
   // A plain ref (not React state) so it's immediately visible on the very next render,
@@ -45,7 +47,10 @@ export function WagerConfirmationPage(): React.ReactElement {
     mutationFn: () => bettingApi.createWager({ ...request, idempotencyKey: idempotencyKey.current }),
     onSuccess: (wager) => {
       submittedRef.current = true
-      navigate(`/wagers/pending`, { state: { newWagerId: wager.id } })
+      // A player goes back to the board, which says the bet was placed; staff and agents to the
+      // pending wagers.
+      if (isPlayer) navigate('/sports', { state: { placedWagerId: wager.id } })
+      else navigate(`/wagers/pending`, { state: { newWagerId: wager.id } })
       clearDraft()
     },
   })
@@ -63,11 +68,11 @@ export function WagerConfirmationPage(): React.ReactElement {
 
   return (
     <div className="p-6 max-w-lg mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">Confirm Wager</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-6">{isPlayer ? 'Confirm Bet' : 'Confirm Wager'}</h1>
 
       <div className="rounded-lg border border-gray-200 bg-white p-4 mb-6 space-y-3">
         <div className="flex justify-between text-sm">
-          <span className="text-gray-500">Customer</span>
+          <span className="text-gray-500">{isPlayer ? 'Account' : 'Customer'}</span>
           <span className="font-medium" data-testid="customer">
             {customerLoginName ? `${customerLoginName} (#${customerId})` : customerId}
           </span>
@@ -127,9 +132,13 @@ export function WagerConfirmationPage(): React.ReactElement {
           )
         })}
         <p className="text-xs text-gray-400">
-          {wagerType === 'Teaser'
-            ? "Points are teased; the price is the teaser's pay card. Lines include the customer's agent adjustments."
-            : "Prices include the customer's agent line adjustments."}
+          {isPlayer
+            ? wagerType === 'Teaser'
+              ? "Points are teased; the price is the teaser's pay card. These are your prices: placing the bet checks them again."
+              : 'These are your prices: placing the bet checks them again.'
+            : wagerType === 'Teaser'
+              ? "Points are teased; the price is the teaser's pay card. Lines include the customer's agent adjustments."
+              : "Prices include the customer's agent line adjustments."}
         </p>
       </div>
 
@@ -160,7 +169,7 @@ export function WagerConfirmationPage(): React.ReactElement {
           disabled={mutation.isPending || !quote.isSuccess}
           className="flex-1 rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
         >
-          {mutation.isPending ? 'Submitting...' : 'Submit Wager'}
+          {mutation.isPending ? 'Submitting...' : isPlayer ? 'Place Bet' : 'Submit Wager'}
         </button>
       </div>
     </div>

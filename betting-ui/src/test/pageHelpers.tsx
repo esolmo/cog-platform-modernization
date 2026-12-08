@@ -36,7 +36,7 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
 }
 
 /** Shows where the router is, so a test can assert on navigation. */
-function LocationProbe(): ReactElement {
+export function LocationProbe(): ReactElement {
   const location = useLocation()
   return <div data-testid="location">{location.pathname}</div>
 }

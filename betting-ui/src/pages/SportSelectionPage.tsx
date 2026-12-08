@@ -1,10 +1,13 @@
 'use strict'
 
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { bettingApi } from '@/api/bettingApi'
+import { useAuthStore } from '@/stores/authStore'
 
 export function SportSelectionPage(): React.ReactElement {
+  const isPlayer = useAuthStore((s) => s.customerId !== null)
+  const location = useLocation()
   const { data: sports, isLoading, isError } = useQuery({
     queryKey: ['sports'],
     queryFn: bettingApi.getSportTypes,
@@ -14,6 +17,10 @@ export function SportSelectionPage(): React.ReactElement {
   if (isLoading) return <div className="p-8 text-center">Loading sports...</div>
   if (isError) return <div className="p-8 text-center text-red-600">Failed to load sports. Please try again.</div>
   if (!sports?.length) return <div className="p-8 text-center text-gray-500">No sports are open for betting.</div>
+
+  // A player's sports are the tabs over the board: open the first one (keeping what the page was
+  // told, such as the bet just placed).
+  if (isPlayer) return <Navigate to={`/sports/${sports[0]?.id}/games`} replace state={location.state} />
 
   return (
     <div className="p-6">

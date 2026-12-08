@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { WagerConfirmationPage } from '@/pages/WagerConfirmationPage'
 import { bettingApi } from '@/api/bettingApi'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
+import { useAuthStore } from '@/stores/authStore'
 import type { Wager, WagerQuote } from '@/types/betting'
 import { httpError } from './pageHelpers'
 
@@ -25,6 +26,11 @@ function PendingProbe(): React.ReactElement {
   return <p>pending:{String((location.state as { newWagerId?: number } | null)?.newWagerId)}</p>
 }
 
+function SportsProbe(): React.ReactElement {
+  const location = useLocation()
+  return <p>sports:{String((location.state as { placedWagerId?: number } | null)?.placedWagerId)}</p>
+}
+
 function renderConfirm(): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   render(
@@ -34,7 +40,7 @@ function renderConfirm(): void {
           <Route path="/wager/confirm" element={<WagerConfirmationPage />} />
           <Route path="/wager/new" element={<p>wager entry</p>} />
           <Route path="/wagers/pending" element={<PendingProbe />} />
-          <Route path="/sports" element={<p>sports</p>} />
+          <Route path="/sports" element={<SportsProbe />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -43,6 +49,7 @@ function renderConfirm(): void {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  useAuthStore.getState().logout()
   api.quoteWager.mockResolvedValue(QUOTE)
   useWagerDraftStore.getState().clearDraft()
   useWagerDraftStore.getState().setCustomer(1, 'cust1')
@@ -53,6 +60,20 @@ beforeEach(() => {
 })
 
 describe('WagerConfirmationPage submit', () => {
+  it('places a player\'s bet and takes it back to the board, which says so', async () => {
+    useAuthStore.getState().login('a', 'r', null, 'player01', ['CustomerWeb'], 'Customer', [], 1)
+    api.createWager.mockResolvedValue({ id: 55 } as Wager)
+    renderConfirm()
+
+    expect(await screen.findByRole('heading', { name: 'Confirm Bet' })).toBeInTheDocument()
+    expect(screen.getByText('Account')).toBeInTheDocument()
+    expect(screen.getByText('These are your prices: placing the bet checks them again.')).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Place Bet' }))
+
+    expect(await screen.findByText('sports:55')).toBeInTheDocument()
+    expect(useWagerDraftStore.getState().items).toEqual([])
+  })
+
   it('places the wager once, shows it in the pending list and clears the draft', async () => {
     api.createWager.mockResolvedValue({ id: 321 } as Wager)
     renderConfirm()
@@ -111,7 +132,7 @@ describe('WagerConfirmationPage submit', () => {
     empty()
     renderConfirm()
 
-    expect(await screen.findByText('sports')).toBeInTheDocument()
+    expect(await screen.findByText('sports:undefined')).toBeInTheDocument()
     expect(api.quoteWager).not.toHaveBeenCalled()
   })
 })

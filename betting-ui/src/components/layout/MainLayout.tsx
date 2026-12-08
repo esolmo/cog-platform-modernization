@@ -1,9 +1,10 @@
 'use strict'
 
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet } from 'react-router-dom'
 import { useAuthStore } from '@/stores/authStore'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 import { useBettingAccess } from '@/lib/useBettingAccess'
+import { useSignOut } from '@/lib/useSignOut'
 
 const bettingLinks = [
   { to: '/sports',         label: 'Sports' },
@@ -19,11 +20,10 @@ const gamesLink = { to: '/admin/games',  label: 'Games Manager' }
 const sportsLink = { to: '/admin/sports', label: 'Sport Types' }
 
 export function MainLayout(): React.ReactElement {
-  const navigate = useNavigate()
-  const { loginName, logout } = useAuthStore()
+  const loginName = useAuthStore((s) => s.loginName)
+  const handleLogout = useSignOut()
   const access = useBettingAccess()
   const itemCount = useWagerDraftStore((s) => s.items.length)
-  const clearDraft = useWagerDraftStore((s) => s.clearDraft)
   const isAdmin = access.canSeeLinesManager
   const links = [
     ...bettingLinks,
@@ -31,13 +31,6 @@ export function MainLayout(): React.ReactElement {
     ...(access.canShade ? [shadesLink] : []),
   ]
   const adminLinks = [gamesLink, ...(access.canSeeSportTypes ? [sportsLink] : [])]
-
-  // The draft (customer and legs) belongs to whoever wrote it: the next sign-in starts clean.
-  const handleLogout = (): void => {
-    clearDraft()
-    logout()
-    navigate('/login', { replace: true })
-  }
 
   return (
     <div className="flex h-screen bg-gray-100">

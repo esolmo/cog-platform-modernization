@@ -11,11 +11,11 @@ Web betting single-page application for the COG platform. Guides the bettor thro
 
 ```
 /login
-  └── /sports                    ← Sport selection grid
-        └── /games/:sportId      ← Game list for selected sport
-              └── /wager/:gameId ← Wager entry (spread / total / moneyline / parlay)
-                    └── /confirmation/:wagerId  ← Ticket confirmation + print
-/pending                         ← Pending wagers list with cancel (agents for their tree; Admin and
+  └── /sports                    ← Sport selection grid (a player goes straight to the first sport)
+        └── /sports/:sportId/games  ← The board: games by day, spread / total / moneyline prices
+              └── /wager/new     ← Wager slip page (staff and agents name the customer here)
+                    └── /wager/confirm  ← Quote at the customer's prices, then place
+/wagers/pending                  ← Pending wagers list with cancel (agents for their tree; Admin and
                                    staff with Wagers.Read enter the agent to review)
 /shades                          ← Line shades: an agent's offered lines and its own shade
                                    (master agents and agents for their own tree; LinesManager, Admin,
@@ -23,6 +23,18 @@ Web betting single-page application for the COG platform. Guides the bettor thro
 /admin/games                     ← Games Manager (LinesManager, Admin set up games; a LinesMaker
                                    sets lines on them; grading needs LinesManager, Admin or Wagers.Grade)
 ```
+
+### Two layouts
+
+- **Players** (customer logins) get the sportsbook (`PlayerLayout`): a COG top bar, the sports
+  as tabs, the board, and the bet slip on the right. On a screen narrower than 1024px the slip is
+  a drawer opened from the bottom bar. A placed bet returns to the board, which says so.
+- **Staff and agents** keep the sidebar (`MainLayout`). They use the same board; their picks go
+  to the wager slip page (`/wager/new`, the sidebar's Wager Slip), where they name the customer.
+
+On the board a picked price stays lit, and clicking it again takes it off the slip. A game
+period takes one pick: a second price on it replaces the first. The slip form (`WagerSlip`) is
+shared by the slip page and the player's panel, so both apply the same rules.
 
 All routes except `/login` require a valid JWT. Unauthenticated requests redirect to `/login`.
 
