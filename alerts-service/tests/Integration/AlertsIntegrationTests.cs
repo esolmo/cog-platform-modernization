@@ -244,14 +244,11 @@ public class AlertsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public string ConnectionString => GetTestConnectionString();
 
-    private string GetTestConnectionString()
-    {
-        var builder = new SqlConnectionStringBuilder(_sql.GetConnectionString())
-        {
-            InitialCatalog = "AlertsServiceTest"
-        };
-        return builder.ConnectionString;
-    }
+    private string GetTestConnectionString() => ConnectionStringFor("AlertsServiceTest");
+
+    /// <summary>A connection string to another database on the same SQL Server container.</summary>
+    public string ConnectionStringFor(string database) =>
+        new SqlConnectionStringBuilder(_sql.GetConnectionString()) { InitialCatalog = database }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

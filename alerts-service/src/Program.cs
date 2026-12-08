@@ -56,9 +56,7 @@ try
     builder.Services.AddDbContext<AlertsDbContext>(options =>
         options.UseSqlServer(
             builder.Configuration.GetConnectionString("DefaultConnection"),
-            sql => sql.EnableRetryOnFailure(maxRetryCount: 5))
-        .ConfigureWarnings(w =>
-            w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
+            sql => sql.EnableRetryOnFailure(maxRetryCount: 5)));
 
     // Hub clients pass the JWT as ?access_token= (browsers cannot set headers on WebSockets).
     builder.Services.AddCogJwtAuthentication(builder.Configuration, builder.Environment, signalRHubPathPrefix: "/hubs");

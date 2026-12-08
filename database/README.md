@@ -10,7 +10,8 @@ database/
 │   ├── accounts-service/
 │   │   └── 001_InitialCreate.sql   — Agents, Customers, Limits, Transactions, FreePlays
 │   ├── alerts-service/
-│   │   └── 001_InitialCreate.sql   — AlertTickets, AlertAttributes, AgentVipSettings
+│   │   ├── 001_InitialCreate.sql   — alert tickets, legs and attributes, VIP settings and customers (generated from the EF migration)
+│   │   └── 002_AddVipEmailSentAt.sql — when each VIP alert's e-mail was sent
 │   ├── admin-service/
 │   │   ├── 001_InitialCreate.sql   — SystemConfigurations, AuditLogs
 │   │   ├── 002_RetireUserAndRoleTables.sql — moves the user/role tables to admin_backup
@@ -45,11 +46,11 @@ Each migration script is **idempotent** — safe to re-run. Scripts check for ta
 -- 1. Create databases (once)
 CREATE DATABASE CogAuth;
 CREATE DATABASE CogAccounts;
-CREATE DATABASE CogAlerts;
 CREATE DATABASE CogAdmin;
 CREATE DATABASE CogLottery;
 CREATE DATABASE COGDB_Betting;
 CREATE DATABASE COGDB_Casino;
+CREATE DATABASE COGDB_Alerts;   -- the name alerts-service is configured with
 
 -- 2. Run per-service migrations
 USE CogAuth;       EXEC sp_executesql N'...'; -- or run file via sqlcmd
@@ -105,6 +106,12 @@ sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Casino -b -I \
   -i migrations/casino-service/001_InitialCreate.sql
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Casino -b -I \
   -i migrations/casino-service/002_FilterUnnumberedDocumentNumber.sql
+
+# Alerts service schema (generated from its EF migrations; -I is required)
+sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Alerts -b -I \
+  -i migrations/alerts-service/001_InitialCreate.sql
+sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Alerts -b -I \
+  -i migrations/alerts-service/002_AddVipEmailSentAt.sql
 ```
 
 ## EF Core Migrations (in-app)

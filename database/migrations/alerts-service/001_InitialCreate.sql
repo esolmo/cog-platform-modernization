@@ -1,95 +1,196 @@
 -- =============================================================================
--- alerts-service: Initial Schema
+-- alerts-service: initial schema (AlertTickets, AlertAttributes, AlertDetails,
+-- AlertDetailAttributes, AgentVipSettings, AgentVipCustomers)
 -- Replaces: InstantAction/ac/app.js (Node.js Socket.IO) + COGLib/ActionAlert/
--- Run order: 001
+-- Generated with `dotnet ef migrations script 0 20260409120000_InitialCreate --idempotent`:
+-- the same change as the EF migration, and it records itself in __EFMigrationsHistory,
+-- so the service's own migrations treat it as applied.
+-- Run order: 001. Idempotent. Run with sqlcmd -b -I (QUOTED_IDENTIFIER on).
 -- =============================================================================
-SET NOCOUNT ON;
+IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
+BEGIN
+    CREATE TABLE [__EFMigrationsHistory] (
+        [MigrationId] nvarchar(150) NOT NULL,
+        [ProductVersion] nvarchar(32) NOT NULL,
+        CONSTRAINT [PK___EFMigrationsHistory] PRIMARY KEY ([MigrationId])
+    );
+END;
 GO
 
--- ─── Alert Tickets ────────────────────────────────────────────────────────────
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [AgentVipSettings] (
+        [Id] int NOT NULL IDENTITY,
+        [AgentId] int NOT NULL,
+        [NotificationEmail] nvarchar(200) NOT NULL,
+        [UpdatedAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_AgentVipSettings] PRIMARY KEY ([Id])
+    );
+END;
 
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'AlertTickets')
-CREATE TABLE AlertTickets (
-    Id              BIGINT         NOT NULL IDENTITY PRIMARY KEY,
-    WagerNumber     NVARCHAR(100)  NOT NULL,
-    CustomerId      INT            NOT NULL,
-    AgentId         INT            NOT NULL,
-    AlertType       INT            NOT NULL,   -- 1=Wager,2=Parlay,3=Teaser,4=Casino,6=Horse,7=Lottery,13=Contest
-    WagerType       INT            NOT NULL,
-    Amount          DECIMAL(18,2)  NOT NULL,
-    IsSharp         BIT            NOT NULL DEFAULT 0,
-    IsSquare        BIT            NOT NULL DEFAULT 0,
-    ExpiresAt       DATETIME2      NULL,
-    IsUnalerted     BIT            NOT NULL DEFAULT 0,
-    UnalertedAt     DATETIME2      NULL,
-    CreatedAt       DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME()
-);
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [AlertTickets] (
+        [Id] int NOT NULL IDENTITY,
+        [WagerNumber] int NOT NULL,
+        [AgentId] int NOT NULL,
+        [CustomerId] int NOT NULL,
+        [CustomerLoginName] nvarchar(20) NOT NULL,
+        [InetWagerNumber] nvarchar(50) NOT NULL,
+        [WagerType] int NOT NULL,
+        [AlertType] int NOT NULL,
+        [Amount] decimal(18,2) NOT NULL,
+        [Description] nvarchar(500) NOT NULL,
+        [IsVipAlert] bit NOT NULL,
+        [VipAgentId] int NOT NULL,
+        [IsSharpAction] bit NOT NULL,
+        [IsSquareAction] bit NOT NULL,
+        [InsertedAt] datetime2 NOT NULL,
+        [ExpiresAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_AlertTickets] PRIMARY KEY ([Id])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [AgentVipCustomers] (
+        [Id] int NOT NULL IDENTITY,
+        [AgentVipSettingsId] int NOT NULL,
+        [CustomerId] int NOT NULL,
+        [CustomerLoginName] nvarchar(20) NOT NULL,
+        CONSTRAINT [PK_AgentVipCustomers] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_AgentVipCustomers_AgentVipSettings_AgentVipSettingsId] FOREIGN KEY ([AgentVipSettingsId]) REFERENCES [AgentVipSettings] ([Id]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [AlertAttributes] (
+        [Id] int NOT NULL IDENTITY,
+        [AlertTicketId] int NOT NULL,
+        [Name] nvarchar(100) NOT NULL,
+        [Value] nvarchar(500) NOT NULL,
+        CONSTRAINT [PK_AlertAttributes] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_AlertAttributes_AlertTickets_AlertTicketId] FOREIGN KEY ([AlertTicketId]) REFERENCES [AlertTickets] ([Id]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [AlertDetails] (
+        [Id] int NOT NULL IDENTITY,
+        [AlertTicketId] int NOT NULL,
+        [Description] nvarchar(500) NOT NULL,
+        [SportKey] nvarchar(50) NOT NULL,
+        CONSTRAINT [PK_AlertDetails] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_AlertDetails_AlertTickets_AlertTicketId] FOREIGN KEY ([AlertTicketId]) REFERENCES [AlertTickets] ([Id]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE TABLE [AlertDetailAttributes] (
+        [Id] int NOT NULL IDENTITY,
+        [AlertDetailId] int NOT NULL,
+        [Name] nvarchar(100) NOT NULL,
+        [Value] nvarchar(500) NOT NULL,
+        CONSTRAINT [PK_AlertDetailAttributes] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_AlertDetailAttributes_AlertDetails_AlertDetailId] FOREIGN KEY ([AlertDetailId]) REFERENCES [AlertDetails] ([Id]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_AgentVipCustomers_AgentVipSettingsId] ON [AgentVipCustomers] ([AgentVipSettingsId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE UNIQUE INDEX [IX_AgentVipSettings_AgentId] ON [AgentVipSettings] ([AgentId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_AlertAttributes_AlertTicketId] ON [AlertAttributes] ([AlertTicketId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_AlertDetailAttributes_AlertDetailId] ON [AlertDetailAttributes] ([AlertDetailId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_AlertDetails_AlertTicketId] ON [AlertDetails] ([AlertTicketId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_AlertTickets_AgentId] ON [AlertTickets] ([AgentId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_AlertTickets_ExpiresAt] ON [AlertTickets] ([ExpiresAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    CREATE INDEX [IX_AlertTickets_InsertedAt] ON [AlertTickets] ([InsertedAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260409120000_InitialCreate'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20260409120000_InitialCreate', N'10.0.15');
+END;
+
+COMMIT;
 GO
 
--- ─── Alert Attributes ─────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'AlertAttributes')
-CREATE TABLE AlertAttributes (
-    Id          INT            NOT NULL IDENTITY PRIMARY KEY,
-    TicketId    BIGINT         NOT NULL,
-    Name        NVARCHAR(100)  NOT NULL,
-    Value       NVARCHAR(500)  NULL,
-    CONSTRAINT FK_AlertAttributes_Ticket FOREIGN KEY (TicketId) REFERENCES AlertTickets(Id) ON DELETE CASCADE
-);
-GO
-
--- ─── Alert Details ────────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'AlertDetails')
-CREATE TABLE AlertDetails (
-    Id          INT            NOT NULL IDENTITY PRIMARY KEY,
-    TicketId    BIGINT         NOT NULL,
-    SportCode   NVARCHAR(10)   NULL,
-    GameId      INT            NULL,
-    Description NVARCHAR(500)  NULL,
-    Line        NVARCHAR(100)  NULL,
-    Odds        DECIMAL(10,4)  NULL,
-    CONSTRAINT FK_AlertDetails_Ticket FOREIGN KEY (TicketId) REFERENCES AlertTickets(Id) ON DELETE CASCADE
-);
-GO
-
--- ─── Alert Detail Attributes ──────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'AlertDetailAttributes')
-CREATE TABLE AlertDetailAttributes (
-    Id          INT            NOT NULL IDENTITY PRIMARY KEY,
-    DetailId    INT            NOT NULL,
-    Name        NVARCHAR(100)  NOT NULL,
-    Value       NVARCHAR(500)  NULL,
-    CONSTRAINT FK_AlertDetailAttributes_Detail FOREIGN KEY (DetailId) REFERENCES AlertDetails(Id) ON DELETE CASCADE
-);
-GO
-
--- ─── Agent VIP Settings ───────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'AgentVipSettings')
-CREATE TABLE AgentVipSettings (
-    Id                  INT            NOT NULL IDENTITY PRIMARY KEY,
-    AgentId             INT            NOT NULL UNIQUE,
-    NotificationEmail   NVARCHAR(200)  NULL,
-    MinimumAlertAmount  DECIMAL(18,2)  NOT NULL DEFAULT 0,
-    IsEnabled           BIT            NOT NULL DEFAULT 1,
-    CreatedAt           DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME(),
-    UpdatedAt           DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME()
-);
-GO
-
--- ─── Indexes ──────────────────────────────────────────────────────────────────
-
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AlertTickets_AgentId_CreatedAt')
-    CREATE INDEX IX_AlertTickets_AgentId_CreatedAt ON AlertTickets(AgentId, CreatedAt DESC);
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AlertTickets_AlertType')
-    CREATE INDEX IX_AlertTickets_AlertType ON AlertTickets(AlertType);
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AlertTickets_ExpiresAt')
-    CREATE INDEX IX_AlertTickets_ExpiresAt ON AlertTickets(ExpiresAt) WHERE ExpiresAt IS NOT NULL;
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AlertTickets_WagerNumber')
-    CREATE INDEX IX_AlertTickets_WagerNumber ON AlertTickets(WagerNumber);
-GO
