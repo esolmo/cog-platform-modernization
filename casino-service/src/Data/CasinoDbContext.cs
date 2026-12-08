@@ -26,7 +26,9 @@ public class CasinoDbContext(DbContextOptions<CasinoDbContext> options) : DbCont
         {
             b.ToTable("CasinoTransactions");
             b.HasKey(t => t.Id);
-            b.HasIndex(t => t.DocumentNumber).IsUnique();
+            // A new transfer is saved with DocumentNumber 0 and gets its number (its id) in a second
+            // save, so 0 must not count: two transfers starting together would otherwise collide.
+            b.HasIndex(t => t.DocumentNumber).IsUnique().HasFilter("[DocumentNumber] <> 0");
             b.HasIndex(t => t.CasinoPlayerId);
             b.Property(t => t.Amount).HasPrecision(18, 2);
             b.Property(t => t.TransferReference).HasMaxLength(100);

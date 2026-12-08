@@ -40,9 +40,7 @@ try
     builder.Services.AddDbContext<CasinoDbContext>(opts =>
         opts.UseSqlServer(
             builder.Configuration.GetConnectionString("DefaultConnection"),
-            sql => sql.EnableRetryOnFailure(3))
-        .ConfigureWarnings(w =>
-            w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
+            sql => sql.EnableRetryOnFailure(3)));
 
     // ── HTTP clients ───────────────────────────────────────────────────────
     builder.Services.AddHttpClient<ILiveDealerClient, LiveDealerXmlClient>(c =>

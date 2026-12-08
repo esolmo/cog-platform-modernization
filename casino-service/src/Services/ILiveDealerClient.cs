@@ -1,5 +1,11 @@
 namespace CasinoService.Services;
 
+public static class LiveDealerErrorCodes
+{
+    /// <summary>No usable answer (network error, timeout, bad HTTP status or malformed XML): the outcome is unknown.</summary>
+    public const string NoResponse = "NO_RESPONSE";
+}
+
 public record LiveDealerPlayerResult(
     bool Success,
     string? CustId,
