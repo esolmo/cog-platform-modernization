@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { CasinoLobbyPage } from '../CasinoLobbyPage'
 import { casinoApi } from '@/api/casinoApi'
-import type { CasinoSession, CasinoBalance, TransferResult } from '@/types/casino'
+import type { CasinoSession, CasinoBalance, TransferOutcome, TransferResult } from '@/types/casino'
 
 function makeClient(): QueryClient {
   // retryDelay 0: the page's own retry policy (no retry on 404, two otherwise) runs without waiting.
@@ -51,6 +51,7 @@ const mockBalance: CasinoBalance = {
 }
 
 const transferred: TransferResult = { success: true, availableBalance: 900, casinoBalance: 350 }
+const completed = (result: TransferResult): TransferOutcome => ({ status: 'completed', result })
 
 function loaded(session: CasinoSession = mockSession): void {
   vi.spyOn(casinoApi, 'getSession').mockResolvedValue(session)
@@ -143,7 +144,7 @@ describe('CasinoLobbyPage', () => {
 
   it('deposits, closes the dialog and reports the new balances', async () => {
     loaded()
-    const deposit = vi.spyOn(casinoApi, 'deposit').mockResolvedValue(transferred)
+    const deposit = vi.spyOn(casinoApi, 'deposit').mockResolvedValue(completed(transferred))
     renderPage()
 
     await openTransfer('Deposit to Casino')
@@ -156,7 +157,7 @@ describe('CasinoLobbyPage', () => {
 
   it('withdraws through the withdraw endpoint', async () => {
     loaded()
-    const withdraw = vi.spyOn(casinoApi, 'withdraw').mockResolvedValue(transferred)
+    const withdraw = vi.spyOn(casinoApi, 'withdraw').mockResolvedValue(completed(transferred))
     const deposit = vi.spyOn(casinoApi, 'deposit')
     renderPage()
 
@@ -181,7 +182,7 @@ describe('CasinoLobbyPage', () => {
 
   it("keeps the dialog open with the provider's reason when the transfer is declined", async () => {
     loaded()
-    vi.spyOn(casinoApi, 'deposit').mockResolvedValue({ ...transferred, success: false, errorMessage: 'Daily limit reached' })
+    vi.spyOn(casinoApi, 'deposit').mockResolvedValue(completed({ ...transferred, success: false, errorMessage: 'Daily limit reached' }))
     renderPage()
 
     await openTransfer('Deposit to Casino')
@@ -191,9 +192,31 @@ describe('CasinoLobbyPage', () => {
     expect(screen.getByLabelText('Amount (USD)')).toBeInTheDocument()
   })
 
+  it.each([['deposit', 'Deposit to Casino', 'Deposit'], ['withdraw', 'Withdraw from Casino', 'Withdraw']] as const)(
+    'a %s still in flight closes the dialog and keeps the notice up until dismissed',
+    async (kind, opener, action) => {
+      loaded()
+      const call = vi.spyOn(casinoApi, kind).mockResolvedValue({ status: 'pending', message: 'Still being confirmed.' })
+      renderPage()
+
+      await openTransfer(opener)
+      await submitAmount('40', action)
+
+      const notice = await screen.findByRole('status')
+      expect(notice).toHaveTextContent('Still being confirmed.')
+      expect(call).toHaveBeenCalledTimes(1)
+      expect(screen.queryByLabelText('Amount (USD)')).not.toBeInTheDocument()
+      expect(screen.queryByText(/Transfer complete/)).not.toBeInTheDocument()
+      await waitFor(() => expect(casinoApi.getBalance).toHaveBeenCalledTimes(2))
+
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    }
+  )
+
   it('says the transfer failed when a decline gives no reason', async () => {
     loaded()
-    vi.spyOn(casinoApi, 'deposit').mockResolvedValue({ ...transferred, success: false })
+    vi.spyOn(casinoApi, 'deposit').mockResolvedValue(completed({ ...transferred, success: false }))
     renderPage()
 
     await openTransfer('Deposit to Casino')

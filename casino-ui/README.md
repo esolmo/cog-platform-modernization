@@ -77,10 +77,11 @@ The tests cover the happy path and the edge cases and failures:
   - any other session failure is retried twice, then reported;
   - deposits and withdrawals; amounts that are empty, zero or negative are refused;
   - a declined transfer, with or without a reason;
+  - a transfer still in flight (202 from casino-service): the dialog closes and an amber notice with the service's message stays until dismissed, so the transfer is not retried;
   - service, ProblemDetails and network errors;
   - pending state; closing the dialog.
 - **LoginPage and SetupPage:** the service's reason or a generic message; a missing customer id; trimmed nicknames; pending state.
-- **`casinoApi.test.ts`:** the client through a fake transport, covering the bearer token and every endpoint's method, URL and body.
+- **`casinoApi.test.ts`:** the client through a fake transport, covering the bearer token and every endpoint's method, URL and body, and a 202 transfer read as pending.
 - **`appRoutes.test.tsx`:** anonymous redirects, `/` and unknown paths, the layout's active link and sign-out.
 
 ---
