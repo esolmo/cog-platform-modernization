@@ -46,33 +46,58 @@ customer's `Wagers.Read`); those never widen their hierarchy: only Employee toke
 
 ### Customers
 
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| `GET` | `/api/customers` | Bearer | List customers for the authenticated agent (paginated) |
-| `POST` | `/api/customers` | Bearer | Create a new customer |
-| `GET` | `/api/customers/{id}` | Bearer | Get customer with balance and limits |
-| `PATCH` | `/api/customers/{id}` | Bearer | Update customer profile (partial) |
-| `DELETE` | `/api/customers/{id}` | Bearer | Deactivate customer (soft delete) |
+Every `{id}` route checks the caller's reach first (403 outside it). Writes need a manage policy.
+
+| Method | Route | Description |
+|---|---|---|
+| `GET` | `/api/customers?search=&page=&pageSize=` | Search by login or alternate login, limited to the caller's hierarchy |
+| `POST` | `/api/customers` | Create a customer under an agent in the caller's tree |
+| `GET` | `/api/customers/{id}` | Customer with balance summary and hard credit limit |
+| `GET` | `/api/customers/by-login/{loginName}` | Same, by login (404 also when it is outside the caller's reach) |
+| `GET` | `/api/customers/by-agent/{agentId}` | An agent's own customers (paginated) |
+| `PUT` | `/api/customers/{id}` | Update profile fields (only the fields sent) |
+| `PUT` | `/api/customers/{id}/credit-limits` | Credit, wager and hard credit limits (capped by the agent maximum) |
+| `POST` | `/api/customers/{id}/suspend` · `/activate` | Suspend / reactivate |
+| `GET` `PUT` | `/api/customers/{id}/permissions` | Product permissions (created from defaults if missing) |
+| `GET` `PUT` | `/api/customers/{id}/wager-limits` · `/casino-limits` | Wager and casino limits (a PUT changes only the fields sent) |
+| `PUT` | `/api/customers/{id}/settle-figure` | Settle figure |
+| `POST` | `/api/customers/{id}/agent` | Move to another agent (both ends must be in the caller's tree) |
+| `GET` `POST` | `/api/customers/{id}/free-play` | Free-play history / award |
+| `GET` `POST` | `/api/customers/{id}/comments` | Comments (customers see only those marked visible to them) |
+| `POST` | `/api/customers/batch-transactions` | Credit/debit many customers: all lines are checked first, one bad line changes nothing |
 
 ### Transactions
 
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| `GET` | `/api/transactions/{customerId}` | Bearer | List transactions for a customer (paginated) |
-| `POST` | `/api/transactions` | Bearer | Post a new transaction (credit or debit) |
+| Method | Route | Description |
+|---|---|---|
+| `POST` | `/api/transactions` | Post a credit or debit (the caller's role decides which kinds) |
+| `POST` | `/api/transactions/batch` | 1–200 lines, each reported separately; `stopOnFirstError` optional |
+| `GET` | `/api/transactions/{id}` | One transaction (404 also when it is outside the caller's reach) |
+| `GET` | `/api/transactions/by-customer/{customerId}` | A customer's transactions, newest first (paginated) |
+| `POST` | `/api/transactions/{id}/verify` | Mark verified (409 if already verified) |
 
 ### Balances
 
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| `GET` | `/api/customers/{id}/balance` | Bearer | Get current balance summary |
+| Method | Route | Description |
+|---|---|---|
+| `GET` | `/api/customers/{id}/balance` | Credit limit, current balance and available credit |
 
 ### Agents
 
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| `GET` | `/api/agents` | Bearer | Get agent hierarchy (sub-agents) |
-| `GET` | `/api/agents/{id}/customers` | Bearer | Get customers for a specific agent |
+| Method | Route | Description |
+|---|---|---|
+| `GET` | `/api/agents` | Active agents in the caller's tree |
+| `POST` | `/api/agents` | Create an agent (top-level needs Admin or `Agents.Manage`); provisions its auth login |
+| `GET` `PUT` | `/api/agents/{id}` | Read / update (only the fields sent) |
+| `GET` | `/api/agents/{id}/sub-agents` · `/hierarchy` · `/all-sub-agent-ids` | Direct children, full tree, every id in the subtree |
+| `PUT` | `/api/agents/{id}/credit-limits` | Credit and wager maximums (capped by the parent's) |
+| `POST` | `/api/agents/{id}/move` | New parent; never into its own subtree (`CIRCULAR_HIERARCHY`) |
+| `POST` | `/api/agents/{id}/deactivate` | Refused while it has active customers or sub-agents (409) |
+| `GET` | `/api/agents/position-summary` · `/{id}/position` | Balance totals per agent |
+| `GET` | `/api/agents/{id}/figures?from=&to=` | Per-customer credits, debits, casino and free play (default: Monday to today) |
+| `GET` | `/api/agents/{id}/makeup` | Current makeup (carried loss) |
+| `GET` | `/api/agents/{id}/distribution?weeksBack=` · `/distribution/{weekEnding}` | Settlement history / one week |
+| `POST` | `/api/agents/{id}/distribution/{weekEnding}/calculate` · `/confirm` | Calculate (repeatable until confirmed) and confirm a week |
 
 ### Health
 
@@ -219,22 +244,37 @@ To test protected endpoints:
 
 ## Testing
 
-### Unit tests
+526 tests. Run from `modernization/`:
+
 ```bash
-dotnet test tests/ --filter "Category!=Integration"
+# Unit tests only (no Docker)
+dotnet test accounts-service/AccountsService.sln --filter "FullyQualifiedName!~Integration"
+# Everything, including integration tests (Testcontainers starts SQL Server 2022)
+dotnet test accounts-service/AccountsService.sln
 ```
 
-### Integration tests (requires Docker)
+**Coverage gate.** CI fails below 90% line or branch coverage. The numbers leave out the shared
+libraries, EF migrations and generated code (see `coverage.runsettings`). To check locally:
+
 ```bash
-dotnet test tests/
+dotnet test accounts-service/AccountsService.sln --settings coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
+python3 scripts/check-coverage.py "coverage/**/coverage.cobertura.xml"
 ```
 
-Key integration test coverage:
-- Get customer — found / not found
-- Get balance — returns credit limit and current balance
-- Create customer — valid, duplicate login name (409)
-- Post transaction — deposit updates balance correctly
-- Get customers scoped to agent — no cross-agent data leakage
+What the suites cover, beyond the happy paths:
+- **Access:** every `{id}` route refuses callers outside their hierarchy before the service is called; look-ups by login or transaction id answer 404 alike for missing and foreign records.
+- **Settlement:**
+  - the week window (first and last instant, sub-agents' customers, other trees left out);
+  - each commission type, makeup carried and paid off, a week that exactly clears it;
+  - recalculation in place, confirm once, history order and limit.
+- **Agents:** circular moves (self, child, grandchild), deactivation guards, credit maximums at and above the parent's.
+- **Money paths:**
+  - batch transactions are all-or-nothing on bad lines;
+  - balance writes retry when another writer wins (and give up after the retry limit, without retrying other errors);
+  - ledger validation at and past every limit, replays, reference reuse, hold states.
+- **Races on SQL Server's unique indexes** (`ConcurrencyRaceIntegrationTests`): the same login, ledger reference or settlement week inserted by another request mid-flight.
+- **Validation:** limits, free play, comments, settle figure, reassignment and batch bodies are refused with a 400 (negative amounts, more than 2 decimals, text longer than its column) instead of being stored or failing in SQL.
+- **Controllers:** every error code mapped to its status.
 
 ---
 

@@ -202,6 +202,18 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
 
     // ─── Wager limits ─────────────────────────────────────────────────────────
 
+    [HttpGet("{id:int}/wager-limits")]
+    public async Task<IActionResult> GetWagerLimits(int id, CancellationToken ct)
+    {
+        if (!await CanAccessCustomerAsync(id, ct)) return Forbid();
+
+        var result = await customerService.GetWagerLimitsAsync(id, ct);
+        if (!result.IsSuccess)
+            return NotFound(new { result.Error, result.ErrorCode });
+
+        return Ok(result.Value);
+    }
+
     [HttpPut("{id:int}/wager-limits")]
     [Authorize(Policy = AccountsPolicies.ManageCustomers)]
     public async Task<IActionResult> UpdateWagerLimits(
@@ -217,6 +229,18 @@ public class CustomersController(ICustomerService customerService, IAccountAcces
     }
 
     // ─── Casino limits ────────────────────────────────────────────────────────
+
+    [HttpGet("{id:int}/casino-limits")]
+    public async Task<IActionResult> GetCasinoLimits(int id, CancellationToken ct)
+    {
+        if (!await CanAccessCustomerAsync(id, ct)) return Forbid();
+
+        var result = await customerService.GetCasinoLimitsAsync(id, ct);
+        if (!result.IsSuccess)
+            return NotFound(new { result.Error, result.ErrorCode });
+
+        return Ok(result.Value);
+    }
 
     [HttpPut("{id:int}/casino-limits")]
     [Authorize(Policy = AccountsPolicies.ManageCustomers)]
