@@ -191,4 +191,15 @@ public sealed class SystemConfigServiceTests : IDisposable
         creates.TotalCount.Should().Be(3);
         byUser.Items.Should().OnlyContain(a => a.UserId == 1);
     }
+
+    [Fact]
+    public async Task OlderRows_WithoutADescriptionOrAnAddress_ReadAsBlank()
+    {
+        _db.SystemConfigurations.Add(new SystemConfiguration { Key = "legacy.key", Value = "v", Category = "General", Description = null });
+        _db.AuditLogs.Add(new AuditLog { Username = "u", Action = "config.upsert", EntityType = "SystemConfiguration", EntityId = "legacy.key", IpAddress = null });
+        await _db.SaveChangesAsync();
+
+        (await _sut.GetAsync("legacy.key"))!.Description.Should().BeEmpty();
+        (await _sut.GetAuditLogsAsync(1, 10)).Items.Single().IpAddress.Should().BeEmpty();
+    }
 }

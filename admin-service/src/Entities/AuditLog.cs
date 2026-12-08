@@ -14,6 +14,7 @@ public class AuditLog
     public string EntityId { get; set; } = string.Empty;
     public string? OldValues { get; set; }  // JSON snapshot before change
     public string? NewValues { get; set; }  // JSON snapshot after change
-    public string IpAddress { get; set; } = string.Empty;
+    /// <summary>Null on rows written before the address was recorded.</summary>
+    public string? IpAddress { get; set; }
     public DateTime OccurredAt { get; set; } = DateTime.UtcNow;
 }

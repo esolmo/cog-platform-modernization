@@ -170,7 +170,7 @@ To test protected endpoints:
 
 ## Testing
 
-189 tests. Run from `modernization/`:
+190 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -213,6 +213,7 @@ What the suites cover, beyond the happy paths:
   - CORS allows only the configured origins;
   - the auth-service client's address and timeout.
 - **Migrations** (integration): moving the user and role tables to auth-service, with roll-back and the backup tables.
+- **Model and migrations:** the EF model is exactly the schema the migrations build (`MigrationSnapshotTests`), so start-up no longer ignores `PendingModelChangesWarning`. Older rows without a setting description or an audit IP address read as blank.
 
 ---
 

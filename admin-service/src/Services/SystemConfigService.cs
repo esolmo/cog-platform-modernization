@@ -118,7 +118,7 @@ public class SystemConfigService(
         return new AuditLogPagedResult(
             items.Select(a => new AuditLogDto(
                 a.Id, a.UserId, a.Username, a.Action, a.EntityType, a.EntityId,
-                a.OldValues, a.NewValues, a.IpAddress, a.OccurredAt))
+                a.OldValues, a.NewValues, a.IpAddress ?? string.Empty, a.OccurredAt))
             .ToList()
             .AsReadOnly(),
             total, page, pageSize, totalPages);
@@ -128,5 +128,5 @@ public class SystemConfigService(
     public const string EncryptedMask = "[ENCRYPTED]";
 
     private static SystemConfigDto MapToDto(SystemConfiguration c) =>
-        new(c.Id, c.Key, c.IsEncrypted ? EncryptedMask : c.Value, c.Category, c.Description, c.IsEncrypted, c.UpdatedAt);
+        new(c.Id, c.Key, c.IsEncrypted ? EncryptedMask : c.Value, c.Category, c.Description ?? string.Empty, c.IsEncrypted, c.UpdatedAt);
 }
