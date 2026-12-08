@@ -28,13 +28,13 @@ describe('App routes', () => {
   it('sends a visitor without a token to the sign-in page', () => {
     renderApp('/transactions');
     expect(screen.getByRole('heading', { name: 'COG Reports' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Login')).toBeInTheDocument();
+    expect(screen.getByLabelText('Username')).toBeInTheDocument();
   });
 
   it('treats an expired token as signed out', () => {
     saveToken(fakeToken(SUPERVISOR_CLAIMS, -60));
     renderApp('/wagers');
-    expect(screen.getByLabelText('Login')).toBeInTheDocument();
+    expect(screen.getByLabelText('Username')).toBeInTheDocument();
   });
 
   it('opens wager activity from / and from an unknown path', async () => {
@@ -86,7 +86,7 @@ describe('DashboardLayout', () => {
     renderApp('/wagers');
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
 
-    expect(await screen.findByLabelText('Login')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Username')).toBeInTheDocument();
     expect(readSession()).toBeNull();
   });
 });

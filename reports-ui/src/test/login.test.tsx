@@ -34,7 +34,7 @@ function renderAt(path: string) {
 }
 
 async function signIn(login = 'demomaster', password = 'P@ssw0rd!') {
-  await userEvent.type(screen.getByLabelText('Login'), login);
+  await userEvent.type(screen.getByLabelText('Username'), login);
   await userEvent.type(screen.getByLabelText('Password'), password);
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 }
@@ -122,12 +122,12 @@ describe('sign-in', () => {
     renderAt('/login');
     const button = screen.getByRole('button', { name: 'Sign in' });
     expect(button).toBeDisabled();
-    await userEvent.type(screen.getByLabelText('Login'), '   ');
+    await userEvent.type(screen.getByLabelText('Username'), '   ');
     await userEvent.type(screen.getByLabelText('Password'), 'x');
     expect(button).toBeDisabled();
 
-    await userEvent.clear(screen.getByLabelText('Login'));
-    await userEvent.type(screen.getByLabelText('Login'), '  demomaster  ');
+    await userEvent.clear(screen.getByLabelText('Username'));
+    await userEvent.type(screen.getByLabelText('Username'), '  demomaster  ');
     await userEvent.click(button);
     expect(vi.mocked(axios.post)).toHaveBeenCalledWith('/api/auth/login', { loginName: 'demomaster', password: 'x' });
   });

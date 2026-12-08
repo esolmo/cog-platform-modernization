@@ -4,9 +4,9 @@ import { test, expect, Page } from '@playwright/test'
 
 async function loginAs(page: Page, loginName = 'agent1', password = 'P@ssw0rd!') {
   await page.goto('/login')
-  await page.getByLabel('Login Name').fill(loginName)
+  await page.getByLabel('Username').fill(loginName)
   await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Sign In' }).click()
+  await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).not.toHaveURL('/login', { timeout: 5000 })
 }
 
@@ -16,23 +16,23 @@ test.describe('Login page', () => {
   test('renders all form elements', async ({ page }) => {
     await page.goto('/login')
     await expect(page.getByRole('heading', { name: 'COG Accounts' })).toBeVisible()
-    await expect(page.getByLabel('Login Name')).toBeVisible()
+    await expect(page.getByLabel('Username')).toBeVisible()
     await expect(page.getByLabel('Password')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
   })
 
   test('validates empty submission', async ({ page }) => {
     await page.goto('/login')
-    await page.getByRole('button', { name: 'Sign In' }).click()
+    await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page.getByText('Login name is required')).toBeVisible()
     await expect(page.getByText('Password is required')).toBeVisible()
   })
 
   test('shows error for bad credentials', async ({ page }) => {
     await page.goto('/login')
-    await page.getByLabel('Login Name').fill('nobody')
+    await page.getByLabel('Username').fill('nobody')
     await page.getByLabel('Password').fill('wrongpass')
-    await page.getByRole('button', { name: 'Sign In' }).click()
+    await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page.getByText(/invalid credentials/i)).toBeVisible({ timeout: 5000 })
   })
 
