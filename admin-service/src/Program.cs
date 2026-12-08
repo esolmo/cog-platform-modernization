@@ -56,9 +56,7 @@ try
     builder.Services.AddDbContext<AdminDbContext>(options =>
         options.UseSqlServer(
             builder.Configuration.GetConnectionString("DefaultConnection"),
-            sql => sql.EnableRetryOnFailure(maxRetryCount: 5))
-        .ConfigureWarnings(w =>
-            w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
+            sql => sql.EnableRetryOnFailure(maxRetryCount: 5)));
 
     // Shared JWT setup (review finding #1): no fallback key outside Development, and it
     // registers the service-token handler used to call auth-service below.

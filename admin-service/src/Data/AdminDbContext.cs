@@ -31,6 +31,7 @@ public class AdminDbContext(DbContextOptions<AdminDbContext> options) : DbContex
             b.HasIndex(a => a.UserId);
             b.HasIndex(a => a.OccurredAt);
             b.HasIndex(a => new { a.EntityType, a.EntityId });
+            b.Property(a => a.Username).HasMaxLength(100);
             b.Property(a => a.Action).HasMaxLength(100);
             b.Property(a => a.EntityType).HasMaxLength(100);
             b.Property(a => a.EntityId).HasMaxLength(50);
