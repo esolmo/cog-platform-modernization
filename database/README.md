@@ -8,7 +8,7 @@ database/
 │   ├── auth-service/            (generated from the EF migrations)
 │   │   ├── 001_InitialCreate.sql   — Users, Roles, Permissions, RolePermissions, UserRoles, RefreshTokens; system roles
 │   │   ├── 002_SyncModel.sql       — drops the IsActive defaults
-│   │   ├── 003_SeedAdminUser.sql   — the admin login (Admin123!: change it after deploying)
+│   │   ├── 003_SeedAdminUser.sql   — empty now (no admin login; see auth-service README)
 │   │   ├── 004_RefreshTokenRevocationConcurrency.sql — no schema change; records the migration
 │   │   ├── 005_UserProfileAndSystemRoles.sql — user first and last names, Roles.IsSystemRole
 │   │   └── 006_StaffRoles.sql      — the staff roles admin-service used to have
@@ -85,7 +85,7 @@ USE CogLottery;
 
 ```bash
 # Auth service schema (generated from its EF migrations; -I is required).
-# 003 creates the admin login with the password Admin123!: change it or deactivate the login afterwards.
+# No script creates a login: the first administrator comes from auth-service's BootstrapAdmin:* settings.
 for f in migrations/auth-service/*.sql; do
   sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Auth -b -I -i "$f" || break
 done

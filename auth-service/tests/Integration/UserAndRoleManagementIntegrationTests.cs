@@ -102,7 +102,7 @@ public class UserAndRoleManagementIntegrationTests(AuthApiFactory factory) : IAs
     {
         var admin = await AdminClientAsync();
         var rootId = await InDbAsync(db => db.Users.Where(u => u.LoginName == "root").Select(u => u.Id).SingleAsync());
-        // The SeedAdminUser migration adds another admin; take it out so "root" is the last one.
+        // Take out any other user so "root" is the last admin.
         await InDbAsync(db => db.Users.Where(u => u.Id != rootId).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false)));
 
         var response = await admin.DeleteAsync($"/api/users/{rootId}");
@@ -215,7 +215,7 @@ public class UserAndRoleManagementIntegrationTests(AuthApiFactory factory) : IAs
     {
         await factory.SeedUserAsync("root", Password, UserType.Employee, roleName: RoleNames.Admin);
         await factory.SeedUserAsync("root2", Password, UserType.Employee, roleName: RoleNames.Admin);
-        // Only these two count: deactivate the seeded "admin".
+        // Only these two count: deactivate everyone else.
         await InDbAsync(db => db.Users.Where(u => u.LoginName != "root" && u.LoginName != "root2")
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false)));
         var ids = await InDbAsync(db => db.Users.Where(u => u.LoginName == "root" || u.LoginName == "root2")

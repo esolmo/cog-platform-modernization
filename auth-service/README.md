@@ -215,7 +215,21 @@ To test protected endpoints:
 
 > **Common mistake:** pasting the entire JSON response instead of just the token value causes `invalid_token` errors.
 
-The default seed admin account (`admin` / `Admin123!`) is created by the `SeedAdminUser` migration and assigned the `Admin` role.
+The `admin` / `Admin123!` account (Admin role) exists only in **Development**: start-up creates it there after migrating (`Data/AdminSeeding.cs`). No migration or SQL script creates it; `SeedAdminUser` is now empty.
+
+Outside Development, start-up:
+
+1. deactivates an active `admin` that still has the published password `Admin123!` (a database built by the old migration or script), and revokes its refresh tokens;
+2. creates a first administrator when `BootstrapAdmin:LoginName` and `BootstrapAdmin:Password` are set and no active user holds the Admin role. The password must be at least 12 characters and not `Admin123!`; an existing login name is never taken over.
+
+On EKS both settings come from the optional secret `cog-auth-bootstrap-admin` (keys `login-name`, `password`):
+
+```bash
+kubectl -n cog create secret generic cog-auth-bootstrap-admin   --from-literal=login-name=ops-admin --from-literal=password='<a strong password>'
+kubectl -n cog rollout restart deployment/auth-service
+# after signing in once:
+kubectl -n cog delete secret cog-auth-bootstrap-admin
+```
 
 ### Database schema
 
@@ -223,7 +237,7 @@ In Development the service applies its EF migrations at start-up. Elsewhere, run
 
 - Each script is the idempotent script EF generates for one migration. It records itself in `__EFMigrationsHistory`, so the service treats it as applied.
 - A new migration needs its script: `dotnet ef migrations script <previous> <new> --idempotent`, saved as the next `NNN_<Name>.sql`. A test fails until the script is there and matches.
-- `003_SeedAdminUser.sql` creates the `admin` login with the published password `Admin123!`. Outside development, change its password or deactivate it as soon as the scripts have run.
+- `003_SeedAdminUser.sql` only records the (now empty) `SeedAdminUser` migration; it creates no login. Create the first administrator with `BootstrapAdmin:*` (above).
 - The previous hand-written `001_InitialCreate.sql` built ASP.NET Identity tables (`AspNetUsers` and the rest), not the schema the service uses, and had no roles or EF history. A database built from it can't be used: drop it and build it again from these scripts.
 
 ### Known Issues
