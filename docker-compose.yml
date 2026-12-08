@@ -108,6 +108,8 @@ services:
     environment:
       <<: *service-env
       ConnectionStrings__DefaultConnection: "Server=sql,1433;Database=COGDB_Admin;User ID=sa;Password=YourStrong!Passw0rd;Trust Server Certificate=True"
+      # The committed development key for configuration values marked encrypted (allowed only in Development/Testing).
+      ConfigEncryption__Key: "q0Tn1d8h3Yp2bFzW6m9xKc4vRs7uLe5JgA1oPi0HtDw="
 
   alerts-service:
     <<: *service

@@ -2,6 +2,7 @@ using AdminService.Common;
 using AdminService.Data;
 using AdminService.Entities;
 using AdminService.Models;
+using AdminService.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace AdminService.Services;
@@ -18,6 +19,7 @@ public interface ISystemConfigService
 public class SystemConfigService(
     AdminDbContext db,
     IAuditService auditService,
+    ConfigValueProtector protector,
     ILogger<SystemConfigService> logger) : ISystemConfigService
 {
     public async Task<IReadOnlyList<SystemConfigDto>> GetAllAsync(
@@ -64,7 +66,9 @@ public class SystemConfigService(
         // The editor never sees an encrypted value, so it sends a blank one to keep it.
         var keepsEncryptedValue = storedValueIsEncrypted && request.IsEncrypted && string.IsNullOrEmpty(request.Value);
         if (!keepsEncryptedValue)
-            existing.Value = request.Value;
+            existing.Value = request.IsEncrypted && request.Value.Length > 0
+                ? protector.Protect(request.Key, request.Value)
+                : request.Value;
         existing.Description = request.Description;
         existing.IsEncrypted = request.IsEncrypted;
         existing.UpdatedAt = DateTime.UtcNow;

@@ -54,6 +54,12 @@ spec:
                 secretKeyRef:
                   name: cog-jwt-secret
                   key: secret-key
+            # Encrypts configuration values marked IsEncrypted (terraform/modules/k8s-secrets).
+            - name: ConfigEncryption__Key
+              valueFrom:
+                secretKeyRef:
+                  name: cog-admin-config-key
+                  key: encryption-key
             - name: Jwt__Issuer
               value: cog-auth-service
             - name: Jwt__Audience

@@ -302,7 +302,8 @@ CI builds all eight images on every PR that touches a Dockerfile, a project file
 
 **Cluster prerequisites created by Terraform** (`modules/k8s-secrets`): the `cog` namespace
 (Pod Security Standard `restricted`) and the `cog-jwt-secret` secret, generated once and kept in
-Secrets Manager as `cog-<env>-jwt-secret`. The database secret `cog-db-secret` is still created
+Secrets Manager as `cog-<env>-jwt-secret`, and the `cog-admin-config-key` secret (admin-service's
+key for encrypted settings, kept as `cog-<env>-admin-config-key`). The database secret `cog-db-secret` is still created
 by hand.
 
 **EKS API access.** The API endpoint is private unless you list CIDRs in
