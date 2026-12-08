@@ -3,7 +3,7 @@
 Real-time alert notification service for the COG platform. Broadcasts betting alerts to connected agents via SignalR, with Redis as the pub/sub backplane for horizontal scaling. Replaces the Node.js `InstantAction` service (Socket.IO + Redis).
 
 **Port:** `5040` (http) / `5041` (https)  
-**Database:** `COGDB` (SQL Server, shared schema slice)  
+**Database:** `COGDB_Alerts` (SQL Server)  
 **PubSub:** Redis (SignalR backplane only)
 
 ---
@@ -182,11 +182,20 @@ To test protected endpoints:
 2. Copy **only** the `accessToken` value (the `eyJ...` string — do not include `refreshToken` or surrounding JSON)
 3. Click **Authorize** in Swagger and paste just the token (no `Bearer ` prefix)
 
+### Database schema
+
+In Development the service applies its EF migrations at start-up. A failed migration is logged and the service still starts. Elsewhere, run the scripts in [database/migrations/alerts-service](../database/migrations/alerts-service/) in order with `sqlcmd -b -I` (see [database/README.md](../database/README.md)).
+
+- Each script is the idempotent script EF generates for one migration. It records itself in `__EFMigrationsHistory`, so the service treats it as applied.
+- A new migration needs its script: `dotnet ef migrations script <previous> <new> --idempotent`, saved as the next `NNN_<Name>.sql`. A test fails until the script is there and matches.
+- The previous hand-written `001_InitialCreate.sql` built a different schema (`CreatedAt` instead of `InsertedAt`, no `AgentVipCustomers`, no EF history), which the service could not use. A database built from it has to be dropped and rebuilt from these scripts. Alerts are short-lived (purged a day after they expire), so that loses only the VIP settings, which agents re-enter.
+- The model has no changes outside the migrations, so the service no longer suppresses EF's pending-model-changes warning. A model change without its migration now makes the start-up migration refuse (logged), and the script test fails.
+
 ---
 
 ## Testing
 
-142 tests. Run from `modernization/`:
+145 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -228,6 +237,7 @@ What the suites cover, beyond the happy paths:
 - **SignalR:** group by login type, broadcasts reach only the owning agent and admins.
 - **Purge (SQL Server):** only alerts expired longer than the retention go, with their attributes and legs; a backlog bigger than a batch goes in one purge; no retention, a negative one, nothing to purge. The schedule on a fake clock (once per interval, not at start-up, off at 0) and failures logged without stopping the worker.
 - **Hosting:** Swagger in Development only, a failed start-up migration, CORS origins.
+- **SQL scripts** (SQL Server): one per migration, each what EF generates for it, and run twice on an empty database they leave nothing pending.
 
 ---
 

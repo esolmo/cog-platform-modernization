@@ -49,7 +49,7 @@ jobs:
             betting:  ['betting-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             accounts: ['accounts-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             admin:    ['admin-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
-            alerts:   ['alerts-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
+            alerts:   ['alerts-service/**', 'database/migrations/alerts-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             lottery:  ['lottery-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             reports:  ['reports-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             casino:   ['casino-service/**', 'database/migrations/casino-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
