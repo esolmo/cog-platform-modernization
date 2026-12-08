@@ -35,20 +35,23 @@ interface TransferModalProps {
   type: 'deposit' | 'withdraw'
   onClose: () => void
   onSuccess: (result: TransferResult) => void
+  onPending: (message: string) => void
 }
 
-function TransferModal({ type, onClose, onSuccess }: TransferModalProps): React.ReactElement {
+function TransferModal({ type, onClose, onSuccess, onPending }: TransferModalProps): React.ReactElement {
   const [amount, setAmount] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   const mutation = useMutation({
     mutationFn: (amt: number) =>
       type === 'deposit' ? casinoApi.deposit(amt) : casinoApi.withdraw(amt),
-    onSuccess: (result) => {
-      if (result.success) {
-        onSuccess(result)
+    onSuccess: (outcome) => {
+      if (outcome.status === 'pending') {
+        onPending(outcome.message)
+      } else if (outcome.result.success) {
+        onSuccess(outcome.result)
       } else {
-        setError(result.errorMessage ?? 'Transfer failed.')
+        setError(outcome.result.errorMessage ?? 'Transfer failed.')
       }
     },
     onError: (err: unknown) => setError(apiErrorMessage(err, 'Transfer failed.')),
@@ -138,6 +141,7 @@ export function CasinoLobbyPage(): React.ReactElement {
   const queryClient = useQueryClient()
   const [modal, setModal] = useState<'deposit' | 'withdraw' | null>(null)
   const [flashMessage, setFlashMessage] = useState<string | null>(null)
+  const [pendingMessage, setPendingMessage] = useState<string | null>(null)
 
   const {
     data: session,
@@ -180,6 +184,13 @@ export function CasinoLobbyPage(): React.ReactElement {
     void refetchSession()
   }
 
+  // In flight: support finishes it. Close the dialog so it is not retried, and keep the notice up.
+  const handleTransferPending = (message: string): void => {
+    setModal(null)
+    setPendingMessage(message)
+    void queryClient.invalidateQueries({ queryKey: ['casino-balance'] })
+  }
+
   // Not registered yet: send the player to setup.
   const notRegistered = axios.isAxiosError(sessionError) && sessionError.response?.status === 404
   if (!sessionLoading && notRegistered) return <Navigate to="/setup" replace />
@@ -192,6 +203,15 @@ export function CasinoLobbyPage(): React.ReactElement {
       {flashMessage && (
         <div className="rounded-md bg-green-900/50 border border-green-600 px-4 py-3 text-sm text-green-300">
           {flashMessage}
+        </div>
+      )}
+
+      {pendingMessage && (
+        <div role="status" className="flex items-start justify-between gap-4 rounded-md bg-amber-900/50 border border-amber-600 px-4 py-3 text-sm text-amber-200">
+          <span>{pendingMessage}</span>
+          <button type="button" onClick={() => setPendingMessage(null)} className="text-amber-300 hover:text-amber-100">
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -287,6 +307,7 @@ export function CasinoLobbyPage(): React.ReactElement {
           type={modal}
           onClose={() => setModal(null)}
           onSuccess={handleTransferSuccess}
+          onPending={handleTransferPending}
         />
       )}
     </div>
