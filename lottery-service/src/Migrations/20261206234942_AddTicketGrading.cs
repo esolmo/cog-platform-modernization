@@ -9,8 +9,8 @@ namespace LotteryService.Migrations
     /// <c>ResultPostedBy</c>) and each ticket's outcome (<c>LotteryTickets.Status</c> 0 pending /
     /// 1 won / 2 lost, <c>Payout</c>, <c>GradedAt</c>). The index on <c>DrawingDetailId</c> becomes
     /// <c>(DrawingDetailId, Status)</c> for grading. Every step is guarded, so the migration also
-    /// completes on a database where <c>database/migrations/lottery-service/002_AddTicketGrading.sql</c>
-    /// ran first. Rollback refuses (50041) once a result is posted or a ticket graded: it would
+    /// completes on a database where the earlier hand-written <c>002_AddTicketGrading.sql</c> ran
+    /// first. Rollback refuses (50041) once a result is posted or a ticket graded: it would
     /// forget which tickets were paid.
     /// </summary>
     public partial class AddTicketGrading : Migration
@@ -33,7 +33,7 @@ namespace LotteryService.Migrations
             migrationBuilder.Sql(DownSql);
         }
 
-        /// <summary>The first batch of <c>002_AddTicketGrading.sql</c>.</summary>
+        /// <summary>Adds the columns.</summary>
         internal const string AddColumnsSql = """
             IF COL_LENGTH(N'dbo.DrawingDetails', N'WinningNumbers') IS NULL
                 ALTER TABLE [dbo].[DrawingDetails] ADD [WinningNumbers] nvarchar(4) NULL;
@@ -51,7 +51,7 @@ namespace LotteryService.Migrations
                 ALTER TABLE [dbo].[LotteryTickets] ADD [GradedAt] datetime2 NULL;
             """;
 
-        /// <summary>The second batch of <c>002_AddTicketGrading.sql</c>.</summary>
+        /// <summary>Replaces the index (a separate step: it uses a column added above).</summary>
         internal const string ReplaceIndexSql = """
             IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.LotteryTickets') AND name = N'IX_LotteryTickets_DrawingDetailId_Status')
                 CREATE INDEX [IX_LotteryTickets_DrawingDetailId_Status] ON [dbo].[LotteryTickets] ([DrawingDetailId], [Status]);

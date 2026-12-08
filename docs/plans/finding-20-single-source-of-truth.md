@@ -334,7 +334,6 @@ E2E/seed data. There is no deployed environment: `dotnet-services.yml` deploys o
 
 - Refresh tokens should move to an `HttpOnly` cookie set by auth-service.
 
-- lottery-service still ignores `PendingModelChangesWarning`, which can hide model/snapshot drift
-  like betting-service and admin-service had. Stop ignoring it once a test checks its model.
-  (Alerts, casino and accounts stopped ignoring it with their SQL scripts; admin when its model was
-  aligned with its migrations.)
+- **Done:** no service ignores `PendingModelChangesWarning` any more. Alerts, casino, accounts and
+  lottery stopped with their SQL scripts (a test builds a database from them and checks the model
+  has nothing pending); admin when its model was aligned with its migrations; betting earlier.

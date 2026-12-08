@@ -27,8 +27,12 @@ database/
 │   │   ├── 004_AuditLogUsesAuthIds.sql — the audit log keeps auth-service ids (no foreign key)
 │   │   ├── 005_RetireUserAndRoleTables.sql — moves the user/role tables to admin_backup
 │   │   └── 006_DropAdminBackupTables.sql — drops them one release later (refuses 50034 within 7 days while they hold users)
-│   ├── lottery-service/
-│   │   └── 001_InitialCreate.sql   — LotteryGames, DrawingDetails, Tickets, Picks
+│   ├── lottery-service/         (generated from the EF migrations)
+│   │   ├── 001_InitialCreate.sql   — LotteryGames, DrawingDetails, LotteryTickets, LotteryPickEntries; Pick 3 / Pick 4
+│   │   ├── 002_WidenTicketDescription.sql — LotteryTickets.Description becomes nvarchar(4000)
+│   │   ├── 003_AddTicketGrading.sql — winning numbers, ticket status, payout (rollback refuses 50041)
+│   │   ├── 004_AddResultCorrections.sql — result versions and correction history (rollback refuses 50042)
+│   │   └── 005_AddGamePrizes.sql   — prize multipliers per game (rollback refuses 50043)
 │   ├── casino-service/
 │   │   ├── 001_InitialCreate.sql   — CasinoPlayers, CasinoTransactions (generated from the EF migration)
 │   │   └── 002_FilterUnnumberedDocumentNumber.sql — the DocumentNumber index ignores 0
@@ -51,7 +55,7 @@ database/
 
 ## Running Migrations
 
-Each migration script is **idempotent** — safe to re-run. Scripts check for table/index existence before creating.
+Every migration script is the idempotent script EF generates for one of the service's migrations: it runs only if `__EFMigrationsHistory` doesn't list that migration, then records it, so it is safe to re-run and the service treats it as applied. Run them in order, with `sqlcmd -b -I`. Each service's `SqlScriptsTests` fails if a migration has no script or a script differs from what EF generates; add a new one with `dotnet ef migrations script <previous> <new> --idempotent`, saved as the next `NNN_<Name>.sql`.
 
 ### Development (run in order per service)
 
@@ -98,11 +102,14 @@ for f in migrations/admin-service/*.sql; do
   sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Admin -b -I -i "$f" || break
 done
 
-# etc...
+# Lottery service schema (generated from its EF migrations; -I is required)
+for f in migrations/lottery-service/*.sql; do
+  sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogLottery -b -I -i "$f" || break
+done
 
 # Seed data
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogLottery \
-  -i seed/04_lottery_games.sql
+  -i seed/04_lottery_games.sql   # the scripts already add the games; this adds the drawings
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Admin \
   -i seed/05_system_config_defaults.sql
 
@@ -128,10 +135,7 @@ sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Alerts -b -I \
 
 ## EF Core Migrations (in-app)
 
-Each service also drives its schema via EF Core. The SQL files above are the explicit DDL equivalents — useful for:
-- Schema reviews before deployment
-- Running against existing databases where EF migrations cannot be applied directly
-- Auditing what each service owns
+Each service also drives its schema via EF Core; in Development it applies its migrations at start-up. The SQL files above are the same migrations as scripts, for environments where the service doesn't migrate itself and for reviewing a release's schema changes.
 
 To deploy the EF migrations, generate one idempotent script per service from the release's source, review it, and apply it with `sqlcmd -b -I`. The deploy target needs no source code or EF tool. The script runs as a few large batches, and SQL Server compiles a whole batch before running it, so raw SQL in a migration that uses a column added in the same migration must go through `EXEC(N'...')`; otherwise the script fails on a new database with "Invalid column name" even though the service's own start-up migration works. For example, for admin-service:
 

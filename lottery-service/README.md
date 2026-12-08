@@ -42,10 +42,10 @@ Both return a summary: `ticketsGraded`, `winners`, `totalPaid`, `ticketsAwaiting
 - **Payouts go through accounts-service's ledger** (`CreditAsync`, type `WagerSettlement`) with the reference `lottery:ticket:{id}:payout`. A ticket is marked `Won` only after the credit is accepted; one that is not accepted stays `Pending` and is counted in `ticketsAwaitingPayout`. Grading again retries it, and the ledger applies a reference once, so a retry or two graders at once never pay twice.
 - **Large drawings finish in the background.** A request grades at most `LotteryGrading:MaxTicketsPerRequest` tickets (default 2000) and reports the rest as `ticketsRemaining`. `LotteryGradingWorker` (a hosted service) grades, every `LotteryGrading:WorkerIntervalSeconds` (default 60; 0 turns it off), up to `WorkerDrawingsPerRound` (default 50) drawings that have a result and tickets still to grade or re-grade: those left by the limit, payouts or adjustments the ledger refused, or a crash. Rounds walk the drawings by id and wrap around, so drawings that stay stuck cannot hold back the others. With several replicas each runs a worker; the ledger references keep any overlap from moving money twice (it only repeats work).
 - Ticket responses carry `status` (`Pending`, `Won`, `Lost`), `payout` (0 when lost, null while pending), `gradedAt`, the drawing's `winningNumbers` and the game's `gameType`.
-- Migration `20261206234942_AddTicketGrading` (or `database/migrations/lottery-service/002_AddTicketGrading.sql`) adds the columns; its rollback refuses (50041) once a result is posted or a ticket graded.
+- Migration `20261206234942_AddTicketGrading` (or `database/migrations/lottery-service/003_AddTicketGrading.sql`) adds the columns; its rollback refuses (50041) once a result is posted or a ticket graded.
 - **Prizes are set per game.** Each game has a straight and a boxed prize multiplier (prize per unit staked; a boxed pick's stake is split over its permutations, each paying the boxed multiplier times its share). Both start at 100, the value that was hard-coded. Admin, LotteryManager and staff with Lottery.Manage read them with `GET /api/lottery/games/prizes` and set them with `PUT /api/lottery/games/{id}/prizes` (`{ "straightPrizeMultiplier": 600, "boxedPrizeMultiplier": 100 }`, each 1-10000 with at most 2 decimals; the change and who made it are logged and stored on the game). `GET /api/lottery/games` shows customers both multipliers. A ticket's prize is fixed at purchase: changing the multipliers only affects tickets bought afterwards. The legacy system also allowed per-customer prizes (Parameters table); that is not carried over.
-- Migration `20261207004042_AddGamePrizes` (or `004_AddGamePrizes.sql`) adds the multipliers (default 100) and who changed them; its rollback refuses (50043) once a game's prizes have been changed.
-- Migration `20261207002627_AddResultCorrections` (or `003_AddResultCorrections.sql`) adds `ResultVersion`, `GradedVersion` and the correction history (existing results become version 1); its rollback refuses (50042) once a result has been corrected.
+- Migration `20261207004042_AddGamePrizes` (or `005_AddGamePrizes.sql`) adds the multipliers (default 100) and who changed them; its rollback refuses (50043) once a game's prizes have been changed.
+- Migration `20261207002627_AddResultCorrections` (or `004_AddResultCorrections.sql`) adds `ResultVersion`, `GradedVersion` and the correction history (existing results become version 1); its rollback refuses (50042) once a result has been corrected.
 
 ### Tickets
 
@@ -133,6 +133,15 @@ dotnet run --launch-profile http
 # Listening on http://localhost:5060
 ```
 
+### Database schema
+
+Outside development, run the scripts in [database/migrations/lottery-service](../database/migrations/lottery-service/) in order with `sqlcmd -b -I` against `CogLottery` (see [database/README.md](../database/README.md)).
+
+- Each script is the idempotent script EF generates for one migration. It records itself in `__EFMigrationsHistory`, so the service treats it as applied. The Pick 3 and Pick 4 games come with `001`; `seed/04_lottery_games.sql` then finds them present and adds only drawings.
+- A new migration needs its script: `dotnet ef migrations script <previous> <new> --idempotent`, saved as the next `NNN_<Name>.sql`. A test fails until the script is there and matches.
+- The previous hand-written scripts wrote no EF history and differed from the migrations: `DateToPlay` was `date`, `Description` was limited to 500 characters, there were other indexes and defaults, and no games. A database built from them has to be built again from these scripts. In Development the service still adopts one at `InitialCreate` and migrates it forward, but `DateToPlay`, the indexes and the defaults stay as the old script made them.
+- The model has no changes outside the migrations, so start-up no longer ignores EF's `PendingModelChangesWarning`; a model change without its migration makes the script test fail.
+
 ### Ports
 
 | Profile | URL |
@@ -153,7 +162,7 @@ To test protected endpoints:
 
 ## Testing
 
-163 tests. Run from `modernization/`:
+166 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -191,7 +200,7 @@ What the suites cover, beyond the happy paths:
   - a database built by the T-SQL scripts (InitialCreate's tables, no EF history) is adopted at InitialCreate and migrated forward;
   - a failed start-up migration does not stop the service;
   - CORS allows only configured origins (none by default).
-- **Deploy script:** the idempotent script EF generates builds a new database, and running it again changes nothing (`SqlScriptsTests`).
+- **SQL scripts:** one per migration, each matching what EF generates for it; running them twice on a new database, or the full idempotent script EF generates, leaves nothing to migrate (`SqlScriptsTests`).
 
 ---
 

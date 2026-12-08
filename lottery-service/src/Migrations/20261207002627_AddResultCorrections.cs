@@ -9,8 +9,7 @@ namespace LotteryService.Migrations
     /// correction), <c>LotteryTickets.GradedVersion</c> (the version a ticket's grading reflects)
     /// and the <c>DrawingResultCorrections</c> history. Existing results become version 1 and graded
     /// tickets graded under it. Every step is guarded, so the migration also completes on a
-    /// database where <c>database/migrations/lottery-service/003_AddResultCorrections.sql</c> ran
-    /// first. Rollback refuses (50042) once a result has been corrected.
+    /// database where the earlier hand-written <c>003_AddResultCorrections.sql</c> ran first. Rollback refuses (50042) once a result has been corrected.
     /// </summary>
     public partial class AddResultCorrections : Migration
     {
@@ -42,7 +41,7 @@ namespace LotteryService.Migrations
                 """);
         }
 
-        /// <summary>The first batch of <c>003_AddResultCorrections.sql</c>.</summary>
+        /// <summary>Adds the version columns.</summary>
         internal const string AddColumnsSql = """
             IF COL_LENGTH(N'dbo.DrawingDetails', N'ResultVersion') IS NULL
                 ALTER TABLE [dbo].[DrawingDetails]
@@ -52,7 +51,7 @@ namespace LotteryService.Migrations
                     ADD [GradedVersion] int NOT NULL CONSTRAINT [DF_LotteryTickets_GradedVersion] DEFAULT (0);
             """;
 
-        /// <summary>The second batch of <c>003_AddResultCorrections.sql</c>, its backfill as dynamic SQL.</summary>
+        /// <summary>Backfills the versions (as dynamic SQL) and creates the correction history.</summary>
         internal const string BackfillAndHistorySql = """
             EXEC(N'
             UPDATE [dbo].[DrawingDetails] SET [ResultVersion] = 1

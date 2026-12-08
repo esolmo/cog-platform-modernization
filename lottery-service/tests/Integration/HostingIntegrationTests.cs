@@ -12,7 +12,7 @@ namespace LotteryService.Tests.Integration;
 
 /// <summary>
 /// How the host starts: Development-only Swagger and migrations (including a database whose tables
-/// were created by the T-SQL scripts), a failed migration, and CORS.
+/// were created by the earlier hand-written T-SQL scripts), a failed migration, and CORS.
 /// </summary>
 [Collection("Lottery Integration")]
 public class HostingIntegrationTests(LotteryApiFactory factory) : IAsyncLifetime
@@ -35,7 +35,7 @@ public class HostingIntegrationTests(LotteryApiFactory factory) : IAsyncLifetime
     [Fact]
     public async Task ADatabaseBuiltByTheSqlScripts_IsAdoptedAtInitialCreate_ThenMigratedForward()
     {
-        // Tables as the T-SQL scripts leave them: InitialCreate's schema, no EF history.
+        // Tables as the earlier hand-written T-SQL scripts left them: InitialCreate's schema, no EF history.
         var initialCreate = await InDb(db => Task.FromResult(db.Database.GetMigrations().First()));
         initialCreate.Should().EndWith("_InitialCreate");
         await factory.MigrateToAsync(initialCreate);
