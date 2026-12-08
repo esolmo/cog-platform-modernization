@@ -1,6 +1,8 @@
 using CasinoService.Configuration;
 using Microsoft.Extensions.Options;
+using System.Globalization;
 using System.Net;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace CasinoService.Services;
@@ -12,6 +14,9 @@ namespace CasinoService.Services;
 /// The API accepts GET requests with a URL-encoded XML payload and responds
 /// with an XML document. On failure the response contains a &lt;playerFailure&gt;
 /// element with &lt;playerFailureCode&gt; and &lt;playerFailureReason&gt; children.
+/// Amounts go both ways in the invariant culture ("1234.50"), whatever the server's culture.
+/// When no usable answer comes back the result carries <see cref="LiveDealerErrorCodes.NoResponse"/>:
+/// the vendor may or may not have acted on the request.
 /// </summary>
 public class LiveDealerXmlClient(
     HttpClient httpClient,
@@ -39,10 +44,10 @@ public class LiveDealerXmlClient(
             """;
 
         var xml = await SendAsync(body, ct);
-        if (xml is null) return Fail<LiveDealerPlayerResult>("TIMEOUT", "External API did not respond");
+        if (xml is null) return PlayerFailure(LiveDealerErrorCodes.NoResponse, NoResponseDescription);
 
         if (HasFailure(xml, out var code, out var desc))
-            return Fail<LiveDealerPlayerResult>(code, desc);
+            return PlayerFailure(code, desc);
 
         return new LiveDealerPlayerResult(
             Success: true,
@@ -67,10 +72,10 @@ public class LiveDealerXmlClient(
             """;
 
         var xml = await SendAsync(body, ct);
-        if (xml is null) return Fail<LiveDealerPlayerResult>("TIMEOUT", "External API did not respond");
+        if (xml is null) return PlayerFailure(LiveDealerErrorCodes.NoResponse, NoResponseDescription);
 
         if (HasFailure(xml, out var code, out var desc))
-            return Fail<LiveDealerPlayerResult>(code, desc);
+            return PlayerFailure(code, desc);
 
         return new LiveDealerPlayerResult(
             Success: true,
@@ -96,7 +101,7 @@ public class LiveDealerXmlClient(
             """;
 
         var xml = await SendAsync(body, ct);
-        if (xml is null) return new LiveDealerBalanceResult(false, 0, 0, "TIMEOUT", "External API did not respond");
+        if (xml is null) return new LiveDealerBalanceResult(false, 0, 0, LiveDealerErrorCodes.NoResponse, NoResponseDescription);
 
         if (HasFailure(xml, out var code, out var desc))
             return new LiveDealerBalanceResult(false, 0, 0, code, desc);
@@ -116,7 +121,7 @@ public class LiveDealerXmlClient(
         var body = $"""
             <reqPlayerFundsTransferInit>
               <custId>{Esc(custId)}</custId>
-              <amount>{amount:F2}</amount>
+              <amount>{amount.ToString("F2", CultureInfo.InvariantCulture)}</amount>
               <transferAction>{Esc(transferAction)}</transferAction>
               <transferReference>{transferReference}</transferReference>
               <desc>{Esc(description)}</desc>
@@ -124,7 +129,7 @@ public class LiveDealerXmlClient(
             """;
 
         var xml = await SendAsync(body, ct);
-        if (xml is null) return new LiveDealerTransferResult(false, null, null, "TIMEOUT", "External API did not respond");
+        if (xml is null) return new LiveDealerTransferResult(false, null, null, LiveDealerErrorCodes.NoResponse, NoResponseDescription);
 
         // Treat "processed earlier" as success — idempotency
         if (xml.Descendants("transferProcessedEarlier").FirstOrDefault()?.Value == "Y")
@@ -165,7 +170,7 @@ public class LiveDealerXmlClient(
             """;
 
         var xml = await SendAsync(body, ct);
-        if (xml is null) return new LiveDealerTransferResult(false, null, null, "TIMEOUT", "External API did not respond");
+        if (xml is null) return new LiveDealerTransferResult(false, null, null, LiveDealerErrorCodes.NoResponse, NoResponseDescription);
 
         if (xml.Descendants("transferProcessedEarlier").FirstOrDefault()?.Value == "Y")
             return new LiveDealerTransferResult(
@@ -197,17 +202,31 @@ public class LiveDealerXmlClient(
         try
         {
             logger.LogDebug("[LiveDealer] → {Url}", _opts.ApiBaseUrl);
-            var response = await httpClient.GetAsync(url, ct);
+            using var response = await httpClient.GetAsync(url, ct);
             response.EnsureSuccessStatusCode();
             var content = await response.Content.ReadAsStringAsync(ct);
-            logger.LogDebug("[LiveDealer] ← {Content}", content);
-            return XDocument.Parse(content);
+            var xml = Parse(content);
+            // The answer can hold a session ticket: log its shape, never its content.
+            logger.LogDebug("[LiveDealer] ← {Root} ({Length} chars)", xml.Root!.Name.LocalName, content.Length);
+            return xml;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "[LiveDealer] Request failed");
             return null;
         }
+    }
+
+    /// <summary>The vendor's answer may not declare a DTD: no entity expansion, no external resources.</summary>
+    private static XDocument Parse(string content)
+    {
+        using var reader = XmlReader.Create(new StringReader(content),
+            new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+        return XDocument.Load(reader);
     }
 
     private static bool HasFailure(XDocument xml, out string code, out string desc)
@@ -222,16 +241,14 @@ public class LiveDealerXmlClient(
         return false;
     }
 
-    private static T Fail<T>(string code, string desc) where T : class
-    {
-        if (typeof(T) == typeof(LiveDealerPlayerResult))
-            return (new LiveDealerPlayerResult(false, null, null, null, null, 0, 0, 0, code, desc) as T)!;
-        throw new InvalidOperationException($"Unsupported fail type {typeof(T).Name}");
-    }
+    private const string NoResponseDescription = "The Live Dealer service did not respond.";
+
+    private static LiveDealerPlayerResult PlayerFailure(string code, string desc) =>
+        new(false, null, null, null, null, 0, 0, 0, code, desc);
 
     private static decimal ParseDecimal(string? value) =>
-        decimal.TryParse(value, out var d) ? d : 0m;
+        decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : 0m;
 
-    private static string Esc(string? value) =>
-        System.Security.SecurityElement.Escape(value ?? string.Empty) ?? string.Empty;
+    private static string Esc(string value) =>
+        System.Security.SecurityElement.Escape(value);
 }

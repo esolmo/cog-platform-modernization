@@ -98,8 +98,8 @@ public class CasinoController(ICasinoService casinoService) : ControllerBase
             "NOT_REGISTERED"       => NotFound(body),
             "INSUFFICIENT_FUNDS" or "LEDGER_REJECTED" => UnprocessableEntity(body),
             "ACCOUNTS_UNAVAILABLE" => StatusCode(StatusCodes.Status503ServiceUnavailable, body),
-            // Chips were sold and the credit will be completed by reconciliation: do not retry.
-            "SETTLEMENT_PENDING"   => Accepted(body),
+            // The transfer is in flight and will be finished by reconciliation: do not retry.
+            "SETTLEMENT_PENDING" or "TRANSFER_PENDING" => Accepted(body),
             _                      => BadRequest(body)
         };
     }
