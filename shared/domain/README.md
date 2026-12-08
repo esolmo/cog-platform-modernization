@@ -1,8 +1,9 @@
 # Cog.Domain
 
-Small shared library of common types for the COG .NET services: `Result` / `Result<T>`,
-`PagedResult<T>` and `ICurrentUser` (namespace `Cog.Domain.Common`). Used by auth-service,
-betting-service and casino-service.
+Small shared library of common types for the COG .NET services: `Result` / `Result<T>` and
+`PagedResult<T>` (namespace `Cog.Domain.Common`). Used by auth-service, betting-service and
+casino-service. (`ICurrentUser`, which nothing used, was removed; services read the caller with
+`CogPrincipal` from `shared/service-defaults`.)
 
 It used to hold entity classes too (`Customer`, `Agent`, `Wager`, ...). Those were removed in
 review finding #20, phase 3 (`docs/plans/finding-20-single-source-of-truth.md`):
@@ -43,3 +44,15 @@ All service Dockerfiles must be built from the `modernization/` root directory, 
 
 - **No EF Core dependency.** Plain C# types only.
 - **Nullable reference types** are enabled.
+
+## Testing
+
+```bash
+dotnet test shared/domain/tests/Cog.Domain.Tests.csproj --settings shared/domain/tests/coverage.runsettings --collect:"XPlat Code Coverage"
+```
+
+19 tests cover both results (with and without a value or code) and paging: rounding up,
+nothing to page (no items, or a page size that is not positive), and the neighbours of the
+first, middle, last and a page past the end. The tests are their own project under `tests/`;
+`Cog.Domain.csproj` leaves that folder out. CI (`build-test-shared`) fails below 90% line or
+branch coverage. Services' own coverage excludes `Cog.Domain`, so this is where it is measured.

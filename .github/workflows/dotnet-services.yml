@@ -52,10 +52,11 @@ jobs:
             lottery:  ['lottery-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             reports:  ['reports-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             casino:   ['casino-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
-            shared:   ['shared/service-defaults/**', 'scripts/check-coverage.py']
+            shared:   ['shared/service-defaults/**', 'shared/domain/**', 'scripts/check-coverage.py']
             docker:   ['*-service/Dockerfile', '.dockerignore', 'shared/**', '*-service/src/*.csproj']
 
-  # Shared library used by every service (JWT, service tokens, ledger client, audit filter).
+  # Shared libraries used by every service: service-defaults (JWT, service tokens, ledger client,
+  # audit filter) and domain (Result, PagedResult). Each has its own coverage gate.
   build-test-shared:
     needs: detect-changes
     if: needs.detect-changes.outputs.shared == 'true'
@@ -69,12 +70,20 @@ jobs:
         run: dotnet test shared/service-defaults/Cog.ServiceDefaults.sln -c Release --settings shared/service-defaults/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
       - name: Coverage >= 90% (lines and branches)
         run: python3 scripts/check-coverage.py --min-line 90 --min-branch 90 "coverage/**/coverage.cobertura.xml"
+      - name: Test domain
+        if: always()
+        run: dotnet test shared/domain/tests/Cog.Domain.Tests.csproj -c Release --settings shared/domain/tests/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage-domain
+      - name: Domain coverage >= 90% (lines and branches)
+        if: always()
+        run: python3 scripts/check-coverage.py --min-line 90 --min-branch 90 "coverage-domain/**/coverage.cobertura.xml"
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: shared-coverage
-          path: coverage
+          path: |
+            coverage
+            coverage-domain
 
   # Build every service image (no push) whenever a Dockerfile, the build context or a
   # project file changes, so a broken Dockerfile is caught in the PR, not at release.
