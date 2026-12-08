@@ -375,7 +375,7 @@ public class ReportsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await cmd.ExecuteNonQueryAsync();
     }
 
-    private async Task ExecAsync(string sql)
+    public async Task ExecAsync(string sql)
     {
         await using var conn = new SqlConnection(GetTestConnectionString());
         await conn.OpenAsync();
