@@ -294,7 +294,7 @@ The image uses a non-root user (`appuser`) and exposes port `8080` internally.
 
 Manifests are in `k8s/`:
 - `deployment.yaml` — 2 replicas, resource limits, liveness/readiness probes
-- `service.yaml` — ClusterIP service
+- `service.yaml` — NodePort service (node port 30010, the ALB target; see `terraform/README.md`)
 - `hpa.yaml` — Horizontal Pod Autoscaler (2–10 replicas on CPU)
 
 Secrets are read from the `cog-auth-secret` Kubernetes Secret (provisioned by Terraform via AWS Secrets Manager).

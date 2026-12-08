@@ -100,11 +100,22 @@ module "redis" {
 # ─── ALB ─────────────────────────────────────────────────────────────────────
 
 module "alb" {
-  source             = "../../modules/alb"
-  project            = "cog"
-  environment        = "staging"
-  vpc_id             = module.networking.vpc_id
-  public_subnet_ids  = module.networking.public_subnet_ids
+  source            = "../../modules/alb"
+  project           = "cog"
+  environment       = "staging"
+  vpc_id            = module.networking.vpc_id
+  public_subnet_ids = module.networking.public_subnet_ids
+
+  certificate_arn             = var.alb_certificate_arn
+  origin_verify_secret        = random_password.origin_verify.result
+  node_autoscaling_group_name = module.eks.node_autoscaling_group_name
+  node_security_group_id      = module.eks.node_security_group_id
+}
+
+# CloudFront proves itself to the ALB with this (X-Origin-Verify); see modules/alb.
+resource "random_password" "origin_verify" {
+  length  = 48
+  special = false
 }
 
 # ─── Frontend S3 Buckets + CloudFront ────────────────────────────────────────
@@ -115,6 +126,15 @@ module "betting_ui" {
   project     = "cog"
   environment = "staging"
   app_name    = "betting"
+
+  api_origin_domain    = var.api_origin_domain
+  origin_verify_secret = random_password.origin_verify.result
+  api_service          = "betting"
+  extra_api_routes = [
+    # Players' balance and figures come from accounts-service itself (see betting-ui README).
+    { path_pattern = "/accounts-api/*", service = "accounts", rewrite_from = "/accounts-api/", rewrite_to = "/api/" },
+    { path_pattern = "/hubs/*", service = "alerts" },
+  ]
 }
 
 module "admin_ui" {
@@ -122,6 +142,10 @@ module "admin_ui" {
   project     = "cog"
   environment = "staging"
   app_name    = "admin"
+
+  api_origin_domain    = var.api_origin_domain
+  origin_verify_secret = random_password.origin_verify.result
+  api_service          = "admin"
 }
 
 module "accounts_ui" {
@@ -129,6 +153,10 @@ module "accounts_ui" {
   project     = "cog"
   environment = "staging"
   app_name    = "accounts"
+
+  api_origin_domain    = var.api_origin_domain
+  origin_verify_secret = random_password.origin_verify.result
+  api_service          = "accounts"
 }
 
 module "lottery_ui" {
@@ -136,6 +164,10 @@ module "lottery_ui" {
   project     = "cog"
   environment = "staging"
   app_name    = "lottery"
+
+  api_origin_domain    = var.api_origin_domain
+  origin_verify_secret = random_password.origin_verify.result
+  api_service          = "lottery"
 }
 
 module "reports_ui" {
@@ -143,9 +175,24 @@ module "reports_ui" {
   project     = "cog"
   environment = "staging"
   app_name    = "reports"
+
+  api_origin_domain    = var.api_origin_domain
+  origin_verify_secret = random_password.origin_verify.result
+  api_service          = "reports"
 }
 
 # ─── Variables ───────────────────────────────────────────────────────────────
+
+module "casino_ui" {
+  source      = "../../modules/s3-frontend"
+  project     = "cog"
+  environment = "staging"
+  app_name    = "casino"
+
+  api_origin_domain    = var.api_origin_domain
+  origin_verify_secret = random_password.origin_verify.result
+  api_service          = "casino"
+}
 
 variable "aws_region" {
   type    = string
@@ -159,19 +206,31 @@ variable "db_password" {
 
 # ─── Outputs ─────────────────────────────────────────────────────────────────
 
-output "cluster_name"         { value = module.eks.cluster_name }
-output "cluster_endpoint"     { value = module.eks.cluster_endpoint }
-output "rds_endpoint"         { value = module.rds.endpoint }
-output "redis_endpoint"       { value = module.redis.primary_endpoint }
-output "alb_dns_name"         { value = module.alb.alb_dns_name }
-output "betting_ui_domain"    { value = module.betting_ui.cloudfront_domain }
-output "admin_ui_domain"      { value = module.admin_ui.cloudfront_domain }
-output "accounts_ui_domain"   { value = module.accounts_ui.cloudfront_domain }
-output "lottery_ui_domain"    { value = module.lottery_ui.cloudfront_domain }
-output "reports_ui_domain"    { value = module.reports_ui.cloudfront_domain }
+output "cluster_name" { value = module.eks.cluster_name }
+output "cluster_endpoint" { value = module.eks.cluster_endpoint }
+output "rds_endpoint" { value = module.rds.endpoint }
+output "redis_endpoint" { value = module.redis.primary_endpoint }
+output "alb_dns_name" { value = module.alb.alb_dns_name }
+output "betting_ui_domain" { value = module.betting_ui.cloudfront_domain }
+output "admin_ui_domain" { value = module.admin_ui.cloudfront_domain }
+output "accounts_ui_domain" { value = module.accounts_ui.cloudfront_domain }
+output "lottery_ui_domain" { value = module.lottery_ui.cloudfront_domain }
+output "reports_ui_domain" { value = module.reports_ui.cloudfront_domain }
+output "casino_ui_domain" { value = module.casino_ui.cloudfront_domain }
 
 # CIDRs that may reach the EKS API (VPN / office / CI egress). Empty = private endpoint only.
 variable "eks_public_access_cidrs" {
   type    = list(string)
   default = []
+}
+
+# ACM certificate (this region) for api_origin_domain, used by the ALB's HTTPS listener.
+variable "alb_certificate_arn" {
+  type = string
+}
+
+# DNS name CloudFront uses to reach the ALB (point it at alb_dns_name, e.g. a Route 53
+# alias). It must be covered by alb_certificate_arn.
+variable "api_origin_domain" {
+  type = string
 }

@@ -4,9 +4,9 @@ terraform {
   }
 }
 
-variable "project"     { type = string }
+variable "project" { type = string }
 variable "environment" { type = string }
-variable "app_name"    { type = string }
+variable "app_name" { type = string }
 variable "domain_name" {
   type    = string
   default = ""
@@ -18,9 +18,100 @@ variable "api_origins" {
   default = []
 }
 
+# DNS name of the ALB (covered by the ALB's certificate) that API paths are sent to.
+variable "api_origin_domain" {
+  type    = string
+  default = ""
+}
+
+# Shared secret sent to the ALB in X-Origin-Verify (see modules/alb).
+variable "origin_verify_secret" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
+# The service this SPA's /api/* goes to (betting, accounts, ...). /api/auth* always goes to
+# auth. Empty: the SPA has no API routes.
+variable "api_service" {
+  type    = string
+  default = ""
+}
+
+# More API paths, before /api/*. rewrite_from/rewrite_to replace a path prefix before the
+# request leaves CloudFront (betting-ui: /accounts-api/x -> accounts-service /api/x).
+variable "extra_api_routes" {
+  type = list(object({
+    path_pattern = string
+    service      = string
+    rewrite_from = optional(string)
+    rewrite_to   = optional(string)
+  }))
+  default = []
+}
+
 locals {
   name        = "${var.project}-${var.environment}-${var.app_name}"
   bucket_name = "${local.name}-frontend"
+
+  # Same routes as the demo nginx (demo/nginx/<app>-ui.conf), in match order.
+  api_routes = concat(
+    var.api_service == "" ? [] : [{ path_pattern = "/api/auth*", service = "auth", rewrite_from = null, rewrite_to = null }],
+    [for r in var.extra_api_routes : { path_pattern = r.path_pattern, service = r.service, rewrite_from = r.rewrite_from, rewrite_to = r.rewrite_to }],
+    var.api_service == "" ? [] : [{ path_pattern = "/api/*", service = var.api_service, rewrite_from = null, rewrite_to = null }],
+  )
+  api_services = toset([for r in local.api_routes : r.service])
+  rewrites     = { for i, r in local.api_routes : tostring(i) => r if r.rewrite_from != null }
+}
+
+# API responses are never cached, and every viewer header (Authorization included) but Host
+# is passed on.
+data "aws_cloudfront_cache_policy" "disabled" {
+  name = "Managed-CachingDisabled"
+}
+
+data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
+  name = "Managed-AllViewerExceptHostHeader"
+}
+
+# SPA routing: a path whose last segment has no file extension is an app route and gets
+# index.html. Done per request on the S3 behaviour only, so API errors (a 404 from a
+# service) reach the app as they are; a distribution-wide error page would replace them.
+resource "aws_cloudfront_function" "spa_routes" {
+  name    = "${local.name}-spa-routes"
+  runtime = "cloudfront-js-2.0"
+  comment = "Serve index.html for SPA routes"
+  publish = true
+  code    = <<-EOT
+    function handler(event) {
+      var request = event.request;
+      var lastSegment = request.uri.split('/').pop();
+      if (lastSegment.indexOf('.') === -1) {
+        request.uri = '/index.html';
+      }
+      return request;
+    }
+  EOT
+}
+
+resource "aws_cloudfront_function" "rewrite" {
+  for_each = local.rewrites
+
+  name    = "${local.name}-rewrite-${each.key}"
+  runtime = "cloudfront-js-2.0"
+  comment = "Rewrite ${each.value.rewrite_from} to ${each.value.rewrite_to}"
+  publish = true
+  code    = <<-EOT
+    var FROM = ${jsonencode(each.value.rewrite_from)};
+    var TO = ${jsonencode(each.value.rewrite_to)};
+    function handler(event) {
+      var request = event.request;
+      if (request.uri.indexOf(FROM) === 0) {
+        request.uri = TO + request.uri.substring(FROM.length);
+      }
+      return request;
+    }
+  EOT
 }
 
 resource "aws_s3_bucket" "frontend" {
@@ -103,10 +194,59 @@ resource "aws_cloudfront_distribution" "main" {
     origin_access_control_id = aws_cloudfront_origin_access_control.main.id
   }
 
+  # One origin per service, all on the ALB; the header tells the ALB which service.
+  dynamic "origin" {
+    for_each = local.api_services
+    content {
+      domain_name = var.api_origin_domain
+      origin_id   = "api-${origin.value}"
+
+      custom_origin_config {
+        http_port              = 80
+        https_port             = 443
+        origin_protocol_policy = "https-only"
+        origin_ssl_protocols   = ["TLSv1.2"]
+      }
+
+      custom_header {
+        name  = "X-Cog-Service"
+        value = origin.value
+      }
+
+      custom_header {
+        name  = "X-Origin-Verify"
+        value = var.origin_verify_secret
+      }
+    }
+  }
+
+  dynamic "ordered_cache_behavior" {
+    for_each = local.api_routes
+    content {
+      path_pattern               = ordered_cache_behavior.value.path_pattern
+      target_origin_id           = "api-${ordered_cache_behavior.value.service}"
+      allowed_methods            = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
+      cached_methods             = ["GET", "HEAD"]
+      viewer_protocol_policy     = "https-only"
+      compress                   = true
+      cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+
+      dynamic "function_association" {
+        for_each = ordered_cache_behavior.value.rewrite_from == null ? [] : [ordered_cache_behavior.key]
+        content {
+          event_type   = "viewer-request"
+          function_arn = aws_cloudfront_function.rewrite[tostring(function_association.value)].arn
+        }
+      }
+    }
+  }
+
   default_cache_behavior {
-    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
-    cached_methods         = ["GET", "HEAD"]
-    target_origin_id       = "s3-${local.bucket_name}"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    cached_methods             = ["GET", "HEAD"]
+    target_origin_id           = "s3-${local.bucket_name}"
     viewer_protocol_policy     = "redirect-to-https"
     compress                   = true
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
@@ -116,16 +256,14 @@ resource "aws_cloudfront_distribution" "main" {
       cookies { forward = "none" }
     }
 
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.spa_routes.arn
+    }
+
     min_ttl     = 0
     default_ttl = 86400
     max_ttl     = 31536000
-  }
-
-  # SPA routing: return index.html for 404s
-  custom_error_response {
-    error_code         = 404
-    response_code      = 200
-    response_page_path = "/index.html"
   }
 
   restrictions {
@@ -137,6 +275,13 @@ resource "aws_cloudfront_distribution" "main" {
   }
 
   tags = { Name = local.name, App = var.app_name }
+
+  lifecycle {
+    precondition {
+      condition     = length(local.api_routes) == 0 || (var.api_origin_domain != "" && var.origin_verify_secret != "")
+      error_message = "API routes need api_origin_domain and origin_verify_secret."
+    }
+  }
 }
 
 data "aws_iam_policy_document" "s3_cloudfront" {
@@ -160,6 +305,6 @@ resource "aws_s3_bucket_policy" "frontend" {
   policy = data.aws_iam_policy_document.s3_cloudfront.json
 }
 
-output "bucket_name"          { value = aws_s3_bucket.frontend.id }
-output "cloudfront_domain"    { value = aws_cloudfront_distribution.main.domain_name }
-output "cloudfront_id"        { value = aws_cloudfront_distribution.main.id }
+output "bucket_name" { value = aws_s3_bucket.frontend.id }
+output "cloudfront_domain" { value = aws_cloudfront_distribution.main.domain_name }
+output "cloudfront_id" { value = aws_cloudfront_distribution.main.id }

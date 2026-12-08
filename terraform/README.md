@@ -35,9 +35,40 @@ Deploys all COG microservices infrastructure to AWS using Terraform 1.6+.
 │  └──────────────────────────────────────────────────┘  │
 │                                                         │
 │  S3 + CloudFront (one distribution per SPA):           │
-│  betting-ui · admin-ui · accounts-ui · lottery-ui · reports-ui │
+│  betting-ui · admin-ui · accounts-ui · lottery-ui · reports-ui · casino-ui │
 └─────────────────────────────────────────────────────────┘
 ```
+
+## How a browser reaches the services
+
+Each SPA is served by its own CloudFront distribution, and its API calls go to the same
+origin, exactly as in the demo (`demo/nginx/<app>-ui.conf`):
+
+| Path (in match order) | Service |
+|---|---|
+| `/api/auth*` | auth-service |
+| `/accounts-api/*` (betting-ui only; rewritten to `/api/*`) | accounts-service |
+| `/hubs/*` (betting-ui only) | alerts-service |
+| `/api/*` | the SPA's own service (betting, admin, accounts, lottery, reports, casino) |
+| anything else | the S3 bucket; a path without a file extension gets `index.html` |
+
+```
+browser ─► CloudFront ─┬─ /api/*, /accounts-api/*, /hubs/* ─► HTTPS ─► ALB ─► EKS node :300x0 ─► service pod
+                       └─ everything else ───────────────────────────► S3 (index.html for app routes)
+```
+
+- Every API path is an origin on the ALB that adds two headers: `X-Cog-Service` (which
+  service) and `X-Origin-Verify` (a per-environment secret, `random_password.origin_verify`).
+  The ALB's HTTPS listener forwards a request only when both match, and answers 403 otherwise.
+- The ALB accepts only CloudFront's origin-facing addresses (managed prefix list), on 443.
+- Each service's Kubernetes Service is a `NodePort` with a fixed port (auth 30010, accounts
+  30020, alerts 30030, admin 30040, betting 30050, lottery 30060, reports 30070, casino 30080).
+  The ALB target groups are the node group's instances on those ports, health-checked on
+  `/health/ready`. The ports are the `services` map in `modules/alb`; change both together.
+- API responses are never cached, and every header but `Host` (so `Authorization` too) is
+  passed on.
+- SPA routing is a CloudFront Function on the S3 behaviour, not a distribution-wide error
+  page, so a service's own 404 or 403 reaches the app unchanged.
 
 ## Module Reference
 
@@ -47,8 +78,8 @@ Deploys all COG microservices infrastructure to AWS using Terraform 1.6+.
 | `eks` | EKS cluster + managed node group + IAM roles + OIDC provider |
 | `rds` | RDS SQL Server SE 15.x, encrypted storage, subnet group, security group |
 | `redis` | ElastiCache Redis replication group, TLS, subnet group |
-| `alb` | Application Load Balancer, HTTP→HTTPS redirect, security group |
-| `s3-frontend` | S3 bucket (private), CloudFront OAC distribution, SPA 404 routing |
+| `alb` | Application Load Balancer (HTTPS only, from CloudFront only), a target group and header rule per service |
+| `s3-frontend` | S3 bucket (private), CloudFront OAC distribution, SPA routing function, API routes to the ALB |
 
 ## Environments
 
@@ -82,14 +113,27 @@ aws dynamodb create-table \
   --region us-east-1
 ```
 
+### Before the first apply: certificate and API host name
+
+CloudFront reaches the ALB over HTTPS and checks its certificate, so each environment needs:
+
+- `api_origin_domain`: a DNS name for the ALB, such as `api.dev.example.com`;
+- `alb_certificate_arn`: an ACM certificate for that name, in the environment's region.
+
+After the apply, point `api_origin_domain` at the `alb_dns_name` output (a Route 53 alias or
+a CNAME). Until it resolves, the SPAs load but their API calls fail at CloudFront (502).
+
+CI (`terraform.yml`) reads them from the secrets `ALB_CERTIFICATE_ARN_<ENV>` and
+`API_ORIGIN_DOMAIN_<ENV>` (for example `ALB_CERTIFICATE_ARN_DEV`).
+
 ### Apply an environment
 
 ```bash
 cd terraform/environments/dev
 
 terraform init
-terraform plan -var="db_password=$DB_PASSWORD"
-terraform apply -var="db_password=$DB_PASSWORD"
+terraform plan  -var="db_password=$DB_PASSWORD" -var="alb_certificate_arn=$CERT_ARN" -var="api_origin_domain=$API_HOST"
+terraform apply -var="db_password=$DB_PASSWORD" -var="alb_certificate_arn=$CERT_ARN" -var="api_origin_domain=$API_HOST"
 ```
 
 ### Tear down (dev only — prod has deletion protection)
@@ -107,8 +151,11 @@ terraform destroy -var="db_password=$DB_PASSWORD"
 ## Adding a New Service to EKS
 
 1. Build Docker image and push to ECR
-2. Add `k8s/deployment.yaml` in the service directory
-3. Update `k8s/deployment.yaml` with correct image tag via `envsubst`
-4. `kubectl apply -f k8s/deployment.yaml`
+2. Add `k8s/deployment.yaml` in the service directory, with a `NodePort` Service on a free
+   fixed port (the next is 30090)
+3. Add the service and that port to the `services` map in `modules/alb`
+4. Route its paths from the SPAs that call it (`api_service` / `extra_api_routes` of `s3-frontend`)
+5. Update `k8s/deployment.yaml` with correct image tag via `envsubst`
+6. `kubectl apply -f k8s/deployment.yaml`
 
-The ALB Ingress Controller routes traffic by hostname/path prefix defined in each service's Ingress resource.
+There is no ingress controller: the ALB, its target groups and its rules are all Terraform.

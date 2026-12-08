@@ -100,7 +100,9 @@ spec:
   ports:
     - port: 80
       targetPort: 8080
-  type: ClusterIP
+      # Fixed: the ALB target group for admin (terraform/modules/alb) uses this port.
+      nodePort: 30040
+  type: NodePort
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
