@@ -14,7 +14,7 @@ public class GameService(BettingDbContext db, IMapper mapper, ILogger<GameServic
     // ── Queries ───────────────────────────────────────────────────────────────
 
     public async Task<PagedResult<GameResponse>> GetGamesAsync(
-        int? sportTypeId, DateTime? dateFrom, DateTime? dateTo,
+        int? sportTypeId, DateTime? dateFrom, DateTime? dateTo, GameStatus? status,
         int page, int pageSize, CancellationToken ct)
     {
         var query = db.Games
@@ -29,8 +29,11 @@ public class GameService(BettingDbContext db, IMapper mapper, ILogger<GameServic
         if (dateTo.HasValue)
             query = query.Where(g => g.GameDate <= dateTo.Value);
 
-        query = query.Where(g => g.Status == GameStatus.Upcoming || g.Status == GameStatus.InProgress)
-                     .OrderBy(g => g.GameDate);
+        // Filter before paging: a status picked in the games manager must search every page.
+        query = status.HasValue
+            ? query.Where(g => g.Status == status.Value)
+            : query.Where(g => g.Status == GameStatus.Upcoming || g.Status == GameStatus.InProgress);
+        query = query.OrderBy(g => g.GameDate).ThenBy(g => g.Id);
 
         var total = await query.CountAsync(ct);
         var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);

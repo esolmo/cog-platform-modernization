@@ -13,6 +13,7 @@ import type {
   LineShade,
   LineSet,
   Game,
+  GameStatus,
   GamePeriod,
   GradeGameRequest,
   GradeGameResponse,
@@ -40,6 +41,8 @@ export const bettingApi = {
     sportTypeId?: number
     dateFrom?: string
     dateTo?: string
+    /** One status (any, finished ones included); without it the open games are listed. */
+    status?: GameStatus
     page?: number
     pageSize?: number
   }): Promise<PagedResult<Game>> => {

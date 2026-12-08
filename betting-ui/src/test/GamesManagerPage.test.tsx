@@ -147,17 +147,29 @@ describe('GamesManagerPage', () => {
     await waitFor(() => expect(api.getGames).toHaveBeenLastCalledWith({ sportTypeId: undefined, page: 1, pageSize: 25 }))
   })
 
-  it('filters the listed games by status', async () => {
+  it('asks the server for one status, so the filter searches every page', async () => {
+    api.getGames.mockImplementation(async ({ status }) =>
+      status === 'Final' ? paged([FINAL]) : status ? paged([]) : paged([UPCOMING, LIVE], { totalPages: 2, hasNextPage: true }))
     renderPage()
     await rowOf('Chiefs @ Bills')
+    // On page 2 of the open games, picking a status starts again at page 1.
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(api.getGames.mock.lastCall?.[0].page).toBe(2))
 
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'Final')
 
     expect(await screen.findByRole('button', { name: 'Lions @ Rams' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Chiefs @ Bills' })).not.toBeInTheDocument()
+    expect(api.getGames).toHaveBeenLastCalledWith({ sportTypeId: undefined, status: 'Final', page: 1, pageSize: 25 })
 
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'Postponed')
     expect(await screen.findByText('No games found.')).toBeInTheDocument()
+    expect(api.getGames).toHaveBeenLastCalledWith({ sportTypeId: undefined, status: 'Postponed', page: 1, pageSize: 25 })
+
+    // "Open games" sends no status: the server's default list.
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'Open games')
+    expect(await screen.findByRole('button', { name: 'Chiefs @ Bills' })).toBeInTheDocument()
+    expect(api.getGames.mock.lastCall?.[0].status).toBeUndefined()
   })
 
   it('pages through the games', async () => {

@@ -180,8 +180,11 @@ jobs:
       - name: Build
         run: dotnet build betting-service/BettingService.sln --no-restore -c Release
       - name: Test
-        run: dotnet test betting-service/BettingService.sln --no-build -c Release --collect:"XPlat Code Coverage" --results-directory coverage
+        run: dotnet test betting-service/BettingService.sln --no-build -c Release --settings coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
+      - name: Coverage >= 90% (lines and branches)
+        run: python3 scripts/check-coverage.py --min-line 90 --min-branch 90 "coverage/**/coverage.cobertura.xml"
       - name: Upload coverage
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: betting-coverage

@@ -1,4 +1,5 @@
 using BettingService.Authorization;
+using BettingService.Entities;
 using BettingService.Models.Requests;
 using BettingService.Models.Responses;
 using BettingService.Services;
@@ -21,11 +22,12 @@ public class GamesController(IGameService gameService, IWagerService wagerServic
         [FromQuery] int?      sportTypeId = null,
         [FromQuery] DateTime? dateFrom    = null,
         [FromQuery] DateTime? dateTo      = null,
+        [FromQuery] GameStatus? status    = null,
         [FromQuery] int       page        = 1,
         [FromQuery] int       pageSize    = 50,
         CancellationToken     ct          = default)
     {
-        var result = await gameService.GetGamesAsync(sportTypeId, dateFrom, dateTo, page, pageSize, ct);
+        var result = await gameService.GetGamesAsync(sportTypeId, dateFrom, dateTo, status, page, pageSize, ct);
         return Ok(result);
     }
 
