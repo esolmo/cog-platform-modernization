@@ -8,7 +8,7 @@ namespace LotteryService.Migrations
     /// Game prize multipliers: <c>LotteryGames.StraightPrizeMultiplier</c> and
     /// <c>BoxedPrizeMultiplier</c> (default 100, the value that was hard-coded) and who changed them
     /// last. Every step is guarded, so the migration also completes on a database where
-    /// <c>database/migrations/lottery-service/004_AddGamePrizes.sql</c> ran first. Rollback
+    /// the earlier hand-written <c>004_AddGamePrizes.sql</c> ran first. Rollback
     /// refuses (50043) once a game's prizes have been changed.
     /// </summary>
     public partial class AddGamePrizes : Migration
@@ -39,7 +39,7 @@ namespace LotteryService.Migrations
                 """);
         }
 
-        /// <summary>The body of <c>004_AddGamePrizes.sql</c>.</summary>
+        /// <summary>Adds the prize columns.</summary>
         internal const string AddColumnsSql = """
             IF COL_LENGTH(N'dbo.LotteryGames', N'StraightPrizeMultiplier') IS NULL
                 ALTER TABLE [dbo].[LotteryGames]

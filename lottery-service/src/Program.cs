@@ -34,9 +34,7 @@ try
     builder.Services.AddDbContext<LotteryDbContext>(opts =>
         opts.UseSqlServer(
             builder.Configuration.GetConnectionString("DefaultConnection"),
-            sql => sql.EnableRetryOnFailure(maxRetryCount: 5))
-        .ConfigureWarnings(w =>
-            w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
+            sql => sql.EnableRetryOnFailure(maxRetryCount: 5)));
 
     builder.Services.AddCogJwtAuthentication(builder.Configuration, builder.Environment);
     builder.Services.AddAuthorization();
@@ -99,7 +97,8 @@ try
             using var scope = app.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<LotteryDbContext>();
 
-            // If tables were created by T-SQL Phase 6 scripts, seed __EFMigrationsHistory
+            // If tables were created by the earlier hand-written T-SQL scripts (which kept no EF
+            // history; the scripts in database/migrations now do), seed __EFMigrationsHistory
             // so EF skips InitialCreate and doesn't try to recreate existing tables.
             // Only relevant when the database already exists — on a brand-new database this
             // raw SQL would fail (login error) before MigrateAsync() gets a chance to create it.
