@@ -153,19 +153,41 @@ To test protected endpoints:
 
 ## Testing
 
-### Integration tests (requires Docker)
+155 tests. Run from `modernization/`:
+
 ```bash
-dotnet test tests/
+# Unit tests only (no Docker)
+dotnet test admin-service/AdminService.sln --filter "FullyQualifiedName!~Integration"
+# Everything, including integration tests (Testcontainers starts SQL Server 2022)
+dotnet test admin-service/AdminService.sln
 ```
 
-Coverage:
-- `GET /api/users` — returns seeded users
-- `POST /api/users` — valid (201), duplicate username (409)
-- `GET /api/users/{id}` — found (200), not found (404)
-- `PATCH /api/users/{id}` — returns 200
-- `GET /api/roles` — returns ≥6 seeded roles
-- `GET /api/config` — returns 200
-- `GET /api/audit-logs` — returns 200
+**Coverage gate.** CI fails below 90% line or branch coverage. The numbers leave out the shared
+libraries, EF migrations and generated code (see `coverage.runsettings`). To check locally:
+
+```bash
+dotnet test admin-service/AdminService.sln --settings coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
+python3 scripts/check-coverage.py "coverage/**/coverage.cobertura.xml"
+```
+
+What the suites cover, beyond the happy paths:
+- **Controllers:** each failure code from auth-service maps to its HTTP status (404, 409, 400, 403, 502, 503), and every write passes the signed-in user's id, taken from `ICurrentCaller`.
+- **Grant guard:** a non-admin cannot grant Admin or a permission they do not hold, whether by creating, editing or assigning a role. When auth-service cannot list roles or permissions, the grant is refused rather than allowed.
+- **auth-service client:**
+  - every call's route, verb and body;
+  - empty, `null` or malformed bodies;
+  - conflicts with and without a code;
+  - prose in `detail` is not mistaken for an error code;
+  - 401/403 means auth-service refused admin-service itself;
+  - other statuses mean auth-service is unavailable.
+- **Audit:** a change is audited only after auth-service applies it, and a failed audit write does not undo or fail the change.
+- **Contracts:** the JSON field names admin-ui reads for settings, audit entries and roles (`DtoContractTests`).
+- **Hosting:**
+  - Swagger is served in Development only;
+  - a failed start-up migration does not stop the service;
+  - CORS allows only the configured origins;
+  - the auth-service client's address and timeout.
+- **Migrations** (integration): moving the user and role tables to auth-service, with roll-back and the backup tables.
 
 ---
 
