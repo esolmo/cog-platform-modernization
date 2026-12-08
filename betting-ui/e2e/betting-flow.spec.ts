@@ -2,11 +2,9 @@ import { test, expect, Page } from '@playwright/test'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 //
-// NOTE: this spec was rewritten to match the shipped betting-ui implementation.
-// The previous version referenced data-testid hooks and a bet-type/side picker
-// step on the wager-entry page that were never implemented — the real flow
-// picks a specific line (type + side + price) directly from the game list, and
-// customer/risk/wager-type are entered on a single subsequent form.
+// Staff and agents pick prices on the board (picking stays on it), then open the
+// sidebar's Wager Slip, where they name the customer. A player (customer login)
+// gets the sportsbook layout: the slip is beside the board and has no customer.
 
 async function loginAs(page: Page, username = 'agent1', password = 'P@ssw0rd!') {
   await page.goto('/login')
@@ -14,6 +12,20 @@ async function loginAs(page: Page, username = 'agent1', password = 'P@ssw0rd!') 
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign In' }).click()
   await expect(page).not.toHaveURL('/login', { timeout: 5000 })
+}
+
+/** The board's first price: a spread, total or moneyline button in a game row. */
+function firstPrice(page: Page) {
+  return page.getByTestId('game-row').getByRole('button', { pressed: false }).first()
+}
+
+/** Staff: opens the first sport, picks its first price, and opens the wager slip page. */
+async function pickFirstPriceAndOpenSlip(page: Page) {
+  await page.goto('/sports')
+  await page.getByTestId('sport-card').first().click()
+  await firstPrice(page).click()
+  await page.getByRole('link', { name: 'Wager Slip (1)' }).click()
+  await expect(page).toHaveURL('/wager/new')
 }
 
 // ── Login page ─────────────────────────────────────────────────────────────────
@@ -66,18 +78,23 @@ test.describe('Betting flow — happy path', () => {
     await expect(sportCards.first()).toBeVisible()
   })
 
-  test('selecting a sport navigates to game selection', async ({ page }) => {
+  test('selecting a sport shows its games on the board', async ({ page }) => {
     await page.goto('/sports')
     await page.getByTestId('sport-card').first().click()
     await expect(page).toHaveURL(/\/sports\/\d+\/games/)
-    await expect(page.getByRole('heading', { name: 'Select Game' })).toBeVisible()
+    await expect(page.getByTestId('game-row').first()).toBeVisible()
   })
 
-  test('picking a line navigates to wager entry with the selection listed', async ({ page }) => {
+  test('picking a price keeps it lit on the board and puts it on the wager slip', async ({ page }) => {
     await page.goto('/sports')
     await page.getByTestId('sport-card').first().click()
-    await page.getByTestId('line-button').first().click()
+    const price = firstPrice(page)
+    const label = (await price.getAttribute('aria-label')) ?? ''
+    await price.click()
 
+    await expect(page).toHaveURL(/\/sports\/\d+\/games/)
+    await expect(page.getByTestId('game-row').getByRole('button', { name: label, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('link', { name: 'Wager Slip (1)' }).click()
     await expect(page).toHaveURL('/wager/new')
     await expect(page.getByRole('heading', { name: 'Create Wager' })).toBeVisible()
     await expect(page.getByText('Selected Plays')).toBeVisible()
@@ -85,9 +102,7 @@ test.describe('Betting flow — happy path', () => {
   })
 
   test('submitting a valid wager reaches the confirmation step and posts it', async ({ page }) => {
-    await page.goto('/sports')
-    await page.getByTestId('sport-card').first().click()
-    await page.getByTestId('line-button').first().click()
+    await pickFirstPriceAndOpenSlip(page)
 
     await page.getByLabel('Customer (login or ID)').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
     await page.getByLabel('Risk Amount ($)').fill('110')
@@ -105,9 +120,7 @@ test.describe('Betting flow — happy path', () => {
   })
 
   test('Back button on confirmation returns to wager entry', async ({ page }) => {
-    await page.goto('/sports')
-    await page.getByTestId('sport-card').first().click()
-    await page.getByTestId('line-button').first().click()
+    await pickFirstPriceAndOpenSlip(page)
     await page.getByLabel('Customer (login or ID)').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
     await page.getByLabel('Risk Amount ($)').fill('110')
     await page.getByRole('button', { name: 'Review Wager' }).click()
@@ -131,18 +144,14 @@ test.describe('Wager entry — validation', () => {
   })
 
   test('submit with no customer shows validation error', async ({ page }) => {
-    await page.goto('/sports')
-    await page.getByTestId('sport-card').first().click()
-    await page.getByTestId('line-button').first().click()
+    await pickFirstPriceAndOpenSlip(page)
     await page.getByLabel('Risk Amount ($)').fill('110')
     await page.getByRole('button', { name: 'Review Wager' }).click()
     await expect(page.getByText('Enter the customer login or ID')).toBeVisible()
   })
 
   test('submit with risk above maximum shows error', async ({ page }) => {
-    await page.goto('/sports')
-    await page.getByTestId('sport-card').first().click()
-    await page.getByTestId('line-button').first().click()
+    await pickFirstPriceAndOpenSlip(page)
     await page.getByLabel('Customer (login or ID)').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
     await page.getByLabel('Risk Amount ($)').fill('999999')
     await page.getByRole('button', { name: 'Review Wager' }).click()
@@ -160,5 +169,36 @@ test.describe('Pending wagers', () => {
   test('pending wagers page shows list', async ({ page }) => {
     await page.goto('/wagers/pending')
     await expect(page.getByRole('heading', { name: /pending wagers/i })).toBeVisible()
+  })
+})
+
+// ── A player bets for itself ──────────────────────────────────────────────────
+
+test.describe('Player sportsbook', () => {
+  test.beforeEach(async ({ page }) => {
+    await loginAs(page, 'seedcust1')
+  })
+
+  test('opens the first sport on the board, with the sports as tabs and an empty slip', async ({ page }) => {
+    await expect(page).toHaveURL(/\/sports\/\d+\/games/)
+    await expect(page.getByRole('navigation', { name: 'Sports' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Bet slip' })).toContainText('Pick a price on the board')
+  })
+
+  test('bets a price from the slip, without naming a customer, and comes back to the board', async ({ page }) => {
+    await firstPrice(page).click()
+
+    const slip = page.getByRole('region', { name: 'Bet slip' })
+    await expect(slip.getByLabel('Customer (login or ID)')).toHaveCount(0)
+    await slip.getByLabel('Risk Amount ($)').fill('10')
+    await slip.getByRole('button', { name: 'Review Bet' }).click()
+
+    await expect(page).toHaveURL('/wager/confirm')
+    await expect(page.getByRole('heading', { name: 'Confirm Bet' })).toBeVisible()
+    await page.getByRole('button', { name: 'Place Bet' }).click()
+
+    await expect(page).toHaveURL(/\/sports\/\d+\/games/, { timeout: 5000 })
+    await expect(page.getByRole('status')).toContainText(/Bet #\d+ placed\./)
+    await expect(page.getByRole('region', { name: 'Bet slip' })).toContainText('Pick a price on the board')
   })
 })
