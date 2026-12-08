@@ -224,6 +224,17 @@ scripts/dotnet-test-in-container.sh shared/service-defaults
 The script copies the service and `shared/` into the container (no `bin`/`obj`/`node_modules`)
 and caches NuGet packages in the `cog-nuget` Docker volume.
 
+**Coverage gate.** coverlet writes Cobertura reports but never fails a build, so CI runs
+`scripts/check-coverage.py` after the tests. It merges the reports and fails below 90% line
+or branch coverage, listing the weakest files. Do the same locally:
+```bash
+dotnet test shared/service-defaults/Cog.ServiceDefaults.sln \
+  --settings shared/service-defaults/coverage.runsettings \
+  --collect:"XPlat Code Coverage" --results-directory coverage
+python3 scripts/check-coverage.py --min-line 90 --min-branch 90 "coverage/**/coverage.cobertura.xml"
+```
+The runsettings file leaves out generated code (`obj/`, `[GeneratedCode]`, `[CompilerGenerated]`).
+
 ### Frontend unit tests
 ```bash
 for ui in *-ui shared/ui-components; do (cd "$ui" && npm test); done

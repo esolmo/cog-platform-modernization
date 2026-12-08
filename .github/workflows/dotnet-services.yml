@@ -14,6 +14,7 @@ on:
       - 'lottery-service/**'
       - 'reports-service/**'
       - 'casino-service/**'
+      - 'scripts/check-coverage.py'
   pull_request:
     # Run tests on ALL pull requests to main/develop regardless of path — per project policy
     branches: [master, main, develop]
@@ -50,7 +51,7 @@ jobs:
             lottery:  ['lottery-service/**', 'shared/domain/**', 'shared/service-defaults/**']
             reports:  ['reports-service/**', 'shared/domain/**', 'shared/service-defaults/**']
             casino:   ['casino-service/**', 'shared/domain/**', 'shared/service-defaults/**']
-            shared:   ['shared/service-defaults/**']
+            shared:   ['shared/service-defaults/**', 'scripts/check-coverage.py']
             docker:   ['*-service/Dockerfile', '.dockerignore', 'shared/**', '*-service/src/*.csproj']
 
   # Shared library used by every service (JWT, service tokens, ledger client, audit filter).
@@ -64,8 +65,11 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Test
-        run: dotnet test shared/service-defaults/Cog.ServiceDefaults.sln -c Release --collect:"XPlat Code Coverage" --results-directory coverage
+        run: dotnet test shared/service-defaults/Cog.ServiceDefaults.sln -c Release --settings shared/service-defaults/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
+      - name: Coverage >= 90% (lines and branches)
+        run: python3 scripts/check-coverage.py --min-line 90 --min-branch 90 "coverage/**/coverage.cobertura.xml"
       - name: Upload coverage
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: shared-coverage
