@@ -381,14 +381,11 @@ public class AccountsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>The test database, for tests that build their own contexts (e.g. to inject a race).</summary>
     public string ConnectionString => GetTestConnectionString();
 
-    private string GetTestConnectionString()
-    {
-        var builder = new SqlConnectionStringBuilder(_sql.GetConnectionString())
-        {
-            InitialCatalog = "AccountsServiceTest"
-        };
-        return builder.ConnectionString;
-    }
+    private string GetTestConnectionString() => ConnectionStringFor("AccountsServiceTest");
+
+    /// <summary>A connection string for another database on the same SQL container.</summary>
+    public string ConnectionStringFor(string database) =>
+        new SqlConnectionStringBuilder(_sql.GetConnectionString()) { InitialCatalog = database }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

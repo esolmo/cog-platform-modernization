@@ -30,4 +30,9 @@
     <ProjectReference Include="..\src\AccountsService.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The hand-run SQL scripts, checked against the EF migrations by SqlScriptsTests. -->
+    <None Include="..\..\database\migrations\accounts-service\*.sql" LinkBase="sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
