@@ -217,6 +217,15 @@ To test protected endpoints:
 
 The default seed admin account (`admin` / `Admin123!`) is created by the `SeedAdminUser` migration and assigned the `Admin` role.
 
+### Database schema
+
+In Development the service applies its EF migrations at start-up. Elsewhere, run the scripts in [database/migrations/auth-service](../database/migrations/auth-service/) in order with `sqlcmd -b -I` (see [database/README.md](../database/README.md)).
+
+- Each script is the idempotent script EF generates for one migration. It records itself in `__EFMigrationsHistory`, so the service treats it as applied.
+- A new migration needs its script: `dotnet ef migrations script <previous> <new> --idempotent`, saved as the next `NNN_<Name>.sql`. A test fails until the script is there and matches.
+- `003_SeedAdminUser.sql` creates the `admin` login with the published password `Admin123!`. Outside development, change its password or deactivate it as soon as the scripts have run.
+- The previous hand-written `001_InitialCreate.sql` built ASP.NET Identity tables (`AspNetUsers` and the rest), not the schema the service uses, and had no roles or EF history. A database built from it can't be used: drop it and build it again from these scripts.
+
 ### Known Issues
 
 | Symptom | Cause | Fix |
@@ -231,7 +240,7 @@ The default seed admin account (`admin` / `Admin123!`) is created by the `SeedAd
 
 ## Testing
 
-188 tests. Run from `modernization/`:
+191 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -259,6 +268,7 @@ What the suites cover, beyond the happy paths:
   - password-change rules;
   - a role created concurrently under the same name.
 - **Startup:** Swagger only in Development, health endpoints.
+- **SQL scripts:** one per migration, each matching what EF generates for it, and running them twice on a new database leaves nothing to migrate (`SqlScriptsTests`).
 
 ---
 

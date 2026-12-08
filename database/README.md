@@ -5,8 +5,13 @@
 ```
 database/
 ├── migrations/
-│   ├── auth-service/
-│   │   └── 001_InitialCreate.sql   — Identity tables + RefreshTokens
+│   ├── auth-service/            (generated from the EF migrations)
+│   │   ├── 001_InitialCreate.sql   — Users, Roles, Permissions, RolePermissions, UserRoles, RefreshTokens; system roles
+│   │   ├── 002_SyncModel.sql       — drops the IsActive defaults
+│   │   ├── 003_SeedAdminUser.sql   — the admin login (Admin123!: change it after deploying)
+│   │   ├── 004_RefreshTokenRevocationConcurrency.sql — no schema change; records the migration
+│   │   ├── 005_UserProfileAndSystemRoles.sql — user first and last names, Roles.IsSystemRole
+│   │   └── 006_StaffRoles.sql      — the staff roles admin-service used to have
 │   ├── accounts-service/
 │   │   └── 001_InitialCreate.sql   — Agents, Customers, Limits, Transactions, FreePlays
 │   ├── alerts-service/
@@ -44,7 +49,7 @@ Each migration script is **idempotent** — safe to re-run. Scripts check for ta
 
 ```sql
 -- 1. Create databases (once)
-CREATE DATABASE CogAuth;
+CREATE DATABASE COGDB_Auth;    -- the name auth-service is configured with
 CREATE DATABASE CogAccounts;
 CREATE DATABASE CogAdmin;
 CREATE DATABASE CogLottery;
@@ -53,7 +58,7 @@ CREATE DATABASE COGDB_Casino;
 CREATE DATABASE COGDB_Alerts;   -- the name alerts-service is configured with
 
 -- 2. Run per-service migrations
-USE CogAuth;       EXEC sp_executesql N'...'; -- or run file via sqlcmd
+USE COGDB_Auth;    EXEC sp_executesql N'...'; -- or run file via sqlcmd
 USE CogAccounts;   -- etc.
 
 -- 3. Run seed data (against CogAdmin and CogLottery)
@@ -67,9 +72,11 @@ USE CogLottery;
 ### Via sqlcmd (recommended for CI)
 
 ```bash
-# Auth service schema
-sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAuth \
-  -i migrations/auth-service/001_InitialCreate.sql
+# Auth service schema (generated from its EF migrations; -I is required).
+# 003 creates the admin login with the password Admin123!: change it or deactivate the login afterwards.
+for f in migrations/auth-service/*.sql; do
+  sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d COGDB_Auth -b -I -i "$f" || break
+done
 
 # Accounts service schema
 sqlcmd -S $DB_HOST -U $DB_USER -P $DB_PASS -d CogAccounts \
