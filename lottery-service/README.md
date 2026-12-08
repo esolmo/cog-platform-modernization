@@ -153,20 +153,44 @@ To test protected endpoints:
 
 ## Testing
 
-### Integration tests (requires Docker)
+161 tests. Run from `modernization/`:
+
 ```bash
-dotnet test tests/
+# Unit tests only (no Docker)
+dotnet test lottery-service/LotteryService.sln --filter "FullyQualifiedName!~Integration"
+# Everything, including integration tests (Testcontainers starts SQL Server 2022)
+dotnet test lottery-service/LotteryService.sln
 ```
 
-Testcontainers starts SQL Server 2022. `LotteryApiFactory` calls `MigrateAsync()` on each test run, which seeds Pick3 + Pick4 games.
+**Coverage gate.** CI fails below 90% line or branch coverage. The numbers leave out the shared
+libraries, EF migrations and generated code (see `coverage.runsettings`). To check locally:
 
-Key coverage:
-- `GET /api/lottery/games` — returns ≥2 seeded games
-- `GET /api/lottery/drawings?open=true`
-- `POST /api/lottery/tickets` — straight Pick3 (1 entry), boxed Pick3 (6 entries × `amount/6`), boxed Pick4 (24 entries × `amount/24`)
-- `POST /api/lottery/tickets` on closed drawing — returns 422
-- `POST /api/lottery/tickets` with a `DateToPlay` other than the drawing's date — returns 422 `PLAY_DATE_MISMATCH`
-- `GET /api/lottery/tickets/{customerId}`
+```bash
+dotnet test lottery-service/LotteryService.sln --settings coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
+python3 scripts/check-coverage.py "coverage/**/coverage.cobertura.xml"
+```
+
+What the suites cover, beyond the happy paths:
+- **Purchases:**
+  - every malformed request (drawing id, pick type, missing, empty or `null` picks, 51 picks, amounts at 0, over 1,000 or with 3 decimals, digits outside 0-9) is refused before anything is charged, and the limits themselves are accepted;
+  - each ledger refusal maps to its status;
+  - when the ticket cannot be stored, the debit is refunded under the purchase's reference and the error surfaces;
+  - sales cut-off, play date and advance-purchase limits.
+- **Ticket queries:**
+  - a customer sees only their own tickets; other non-staff logins see none;
+  - `from`/`to` bounds are compared in UTC, also when sent with an offset.
+- **Boxed picks:**
+  - repeated digits give only distinct orders (1-2-1 → 3, 7-7-7-7 → 1);
+  - the enumerator's reset and bounds;
+  - prime factoring beyond the small-prime table.
+- **Grading:**
+  - results, corrections and re-grades;
+  - the background worker's timer loop, shutdown, and failed rounds.
+- **Hosting:**
+  - Swagger in Development only;
+  - a database built by the T-SQL scripts (InitialCreate's tables, no EF history) is adopted at InitialCreate and migrated forward;
+  - a failed start-up migration does not stop the service;
+  - CORS allows only configured origins (none by default).
 
 ---
 

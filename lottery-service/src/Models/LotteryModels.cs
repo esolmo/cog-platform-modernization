@@ -121,12 +121,3 @@ public record DrawingResultDto(
     int ResultVersion,
     List<ResultCorrectionDto> Corrections);
 
-public record PurchaseSummaryDto(
-    string User,
-    DateTime StartDate,
-    DateTime EndDate,
-    int TotalTickets,
-    decimal TotalCost,
-    decimal TotalPrize);
-
-public record BalanceValidationResult(bool Sufficient, decimal Available, decimal Required);
