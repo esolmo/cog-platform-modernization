@@ -145,7 +145,7 @@ After a reboot just run `docker start cog-sql cog-redis`.
 
 ### 2. Databases
 
-You do not need to create databases by hand. In `Development`, every EF-based service creates its own database and applies its migrations on startup. auth-service's migrations also seed the `admin` / `Admin123!` user and the system roles.
+You do not need to create databases by hand. In `Development`, every EF-based service creates its own database and applies its migrations on startup. auth-service's migrations seed the system roles, and Development start-up creates the `admin` / `Admin123!` user (only Development has it).
 
 reports-service is the exception: it queries the **legacy 2014 `COGDB`** schema. For local work, either point it at a real legacy database or create the minimal stand-in with `database/seed/e2e/01_reports_legacy_compat.sql` (the seed script below does this for you).
 
@@ -180,7 +180,7 @@ The script waits for the services and is idempotent. It creates:
 | NFL/NBA/... sport types | betting (`database/seed/06_betting_sport_types.sql`) | — |
 | Pick 3 / Pick 4 drawings for the next 7 days | lottery (`database/seed/04_lottery_games.sql`) | — |
 | Legacy `COGDB` stand-in + report rows | reports (`database/seed/e2e/01_reports_legacy_compat.sql`) | — |
-| `admin` | auth (EF migration) | `admin` / `Admin123!` |
+| `admin` | auth (Development start-up only) | `admin` / `Admin123!` |
 
 Cross-service fixtures are created through the services' own APIs, so password hashing and provisioning behave as in production. Lottery drawings are a rolling 7-day window, so re-run the script if the stack has been idle for a week.
 

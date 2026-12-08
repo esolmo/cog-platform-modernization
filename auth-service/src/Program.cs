@@ -73,10 +73,32 @@ try
             Log.Information("[STARTUP] Applying pending migrations (will create DB if absent)...");
             await db.Database.MigrateAsync();
             Log.Information("[STARTUP] Migrations complete.");
+
+            // The published admin login exists only in Development (see AdminSeeding).
+            await AdminSeeding.EnsureDevelopmentAdminAsync(db, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AdminSeeding)));
         }
         catch (Exception ex)
         {
             Log.Error(ex, "[STARTUP] Migration failed — continuing startup without migration.");
+        }
+    }
+    else
+    {
+        // A database migrated before the admin seed became Development-only may still have
+        // the published admin login: switch it off. Then create the first administrator from
+        // BootstrapAdmin:* if it is configured and there is no active administrator.
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            var seedLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AdminSeeding));
+            await AdminSeeding.RetirePublishedAdminAsync(db, seedLogger);
+            await AdminSeeding.BootstrapAdminAsync(db,
+                app.Configuration["BootstrapAdmin:LoginName"], app.Configuration["BootstrapAdmin:Password"], seedLogger);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[STARTUP] Could not check the administrator logins — continuing startup.");
         }
     }
 

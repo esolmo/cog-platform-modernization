@@ -60,6 +60,20 @@ spec:
               value: "cog-auth-service"
             - name: Jwt__Audience
               value: "cog-services"
+            # First administrator: only read while no active administrator exists. Create the
+            # secret for the first deploy, then delete it (see auth-service README).
+            - name: BootstrapAdmin__LoginName
+              valueFrom:
+                secretKeyRef:
+                  name: cog-auth-bootstrap-admin
+                  key: login-name
+                  optional: true
+            - name: BootstrapAdmin__Password
+              valueFrom:
+                secretKeyRef:
+                  name: cog-auth-bootstrap-admin
+                  key: password
+                  optional: true
           resources:
             requests:
               memory: "128Mi"
