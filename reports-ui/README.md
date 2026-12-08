@@ -12,9 +12,9 @@ Reporting dashboard single-page application for the COG platform. Displays wager
 | Route | Page | Description |
 |---|---|---|
 | `/login` | LoginPage | Signs in through auth-service; logins without `Reports.View`/`Reports.Export` are turned away |
-| `/wagers` | WagersReport | Wager activity of a login over a date range (an agent: its own login) |
+| `/wagers` | WagersReport | Wager activity of a login (at most 20 characters) over a date range (an agent: its own login) |
 | `/transactions` | TransactionsReport | Changed transactions of an agent hierarchy or a customer |
-| `/agents` | AgentsReport | Agents and customers in an agent hierarchy |
+| `/agents` | AgentsReport | Agents and customers in an agent hierarchy, by a search of at most 10 characters |
 
 Every page but `/login` needs a current token (kept in `localStorage.accessToken`); a 401 signs
 the user out. For an agent the forms start from its own agent id and login: reports-service

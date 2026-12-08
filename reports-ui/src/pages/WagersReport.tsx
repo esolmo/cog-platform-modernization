@@ -13,6 +13,7 @@ import { reportsApi, WagerActivityRow } from '../api/reports';
 import { readSession } from '../lib/session';
 import { reportErrorMessage } from '../lib/reportError';
 import { format, subDays } from 'date-fns';
+import { MAX_LOGIN_ID_LENGTH } from '../lib/queryLimits';
 
 const columnHelper = createColumnHelper<WagerActivityRow>();
 
@@ -83,6 +84,7 @@ export default function WagersReport() {
               type="text"
               value={loginId}
               onChange={(e) => setLoginId(e.target.value)}
+              maxLength={MAX_LOGIN_ID_LENGTH}
               placeholder="Ticket writer login"
               className="border border-gray-300 rounded-md px-3 py-2 text-sm w-48"
             />
