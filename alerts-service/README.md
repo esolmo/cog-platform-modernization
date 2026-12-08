@@ -114,6 +114,11 @@ await connection.start()
     "Username": "",
     "Password": ""
   },
+  "AlertPurge": {
+    "IntervalMinutes": 60,
+    "RetentionHours": 24,
+    "BatchSize": 1000
+  },
   "AllowedOrigins": [
     "http://localhost:5173",
     "http://localhost:5174"
@@ -128,6 +133,9 @@ await connection.start()
 | `Jwt__SecretKey` | Same key as auth-service (token validation only) |
 | `Email__Host` / `Email__Password` | SMTP for email alert delivery (store password in AWS Secrets Manager) |
 | `AllowedOrigins` | CORS whitelist for SignalR WebSocket upgrade |
+| `AlertPurge__IntervalMinutes` | Minutes between purges of expired alerts (default 60; 0 turns the purge off) |
+| `AlertPurge__RetentionHours` | How long an expired alert is kept before it is deleted (default 24) |
+| `AlertPurge__BatchSize` | Alerts deleted per statement (default 1000) |
 
 ### JWT Secret Key
 
@@ -178,7 +186,7 @@ To test protected endpoints:
 
 ## Testing
 
-133 tests. Run from `modernization/`:
+142 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -218,6 +226,7 @@ What the suites cover, beyond the happy paths:
   - addresses masked in logs.
 - **Validation:** each field of create-alert and VIP update requests (400, nothing stored).
 - **SignalR:** group by login type, broadcasts reach only the owning agent and admins.
+- **Purge (SQL Server):** only alerts expired longer than the retention go, with their attributes and legs; a backlog bigger than a batch goes in one purge; no retention, a negative one, nothing to purge. The schedule on a fake clock (once per interval, not at start-up, off at 0) and failures logged without stopping the worker.
 - **Hosting:** Swagger in Development only, a failed start-up migration, CORS origins.
 
 ---
@@ -255,6 +264,6 @@ Manifests in `k8s/`. The Redis backplane requires a shared Redis instance across
 
 - **Redis backplane** — `AddStackExchangeRedis()` on the SignalR builder enables pub/sub across multiple service instances. All pods in the EKS deployment share one ElastiCache Redis cluster. Redis holds no alert data.
 - **Agent groups** — each connected agent joins `agent:{id}`, admins join `admins`. Broadcasts go to the owning agent's group and to admins only; there is no hierarchy fan-out.
-- **Alert expiry** — `AlertTicket.ExpiresAt` (UTC) is set at creation; expired alerts are left out of reads. Nothing purges them yet.
+- **Alert expiry** — `AlertTicket.ExpiresAt` (UTC) is set at creation; expired alerts are left out of reads. `ExpiredAlertPurgeWorker` (a hosted service) deletes those that expired more than `AlertPurge:RetentionHours` ago, every `AlertPurge:IntervalMinutes`, in batches of `AlertPurge:BatchSize` (`DELETE TOP`, using the `ExpiresAt` index; attributes and legs go by cascade). The first purge runs one interval after start-up. With several replicas each purges; deleting twice is harmless.
 - **Email notifications** — MailKit sends a VIP alert once to the agent's configured address. `VipEmailSentAt` records the claim, made by one atomic `UPDATE`. If SMTP then fails the email is logged and not retried: one lost notice is preferred to repeats.
 - **CORS** — only origins in `AllowedOrigins` may establish a WebSocket connection. In production this should be the CloudFront distribution domain(s) only.

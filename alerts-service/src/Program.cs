@@ -6,6 +6,7 @@ using Microsoft.OpenApi.Models;
 using Cog.ServiceDefaults.Security;
 using Serilog;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 Log.Logger = new LoggerConfiguration()
     .MinimumLevel.Debug()
@@ -72,6 +73,11 @@ try
     // Application services
     builder.Services.AddScoped<IAlertDataService, AlertDataService>();
     builder.Services.AddScoped<IEmailService, EmailService>();
+
+    // Expired alerts are deleted in the background (AlertPurge section; IntervalMinutes 0 turns it off).
+    builder.Services.Configure<AlertPurgeOptions>(builder.Configuration.GetSection(AlertPurgeOptions.SectionName));
+    builder.Services.TryAddSingleton(TimeProvider.System);
+    builder.Services.AddHostedService<ExpiredAlertPurgeWorker>();
 
     builder.Services.AddCors(options =>
         options.AddPolicy("AllowFrontend", policy =>
