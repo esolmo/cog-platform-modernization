@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Coverage of a service's own code, used by every *-service test run in CI:
+  - Cog.ServiceDefaults and Cog.Domain are measured by their own suites, not by each service.
+  - EF Core migrations and generated sources (source generators under obj/, [GeneratedCode]) are not hand-written logic.
+-->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <Exclude>[Cog.ServiceDefaults]*,[Cog.Domain]*</Exclude>
+          <ExcludeByFile>**/obj/**/*.cs,**/Migrations/*.cs</ExcludeByFile>
+          <ExcludeByAttribute>GeneratedCodeAttribute</ExcludeByAttribute>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
