@@ -29,14 +29,17 @@ namespace BettingService.Migrations
                     ALTER TABLE [dbo].[WagerItems] ADD [PointsAtTimeOfWager] decimal(6,2) NULL;
                 """);
 
-            // Separate batch: the column must exist when this statement is compiled.
+            // Dynamic SQL: in the idempotent deploy script this shares a batch with the ALTER above,
+            // and SQL Server compiles a batch before running it.
             // ItemType 1 = Spread, 3 = Total; Status 1 = Pending.
             migrationBuilder.Sql("""
+                EXEC(N'
                 UPDATE i
                 SET i.[PointsAtTimeOfWager] = CASE i.[ItemType] WHEN 1 THEN l.[Spread] WHEN 3 THEN l.[Total] END
                 FROM [dbo].[WagerItems] i
                 JOIN [dbo].[LineSets] l ON l.[GamePeriodId] = i.[GamePeriodId]
                 WHERE i.[Status] = 1 AND i.[ItemType] IN (1, 3) AND i.[PointsAtTimeOfWager] IS NULL;
+                ');
                 """);
         }
 

@@ -37,12 +37,15 @@ namespace BettingService.Migrations
                     ALTER TABLE [dbo].[WagerItems] ADD [WinAmount] decimal(18,2) NULL;
                 """);
 
-            // A separate batch: the column above must exist before this compiles.
+            // Dynamic SQL: in the idempotent deploy script this shares a batch with the ALTERs above,
+            // and SQL Server compiles a batch before running it.
             migrationBuilder.Sql("""
+                EXEC(N'
                 WITH numbered AS (
                     SELECT [LegNumber], ROW_NUMBER() OVER (PARTITION BY [WagerId] ORDER BY [Id]) AS [Position]
                     FROM [dbo].[WagerItems])
                 UPDATE numbered SET [LegNumber] = [Position] WHERE [LegNumber] = 0;
+                ');
                 """);
         }
 

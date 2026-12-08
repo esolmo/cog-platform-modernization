@@ -206,7 +206,7 @@ To test protected endpoints:
 
 ## Testing
 
-500 tests. Run from `modernization/`:
+501 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -246,6 +246,7 @@ What the suites cover, beyond the happy paths:
   - an edit or status change that loses a race is a 409, not a silent overwrite.
 - **Controllers:** every error code mapped to its status (`ErrorCodeResults`).
 - **Startup:** Swagger only in Development, health endpoints.
+- **Deploy script:** the idempotent script EF generates builds a new database, and running it again changes nothing (`SqlScriptsTests`).
 
 ---
 

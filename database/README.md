@@ -121,7 +121,7 @@ Each service also drives its schema via EF Core. The SQL files above are the exp
 - Running against existing databases where EF migrations cannot be applied directly
 - Auditing what each service owns
 
-To deploy the EF migrations, generate one idempotent script per service from the release's source, review it, and apply it with `sqlcmd -b -I`. The deploy target needs no source code or EF tool. For example, for admin-service:
+To deploy the EF migrations, generate one idempotent script per service from the release's source, review it, and apply it with `sqlcmd -b -I`. The deploy target needs no source code or EF tool. The script runs as a few large batches, and SQL Server compiles a whole batch before running it, so raw SQL in a migration that uses a column added in the same migration must go through `EXEC(N'...')`; otherwise the script fails on a new database with "Invalid column name" even though the service's own start-up migration works. For example, for admin-service:
 
 ```bash
 dotnet ef migrations script --idempotent -p modernization/admin-service/src -o admin-migrations.sql

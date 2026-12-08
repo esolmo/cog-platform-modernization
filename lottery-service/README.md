@@ -153,7 +153,7 @@ To test protected endpoints:
 
 ## Testing
 
-162 tests. Run from `modernization/`:
+163 tests. Run from `modernization/`:
 
 ```bash
 # Unit tests only (no Docker)
@@ -191,6 +191,7 @@ What the suites cover, beyond the happy paths:
   - a database built by the T-SQL scripts (InitialCreate's tables, no EF history) is adopted at InitialCreate and migrated forward;
   - a failed start-up migration does not stop the service;
   - CORS allows only configured origins (none by default).
+- **Deploy script:** the idempotent script EF generates builds a new database, and running it again changes nothing (`SqlScriptsTests`).
 
 ---
 
