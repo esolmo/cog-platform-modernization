@@ -14,7 +14,7 @@ on:
       - 'lottery-service/**'
       - 'reports-service/**'
       - 'casino-service/**'
-      - 'database/migrations/casino-service/**'
+      - 'database/migrations/**'
       - 'scripts/check-coverage.py'
       - 'coverage.runsettings'
   pull_request:
@@ -45,7 +45,7 @@ jobs:
         id: filter
         with:
           filters: |
-            auth:     ['auth-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
+            auth:     ['auth-service/**', 'database/migrations/auth-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             betting:  ['betting-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             accounts: ['accounts-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']
             admin:    ['admin-service/**', 'shared/domain/**', 'shared/service-defaults/**', 'coverage.runsettings']

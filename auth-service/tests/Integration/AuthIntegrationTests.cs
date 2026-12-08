@@ -231,14 +231,11 @@ public class AuthApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await Task.WhenAll(_sqlContainer.DisposeAsync().AsTask(), _redisContainer.DisposeAsync().AsTask());
     }
 
-    private string GetTestConnectionString()
-    {
-        var builder = new SqlConnectionStringBuilder(_sqlContainer.GetConnectionString())
-        {
-            InitialCatalog = "AuthServiceTest"
-        };
-        return builder.ConnectionString;
-    }
+    private string GetTestConnectionString() => ConnectionStringFor("AuthServiceTest");
+
+    /// <summary>A connection string for another database on the same SQL container.</summary>
+    public string ConnectionStringFor(string database) =>
+        new SqlConnectionStringBuilder(_sqlContainer.GetConnectionString()) { InitialCatalog = database }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

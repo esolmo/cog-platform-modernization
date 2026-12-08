@@ -30,4 +30,9 @@
     <ProjectReference Include="..\src\AuthService.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The hand-run SQL scripts, checked against the EF migrations by SqlScriptsTests. -->
+    <None Include="..\..\database\migrations\auth-service\*.sql" LinkBase="sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
