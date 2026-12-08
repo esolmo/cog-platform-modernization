@@ -326,14 +326,11 @@ public class CasinoApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public new async Task DisposeAsync() => await _sql.DisposeAsync();
 
-    private string GetTestConnectionString()
-    {
-        var builder = new SqlConnectionStringBuilder(_sql.GetConnectionString())
-        {
-            InitialCatalog = "CasinoServiceTest"
-        };
-        return builder.ConnectionString;
-    }
+    private string GetTestConnectionString() => ConnectionStringFor("CasinoServiceTest");
+
+    /// <summary>A connection string to another database on the same SQL Server container.</summary>
+    public string ConnectionStringFor(string database) =>
+        new SqlConnectionStringBuilder(_sql.GetConnectionString()) { InitialCatalog = database }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
