@@ -42,6 +42,15 @@ describe('SportSelectionPage', () => {
     expect(await screen.findByText('No sports are open for betting.')).toBeInTheDocument()
   })
 
+  it('opens the first sport for a player, whose sports are the tabs', async () => {
+    useAuthStore.getState().login('a', 'r', null, 'player01', ['CustomerWeb'], 'Customer', [], 2)
+    api.getSportTypes.mockResolvedValue([{ id: 4, name: 'Basketball', code: 'NBA' }, { id: 1, name: 'Football', code: 'NFL' }])
+    renderAt(<SportSelectionPage />, { path: '/sports', at: '/sports' })
+
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/sports/4/games'))
+    expect(screen.queryByTestId('sport-card')).not.toBeInTheDocument()
+  })
+
   it('reports a failed load', async () => {
     api.getSportTypes.mockRejectedValue(httpError(500))
     renderAt(<SportSelectionPage />)
@@ -55,34 +64,66 @@ describe('GameSelectionPage', () => {
     renderAt(<GameSelectionPage />, { path: '/sports/:sportId/games', at: `/sports/${sportId}/games` })
   }
 
-  it('asks for the sport\'s games and lists every line with signed prices', async () => {
+  /** The board's price buttons, read out in full. */
+  function priceLabels(): (string | null)[] {
+    return screen.getAllByRole('button', { pressed: false }).concat(screen.queryAllByRole('button', { pressed: true }))
+      .filter((b) => b.closest('[data-testid="game-row"]'))
+      .map((b) => b.getAttribute('aria-label'))
+  }
+
+  it("asks for the sport's games and shows each price in its column, away on top", async () => {
     api.getGames.mockResolvedValue(paged([makeGame()]))
     renderSport('3')
 
     expect(screen.getByText('Loading games...')).toBeInTheDocument()
     await screen.findByText('#501')
     expect(api.getGames).toHaveBeenCalledWith({ sportTypeId: 3, pageSize: 100 })
-    const labels = screen.getAllByRole('button').map((b) => b.textContent)
-    // Home -3: the away side gets the points (+3.0), the home side gives them (-3.0).
-    expect(labels).toEqual(['+3.0 (-110)', '-3.0 (-110)', '+130', '-150', 'O 47.5 (-105)', 'U 47.5 (-115)'])
+    expect(screen.getByRole('heading', { name: 'Football' })).toBeInTheDocument()
+    // Home -3: the away side gets the points (+3), the home side gives them (-3).
+    expect(priceLabels()).toEqual([
+      'Chiefs +3 (-110)', 'Bills -3 (-110)', 'Over 47.5 (-105)', 'Under 47.5 (-115)', 'Chiefs ML +130', 'Bills ML -150',
+    ])
+    const spread = screen.getByRole('button', { name: 'Chiefs +3 (-110)' })
+    expect(spread).toHaveTextContent('+3-110')
   })
 
-  it('gives the home underdog the plus sign', async () => {
-    api.getGames.mockResolvedValue(paged([makeGame({ periods: [{ id: 70, periodDescription: 'Game', periodNumber: 0, lines: { ...LINES, spread: 3 } }] })]))
+  it('groups the games by the day they start on, under the column headings', async () => {
+    api.getGames.mockResolvedValue(paged([
+      makeGame({ id: 1, gameDate: '2026-12-08T18:00:00' }),
+      makeGame({ id: 2, homeTeam: 'Jets', awayTeam: 'Bears', gameDate: '2026-12-08T21:00:00' }),
+      makeGame({ id: 3, homeTeam: 'Rams', awayTeam: 'Lions', gameDate: '2026-12-10T18:00:00' }),
+    ]))
     renderSport()
 
-    const spreads = await screen.findAllByTestId('line-button')
-    expect(spreads.map((b) => b.textContent)).toEqual(['-3.0 (-110)', '+3.0 (-110)'])
+    const tuesday = await screen.findByRole('region', { name: 'Tuesday, December 8' })
+    expect(within(tuesday).getAllByTestId('game-row')).toHaveLength(2)
+    expect(within(tuesday).getByText('Spread')).toBeInTheDocument()
+    expect(within(tuesday).getByText('6:00 PM')).toBeInTheDocument()
+    const thursday = screen.getByRole('region', { name: 'Thursday, December 10' })
+    expect(within(thursday).getByText('Lions')).toBeInTheDocument()
   })
 
-  it('leaves the price off a teaser-only line and shows a pick-em unsigned', async () => {
+  it('gives the home underdog the plus sign and shows a pick-em as PK', async () => {
+    api.getGames.mockResolvedValue(paged([
+      makeGame({ id: 1, periods: [{ id: 70, periodDescription: 'Game', periodNumber: 0, lines: { ...LINES, spread: 3.5 } }] }),
+      makeGame({ id: 2, homeTeam: 'Jets', awayTeam: 'Bears', periods: [{ id: 80, periodDescription: 'Game', periodNumber: 0, lines: { ...LINES, spread: 0 } }] }),
+    ]))
+    renderSport()
+
+    expect(await screen.findByRole('button', { name: 'Chiefs -3.5 (-110)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Bills +3.5 (-110)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Jets PK (-110)' })).toBeInTheDocument()
+  })
+
+  it('leaves the price off a teaser-only line', async () => {
     api.getGames.mockResolvedValue(paged([makeGame({
-      periods: [{ id: 70, periodDescription: 'Game', periodNumber: 0, lines: { ...LINES, spread: 0, spreadJuice: null, overJuice: null, underJuice: null } }],
+      periods: [{ id: 70, periodDescription: 'Game', periodNumber: 0, lines: { ...LINES, spreadJuice: null, overJuice: null, underJuice: null } }],
     })]))
     renderSport()
 
-    expect((await screen.findAllByTestId('line-button')).map((b) => b.textContent)).toEqual(['0.0', '0.0'])
-    expect(screen.getByRole('button', { name: 'O 47.5' })).toBeInTheDocument()
+    const over = await screen.findByRole('button', { name: 'Over 47.5' })
+    expect(over).toHaveTextContent(/^O 47\.5$/)
+    expect(screen.getByRole('button', { name: 'Chiefs +3' })).toHaveTextContent(/^\+3$/)
   })
 
   it('offers only the markets that are open and have a number', async () => {
@@ -94,30 +135,53 @@ describe('GameSelectionPage', () => {
     })]))
     renderSport()
 
-    await screen.findByText('O 44 (-105)')
-    expect(screen.queryByTestId('line-button')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '+130' })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('button')).toHaveLength(2)
+    await screen.findByRole('button', { name: 'Over 44 (-105)' })
+    expect(priceLabels()).toEqual(['Over 44 (-105)', 'Under 44 (-115)'])
   })
 
-  it('adds the picked line to the wager slip and opens it', async () => {
+  it('puts the picked price on the slip, keeps it lit and stays on the board', async () => {
     api.getGames.mockResolvedValue(paged([makeGame()]))
     renderSport()
 
-    await userEvent.click(await screen.findByRole('button', { name: '+3.0 (-110)' }))
+    const away = await screen.findByRole('button', { name: 'Chiefs +3 (-110)' })
+    await userEvent.click(away)
 
     expect(useWagerDraftStore.getState().items).toEqual([{
       gamePeriodId: 70, homeTeam: 'Bills', awayTeam: 'Chiefs', periodDescription: 'Game', itemType: 'Spread', side: 'Away', line: 3,
     }])
-    expect(screen.getByTestId('location')).toHaveTextContent('/wager/new')
+    expect(away).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('location')).toHaveTextContent('/sports/1/games')
+  })
+
+  it('takes a pick off the slip when its price is clicked again', async () => {
+    api.getGames.mockResolvedValue(paged([makeGame()]))
+    renderSport()
+
+    const over = await screen.findByRole('button', { name: 'Over 47.5 (-105)' })
+    await userEvent.click(over)
+    await userEvent.click(over)
+
+    expect(useWagerDraftStore.getState().items).toEqual([])
+    expect(over).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('takes one pick per game period: a second price replaces the first', async () => {
+    api.getGames.mockResolvedValue(paged([makeGame()]))
+    renderSport()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Chiefs +3 (-110)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Bills ML -150' }))
+
+    expect(useWagerDraftStore.getState().items).toMatchObject([{ itemType: 'MoneyLine', side: 'Home' }])
+    expect(screen.getByRole('button', { name: 'Chiefs +3 (-110)' })).toHaveAttribute('aria-pressed', 'false')
   })
 
   it.each([
-    ['-3.0 (-110)', 'Spread', 'Home', -3],
-    ['+130', 'MoneyLine', 'Away', 130],
-    ['-150', 'MoneyLine', 'Home', -150],
-    ['O 47.5 (-105)', 'Total', 'Over', 47.5],
-    ['U 47.5 (-115)', 'Total', 'Under', 47.5],
+    ['Bills -3 (-110)', 'Spread', 'Home', -3],
+    ['Chiefs ML +130', 'MoneyLine', 'Away', 130],
+    ['Bills ML -150', 'MoneyLine', 'Home', -150],
+    ['Over 47.5 (-105)', 'Total', 'Over', 47.5],
+    ['Under 47.5 (-115)', 'Total', 'Under', 47.5],
   ])('picks %s as %s %s at %s', async (label, itemType, side, line) => {
     api.getGames.mockResolvedValue(paged([makeGame()]))
     renderSport()
@@ -127,7 +191,28 @@ describe('GameSelectionPage', () => {
     expect(useWagerDraftStore.getState().items[0]).toMatchObject({ itemType, side, line })
   })
 
-  it('says when a game has no lines yet, and skips periods without lines', async () => {
+  it('switches the board between the periods that have lines', async () => {
+    api.getGames.mockResolvedValue(paged([makeGame({
+      periods: [
+        { id: 71, periodDescription: '1st Half', periodNumber: 1, lines: { ...LINES, spread: -1.5, total: 24 } },
+        { id: 70, periodDescription: 'Game', periodNumber: 0, lines: LINES },
+        { id: 72, periodDescription: '2nd Half', periodNumber: 2, lines: null },
+      ],
+    })]))
+    renderSport()
+
+    const periods = await screen.findByRole('group', { name: 'Period' })
+    expect(within(periods).getAllByRole('button').map((b) => b.textContent)).toEqual(['Game', '1st Half'])
+    expect(within(periods).getByRole('button', { name: 'Game' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Over 47.5 (-105)' })).toBeInTheDocument()
+
+    await userEvent.click(within(periods).getByRole('button', { name: '1st Half' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Over 24 (-105)' }))
+
+    expect(useWagerDraftStore.getState().items).toMatchObject([{ gamePeriodId: 71, periodDescription: '1st Half', line: 24 }])
+  })
+
+  it('says when a game has no lines for the period, and shows no period choice for one period', async () => {
     api.getGames.mockResolvedValue(paged([
       makeGame({ id: 1, rotationNumber: null, periods: [{ id: 10, periodDescription: 'Game', periodNumber: 0, lines: null }] }),
       makeGame({ id: 2, homeTeam: 'Jets', awayTeam: 'Bears', periods: [
@@ -138,8 +223,16 @@ describe('GameSelectionPage', () => {
     renderSport()
 
     expect(await screen.findByText('Lines not yet available')).toBeInTheDocument()
-    expect(screen.queryByText('1st Half')).not.toBeInTheDocument()
-    expect(screen.getAllByTestId('line-button')).toHaveLength(2)
+    expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument()
+    expect(priceLabels()).toHaveLength(6)
+  })
+
+  it('shows every game without lines when no game has any', async () => {
+    api.getGames.mockResolvedValue(paged([makeGame({ periods: [{ id: 10, periodDescription: 'Game', periodNumber: 0, lines: null }] })]))
+    renderSport()
+
+    expect(await screen.findByText('Lines not yet available')).toBeInTheDocument()
+    expect(screen.getByText('Chiefs')).toBeInTheDocument()
   })
 
   it('says when the sport has no games', async () => {

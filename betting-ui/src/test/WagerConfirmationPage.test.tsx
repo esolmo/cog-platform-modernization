@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { WagerConfirmationPage } from '@/pages/WagerConfirmationPage'
 import { bettingApi } from '@/api/bettingApi'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
+import { useAuthStore } from '@/stores/authStore'
 
 vi.mock('@/api/bettingApi', () => ({
   bettingApi: { quoteWager: vi.fn(), createWager: vi.fn() },
@@ -24,6 +25,7 @@ function renderPage(): void {
 
 describe('WagerConfirmationPage', () => {
   beforeEach(() => {
+    useAuthStore.getState().logout()
     vi.mocked(bettingApi.quoteWager).mockReset()
     useWagerDraftStore.setState({
       customerId: 1,
@@ -106,6 +108,23 @@ describe('WagerConfirmationPage', () => {
     expect(screen.getByTestId('teaser-name')).toHaveTextContent('6pt Football')
     expect(vi.mocked(bettingApi.quoteWager).mock.calls[0]![0]).toMatchObject({ wagerType: 'Teaser', teaserId: 4 })
     expect(vi.mocked(bettingApi.quoteWager).mock.calls[0]![0]).not.toHaveProperty('continueOnPush')
+    expect(screen.getByText(/Lines include the customer's agent adjustments/)).toBeInTheDocument()
+  })
+
+  it('tells a player its teaser prices are its own, without the back-office wording', async () => {
+    useAuthStore.getState().login('a', 'r', null, 'player01', ['CustomerWeb'], 'Customer', [], 1)
+    useWagerDraftStore.setState({
+      wagerType: 'Teaser',
+      teaserId: 4,
+      items: [{ ...useWagerDraftStore.getState().items[0]!, itemType: 'Spread', side: 'Home', line: -3 }],
+    })
+    vi.mocked(bettingApi.quoteWager).mockRejectedValue(new Error('pending'))
+
+    renderPage()
+
+    expect(screen.getByText(/the price is the teaser's pay card\. These are your prices/)).toBeInTheDocument()
+    expect(screen.queryByText(/agent/)).not.toBeInTheDocument()
+    expect(await screen.findByText(/cannot be priced/)).toBeInTheDocument()
   })
 
   it('shows what each play of an if-bet wins and sends continue-on-push', async () => {
