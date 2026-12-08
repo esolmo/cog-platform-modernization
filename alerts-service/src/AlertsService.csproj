@@ -10,6 +10,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="AlertsService.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.15" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer"          Version="10.0.15" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools"              Version="10.0.15" PrivateAssets="all" />
@@ -21,7 +25,6 @@
     <PackageReference Include="MessagePack"                                       Version="3.1.12" />
     <PackageReference Include="Swashbuckle.AspNetCore"                           Version="6.9.0" />
     <PackageReference Include="StackExchange.Redis"                              Version="2.7.27" />
-    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis"  Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.15" />
   </ItemGroup>
 

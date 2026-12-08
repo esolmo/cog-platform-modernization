@@ -71,13 +71,7 @@ try
 
     // Application services
     builder.Services.AddScoped<IAlertDataService, AlertDataService>();
-    builder.Services.AddScoped<IAgentService, AgentCacheService>();
     builder.Services.AddScoped<IEmailService, EmailService>();
-    builder.Services.AddStackExchangeRedisCache(options =>
-    {
-        options.Configuration = redisConn;
-        options.InstanceName = "alerts:";
-    });
 
     builder.Services.AddCors(options =>
         options.AddPolicy("AllowFrontend", policy =>
