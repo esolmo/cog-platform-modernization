@@ -24,7 +24,7 @@ test.describe('Sign-in', () => {
     await page.goto('/wagers')
     await expect(page).toHaveURL('/login')
 
-    await page.getByLabel('Login').fill('admin')
+    await page.getByLabel('Username').fill('admin')
     await page.getByLabel('Password').fill('Admin123!')
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page).toHaveURL('/wagers')
@@ -37,7 +37,7 @@ test.describe('Sign-in', () => {
   // An unknown login, so the failed attempt counts toward no real login's lockout.
   test('a wrong login or password is refused', async ({ page }) => {
     await page.goto('/login')
-    await page.getByLabel('Login').fill('no-such-login')
+    await page.getByLabel('Username').fill('no-such-login')
     await page.getByLabel('Password').fill('not-the-password')
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page.getByRole('alert')).toHaveText('Wrong login or password.')

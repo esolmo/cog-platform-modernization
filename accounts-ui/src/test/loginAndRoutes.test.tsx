@@ -39,9 +39,9 @@ beforeEach(() => {
 describe('LoginPage', () => {
   async function submit(at = '/login'): Promise<void> {
     renderAt(<LoginPage />, { path: '/login', at });
-    await userEvent.type(screen.getByLabelText('Login Name'), 'agent03');
+    await userEvent.type(screen.getByLabelText('Username'), 'agent03');
     await userEvent.type(screen.getByLabelText('Password'), 'secret');
-    await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   }
 
   it('signs an agent in with its agent id and goes to the customers', async () => {
@@ -74,16 +74,16 @@ describe('LoginPage', () => {
       </MemoryRouter>,
     );
 
-    await userEvent.type(await screen.findByLabelText('Login Name'), 'agent03');
+    await userEvent.type(await screen.findByLabelText('Username'), 'agent03');
     await userEvent.type(screen.getByLabelText('Password'), 'secret');
-    await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(await screen.findByText('agent page')).toBeInTheDocument();
   });
 
   it('requires both fields', async () => {
     renderAt(<LoginPage />, { path: '/login', at: '/login' });
-    await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(await screen.findByText('Login name is required')).toBeInTheDocument();
     expect(screen.getByText('Password is required')).toBeInTheDocument();

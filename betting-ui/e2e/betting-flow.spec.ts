@@ -10,7 +10,7 @@ async function loginAs(page: Page, username = 'agent1', password = 'P@ssw0rd!') 
   await page.goto('/login')
   await page.getByLabel('Username').fill(username)
   await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Sign In' }).click()
+  await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).not.toHaveURL('/login', { timeout: 5000 })
 }
 
@@ -36,12 +36,12 @@ test.describe('Login page', () => {
     await expect(page.getByRole('heading', { name: 'COG Betting' })).toBeVisible()
     await expect(page.getByLabel('Username')).toBeVisible()
     await expect(page.getByLabel('Password')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
   })
 
   test('validates empty submission', async ({ page }) => {
     await page.goto('/login')
-    await page.getByRole('button', { name: 'Sign In' }).click()
+    await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page.getByText('Username is required')).toBeVisible()
     await expect(page.getByText('Password is required')).toBeVisible()
   })
@@ -50,7 +50,7 @@ test.describe('Login page', () => {
     await page.goto('/login')
     await page.getByLabel('Username').fill('nobody')
     await page.getByLabel('Password').fill('wrongpass')
-    await page.getByRole('button', { name: 'Sign In' }).click()
+    await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page.getByText(/invalid credentials/i)).toBeVisible({ timeout: 5000 })
   })
 

@@ -39,7 +39,7 @@ describe('LoginPage', () => {
     renderAt(<LoginPage />, { path: '/login', at: '/login' })
     await userEvent.type(screen.getByLabelText('Username'), loginName)
     await userEvent.type(screen.getByLabelText('Password'), password)
-    await userEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
   }
 
   it('signs an agent in with its agent id and goes to the sports', async () => {
@@ -81,7 +81,7 @@ describe('LoginPage', () => {
 
   it('requires both fields before sending anything', async () => {
     renderAt(<LoginPage />, { path: '/login', at: '/login' })
-    await userEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
     expect(await screen.findByText('Username is required')).toBeInTheDocument()
     expect(screen.getByText('Password is required')).toBeInTheDocument()
