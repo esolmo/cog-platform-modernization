@@ -242,6 +242,8 @@ public class AlertsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public new async Task DisposeAsync() =>
         await Task.WhenAll(_sql.DisposeAsync().AsTask(), _redis.DisposeAsync().AsTask());
 
+    public string ConnectionString => GetTestConnectionString();
+
     private string GetTestConnectionString()
     {
         var builder = new SqlConnectionStringBuilder(_sql.GetConnectionString())

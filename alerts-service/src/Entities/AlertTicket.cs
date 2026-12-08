@@ -22,6 +22,9 @@ public class AlertTicket
     public DateTime InsertedAt { get; set; } = DateTime.UtcNow;
     public DateTime ExpiresAt { get; set; }
 
+    /// <summary>When the VIP notification email was sent; null until then (at most one per alert).</summary>
+    public DateTime? VipEmailSentAt { get; set; }
+
     public ICollection<AlertAttribute> Attributes { get; set; } = [];
     public ICollection<AlertDetail> Details { get; set; } = [];
 }

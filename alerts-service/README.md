@@ -4,33 +4,52 @@ Real-time alert notification service for the COG platform. Broadcasts betting al
 
 **Port:** `5040` (http) / `5041` (https)  
 **Database:** `COGDB` (SQL Server, shared schema slice)  
-**Cache / PubSub:** Redis (SignalR backplane + alert expiry)
+**PubSub:** Redis (SignalR backplane only)
 
 ---
 
 ## API Endpoints
 
+All routes need a bearer token. An agent login (user_type `Agent`) may use only its own agent id (`domain_id`); Admin and internal services may use any. Other logins are refused.
+
 ### Alerts
 
-| Method | Route | Auth | Description |
+| Method | Route | Who | Description |
 |---|---|---|---|
-| `GET` | `/api/alerts` | Bearer | Get active alerts for an agent (`?agentId=N`) |
-| `POST` | `/api/alerts` | Bearer | Create a new alert |
-| `DELETE` | `/api/alerts/{id}` | Bearer | Dismiss (delete) an alert |
+| `GET` | `/api/alerts?agentId=N` | agent, Admin, service | The agent's unexpired alerts, newest first, at most 200 (legacy `/gd`). See the query parameters below. |
+| `POST` | `/api/alerts` | Admin, service | Create an alert. It is a VIP alert when the customer is on the agent's VIP list. |
+| `DELETE` | `/api/alerts/{id}` | agent, Admin, service | Dismiss an alert. Another agent's alert answers 404, the same as a missing one. |
+| `POST` | `/api/alerts/broadcast` | Admin, service | Push an alert to the owning agent's group and to admins (legacy `/ac`). |
+| `POST` | `/api/alerts/unalert/{customerId}?agentId=N` | Admin, service | Tell the agent's group to drop the customer's alert (legacy `/un`). `agentId` is required. |
 
-### VIP Settings
+`GET /api/alerts` query parameters (legacy names):
 
-| Method | Route | Auth | Description |
+| Parameter | Meaning |
+|---|---|
+| `lastWagerNumber` | Only wagers after this one. |
+| `typesFilter` | Alert types to show, e.g. `1,2,13`. Empty, or no valid code, shows every type. |
+| `sportsFilter` | Sports to **hide**, each `sporttype_subsporttype_period`, e.g. `NFL_GAME_1H,NBA_GAME_GAME`. A ticket with any leg in one of them is hidden. |
+| `showSharp`, `showSquare` | `false` hides sharp or square action. |
+| `filterAmount` | Minimum wager amount. |
+| `sendVipEmail` | `true` emails each VIP alert to the agent's configured address, **once per alert**, however often it is polled. The address cannot be passed in. |
+
+### VIP settings and customers
+
+| Method | Route | Who | Description |
 |---|---|---|---|
-| `GET` | `/api/alerts/vip-settings/{agentId}` | Bearer | Get VIP customer alert thresholds for an agent |
-| `PUT` | `/api/alerts/vip-settings/{agentId}` | Bearer | Update VIP alert settings |
+| `GET` | `/api/alerts/vip/{agentId}` | agent, Admin, service | VIP customers (by login) and the notification email (legacy `/gcvip`). |
+| `PUT` | `/api/alerts/vip` | agent, Admin, service | Replace the VIP list and email (legacy `/upvip`). Up to 500 customers. A blank or null email turns VIP emails off; otherwise it must be one plain address. |
+| `GET` | `/api/alerts/customers/{agentId}` | agent, Admin, service | The agent's VIP customers (legacy `/gc`). |
+| `GET` | `/api/alerts/email/{agentId}` | agent, Admin, service | The notification email (legacy `/getEmail`). |
+
+Invalid requests get a 400 problem response naming the field: lengths match the database columns, wager and alert types must be known codes, and an alert's `ExpiresAt` must be in the future (a time with no offset is taken as UTC).
 
 ### Health
 
 | Method | Route | Description |
 |---|---|---|
-| `GET` | `/health/live` | Liveness probe |
-| `GET` | `/health/ready` | Readiness probe (checks DB + Redis) |
+| `GET` | `/health/live` | Liveness probe (process only) |
+| `GET` | `/health/ready` | Readiness probe (checks the database) |
 
 ---
 
@@ -38,20 +57,21 @@ Real-time alert notification service for the COG platform. Broadcasts betting al
 
 **Hub URL:** `/hubs/alerts`
 
+An agent login joins its own group (`agent:{id}`); Admin joins `admins`. Other logins connect but receive nothing. Groups are assigned from the token, so a client cannot subscribe to another agent.
+
 ### Server → Client events
 
 | Event | Payload | Description |
 |---|---|---|
-| `AlertCreated` | `AlertSummary` | New alert for this agent |
-| `AlertDismissed` | `{ id: number }` | Alert was dismissed |
-| `OddsUpdated` | `{ gameId, periodId, lineType, value }` | Live line change |
+| `connected` | login name | Sent once when the connection opens (legacy `au`). |
+| `alert` | `AlertTicketDto` | New alert for this agent. |
+| `unAlert` | customer id | Drop this customer's alert. |
 
-### Client → Server events
+### Client → Server
 
-| Event | Args | Description |
-|---|---|---|
-| `JoinAgentGroup` | `agentId: number` | Subscribe to alerts for a specific agent |
-| `LeaveAgentGroup` | `agentId: number` | Unsubscribe |
+| Method | Description |
+|---|---|
+| `Echo` | Keep-alive; no response. |
 
 ### JavaScript / TypeScript client example
 ```typescript
@@ -64,12 +84,11 @@ const connection = new signalR.HubConnectionBuilder()
   .withAutomaticReconnect()
   .build()
 
-connection.on('AlertCreated', (alert) => {
+connection.on('alert', (alert) => {
   console.log('New alert', alert)
 })
 
 await connection.start()
-await connection.invoke('JoinAgentGroup', agentId)
 ```
 
 ---
@@ -159,19 +178,47 @@ To test protected endpoints:
 
 ## Testing
 
-### Integration tests (requires Docker)
+133 tests. Run from `modernization/`:
+
 ```bash
-dotnet test tests/
+# Unit tests only (no Docker)
+dotnet test alerts-service/AlertsService.sln --filter "FullyQualifiedName!~Integration"
+# Everything, including integration tests (Testcontainers starts SQL Server 2022 and Redis 7)
+dotnet test alerts-service/AlertsService.sln
 ```
 
-Testcontainers starts SQL Server 2022 + Redis 7 Alpine containers.
+**Coverage gate.** CI fails below 90% line or branch coverage. The numbers leave out the shared
+libraries, EF migrations and generated code (see `coverage.runsettings`). To check locally:
 
-Key coverage:
-- `GET /api/alerts` — returns 200, agent-scoped filtering (no cross-agent leakage)
-- `POST /api/alerts` — valid request returns 201
-- `DELETE /api/alerts/{id}` — 204 on success, 404 for unknown ID
-- `GET /api/alerts/vip-settings/{agentId}` — returns 200
-- SignalR hub connection test — asserts `HubConnectionState.Connected`
+```bash
+dotnet test alerts-service/AlertsService.sln --settings coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
+python3 scripts/check-coverage.py "coverage/**/coverage.cobertura.xml"
+```
+
+What the suites cover, beyond the happy paths:
+- **Access:** an agent is refused every other agent's alerts, VIP settings, customers and email, and another agent's alert looks missing on dismiss. A staff login that is not Admin is refused.
+- **Filters:**
+  - type codes, including all-invalid lists;
+  - sports exclusion in legacy key form, case-insensitive, any leg;
+  - sharp and square action;
+  - newest first, capped at 200.
+- **VIP alerts:**
+  - marked from the agent's VIP list on creation;
+  - emailed once however often or concurrently polled (`ClaimingAVipEmail_SucceedsForExactlyOneOfManyConcurrentCallers`);
+  - never to a caller-supplied address.
+- **VIP settings:**
+  - duplicate customers kept once;
+  - null email turns emails off;
+  - two first-time updates racing on SQL Server's unique index (`FirstVipUpdate_RacingAnotherRequest...`).
+- **Email:**
+  - every value HTML-encoded;
+  - amounts formatted the same on every server;
+  - a round trip through an in-process SMTP server, with and without credentials;
+  - bad port settings logged, not thrown;
+  - addresses masked in logs.
+- **Validation:** each field of create-alert and VIP update requests (400, nothing stored).
+- **SignalR:** group by login type, broadcasts reach only the owning agent and admins.
+- **Hosting:** Swagger in Development only, a failed start-up migration, CORS origins.
 
 ---
 
@@ -206,8 +253,8 @@ Manifests in `k8s/`. The Redis backplane requires a shared Redis instance across
 
 ## Architecture Notes
 
-- **Redis backplane** — `AddStackExchangeRedis()` on the SignalR builder enables pub/sub across multiple service instances. All pods in the EKS deployment share one ElastiCache Redis cluster.
-- **Agent groups** — each connected agent joins a SignalR group named `agent-{id}`. When a wager alert is created, the hub sends only to the relevant agent's group. Sub-agent hierarchy alerts broadcast to all ancestor agent groups.
-- **Alert expiry** — `AlertTicket.ExpiresAt` is set at creation time. A background `IHostedService` runs every minute to purge expired alerts from the DB and remove them from connected clients via the hub.
-- **Email notifications** — optional email delivery via MailKit for agents who have email alerts enabled in their VIP settings.
+- **Redis backplane** — `AddStackExchangeRedis()` on the SignalR builder enables pub/sub across multiple service instances. All pods in the EKS deployment share one ElastiCache Redis cluster. Redis holds no alert data.
+- **Agent groups** — each connected agent joins `agent:{id}`, admins join `admins`. Broadcasts go to the owning agent's group and to admins only; there is no hierarchy fan-out.
+- **Alert expiry** — `AlertTicket.ExpiresAt` (UTC) is set at creation; expired alerts are left out of reads. Nothing purges them yet.
+- **Email notifications** — MailKit sends a VIP alert once to the agent's configured address. `VipEmailSentAt` records the claim, made by one atomic `UPDATE`. If SMTP then fails the email is logged and not retried: one lost notice is preferred to repeats.
 - **CORS** — only origins in `AllowedOrigins` may establish a WebSocket connection. In production this should be the CloudFront distribution domain(s) only.

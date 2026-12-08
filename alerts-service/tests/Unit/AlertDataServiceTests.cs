@@ -33,7 +33,7 @@ public class AlertDataServiceTests : IDisposable
             MakeTicket(agentId, wagerNumber: 2, expired: true));
         await _db.SaveChangesAsync();
 
-        var filter = new AlertFilterRequest(agentId, 0, "", true, true, "", 0, false, null);
+        var filter = new AlertFilterRequest(agentId, 0, "", true, true, "", 0, null);
         var results = await _sut.GetActionAlertsAsync(filter);
 
         results.Should().HaveCount(1);
@@ -50,7 +50,7 @@ public class AlertDataServiceTests : IDisposable
             MakeTicket(agentId, wagerNumber: 300, expired: false));
         await _db.SaveChangesAsync();
 
-        var filter = new AlertFilterRequest(agentId, 150, "", true, true, "", 0, false, null);
+        var filter = new AlertFilterRequest(agentId, 150, "", true, true, "", 0, null);
         var results = await _sut.GetActionAlertsAsync(filter);
 
         results.Should().HaveCount(2);
@@ -67,7 +67,7 @@ public class AlertDataServiceTests : IDisposable
             MakeTicket(agentId, wagerNumber: 3, expired: false, amount: 500));
         await _db.SaveChangesAsync();
 
-        var filter = new AlertFilterRequest(agentId, 0, "", true, true, "", 100, false, null);
+        var filter = new AlertFilterRequest(agentId, 0, "", true, true, "", 100, null);
         var results = await _sut.GetActionAlertsAsync(filter);
 
         results.Should().HaveCount(2);
@@ -83,7 +83,7 @@ public class AlertDataServiceTests : IDisposable
             MakeTicket(agentId, 2, expired: false, isSharp: false));
         await _db.SaveChangesAsync();
 
-        var filter = new AlertFilterRequest(agentId, 0, "", ShowSharp: false, ShowSquare: true, "", 0, false, null);
+        var filter = new AlertFilterRequest(agentId, 0, "", ShowSharp: false, ShowSquare: true, "", 0, null);
         var results = await _sut.GetActionAlertsAsync(filter);
 
         results.Should().HaveCount(1);
@@ -99,7 +99,7 @@ public class AlertDataServiceTests : IDisposable
             MakeTicket(agentId: 1, wagerNumber: 3, expired: false));
         await _db.SaveChangesAsync();
 
-        var filter = new AlertFilterRequest(1, 0, "", true, true, "", 0, false, null);
+        var filter = new AlertFilterRequest(1, 0, "", true, true, "", 0, null);
         var results = await _sut.GetActionAlertsAsync(filter);
 
         results.Should().HaveCount(2);
@@ -120,7 +120,7 @@ public class AlertDataServiceTests : IDisposable
     {
         var request = new UpdateVipRequest(
             AgentId: 5,
-            Customers: [new CustomerRefDto(1, "CUST01"), new CustomerRefDto(2, "CUST02")],
+            Customers: [new VipCustomerRequest(1, "CUST01"), new VipCustomerRequest(2, "CUST02")],
             Email: "agent@example.com");
 
         await _sut.UpdateVipSettingsAsync(request);
@@ -146,7 +146,7 @@ public class AlertDataServiceTests : IDisposable
 
         var request = new UpdateVipRequest(
             AgentId: 7,
-            Customers: [new CustomerRefDto(1, "NEWCUST")],
+            Customers: [new VipCustomerRequest(1, "NEWCUST")],
             Email: "new@example.com");
 
         await _sut.UpdateVipSettingsAsync(request);

@@ -29,7 +29,8 @@ public class AlertsController(
 {
     /// <summary>
     /// GET /api/alerts?agentId=1&amp;lastWagerNumber=0&amp;...
-    /// Replaces POST /gd — returns action alert tickets for the agent.
+    /// Replaces POST /gd — returns action alert tickets for the agent. Legacy's refreshVip flag
+    /// is not needed: the VIP list is read from the database on every call.
     /// </summary>
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<AlertTicketDto>>> GetAlerts(
@@ -40,7 +41,6 @@ public class AlertsController(
         [FromQuery] bool showSquare = true,
         [FromQuery] string sportsFilter = "",
         [FromQuery] decimal filterAmount = 0,
-        [FromQuery] bool refreshVip = false,
         [FromQuery] bool sendVipEmail = false,
         CancellationToken ct = default)
     {
@@ -52,15 +52,18 @@ public class AlertsController(
 
         var filter = new AlertFilterRequest(
             agentId, lastWagerNumber, typesFilter, showSharp, showSquare,
-            sportsFilter, filterAmount, refreshVip, emailAddress);
+            sportsFilter, filterAmount, emailAddress);
 
         var tickets = await alertDataService.GetActionAlertsAsync(filter, ct);
 
-        // Send VIP notification emails if requested (mirrors legacy /gd email logic)
-        if (!string.IsNullOrEmpty(emailAddress) && tickets.Count > 0)
+        // VIP notification emails (legacy /gd). Each VIP alert is emailed once: polling again,
+        // or from lastWagerNumber=0, must not resend it (or let the endpoint be used to flood a mailbox).
+        if (!string.IsNullOrEmpty(emailAddress))
         {
             foreach (var ticket in tickets.Where(t => t.IsVipAlert))
             {
+                if (!await alertDataService.TryClaimVipEmailAsync(ticket.Id, ct)) continue;
+
                 await emailService.SendVipAlertEmailAsync(
                     emailAddress,
                     $"BetTicker: VIP Customer Notification — {ticket.CustomerLoginName}",
