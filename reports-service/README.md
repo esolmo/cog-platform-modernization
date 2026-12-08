@@ -9,22 +9,36 @@ Reporting API for the COG platform. Provides wager activity, transaction, and ag
 
 ## API Endpoints
 
+Every route needs a token with `Reports.View` or `Reports.Export`, and is then limited by `ReportAccessService`:
+- Admin, services and staff with those permissions see everything.
+- Agents and master agents see their own hierarchy, and only their own login's wager activity.
+- Customers see nothing.
+
 ### Reports
 
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| `GET` | `/api/reports/wagers` | Bearer | Wager activity report (`?agentId=N&from=&to=`) |
-| `GET` | `/api/reports/transactions` | Bearer | Transaction report (`?agentId=N&from=&to=`) |
-| `GET` | `/api/reports/agents` | Bearer | Agent performance report (`?from=&to=`) |
+| Method | Route | Description |
+|---|---|---|
+| `GET` | `/api/reports/wagers?loginId=&from=&to=` | Ticket-writer activity (`rptBetMakerActivity`). `loginId` (at most 20 characters), `from` and `to` are required; `to` is inclusive. |
+| `GET` | `/api/reports/transactions?agentId=&customerId=&from=&to=&includeAgentTransactions=` | Changed customer transactions for an agent's hierarchy, or one customer when `customerId` is given. Dates default to the last 7 days. |
+| `GET` | `/api/reports/agents?agentId=&search=` | Agent search (`ICBBSearchAgent`); `search` at most 10 characters. |
+| `GET` | `/api/reports/customers?agentId=&search=` | Customer search with balance (`ICBBSearchCust`); `search` at most 10 characters. |
+| `GET` | `/api/reports/packages?viewDepartment=&from=&to=&agentDestination=` | Package tracker (`rptPackageTracker`); full report access only. Dates default to the last 7 days. |
 
-All report endpoints accept `from` and `to` ISO 8601 date parameters and return paginated JSON.
+Results are plain JSON arrays (not paginated).
+
+Inputs the legacy procedures cannot take are refused with a 400 and the reason:
+- a `loginId` or `search` longer than the procedure's parameter (it used to be cut silently);
+- a date outside SQL Server `datetime` (1753-01-01 to 9999-12-30);
+- `from` after `to`.
+
+Missing or invalid wager dates used to reach SqlClient and fail with a 500.
 
 ### Health
 
 | Method | Route | Description |
 |---|---|---|
-| `GET` | `/health/live` | Liveness probe |
-| `GET` | `/health/ready` | Readiness probe |
+| `GET` | `/health/live` | Liveness probe (process only) |
+| `GET` | `/health/ready` | Readiness probe: the legacy database answers `SELECT 1` (503 otherwise) |
 
 ---
 
@@ -108,9 +122,38 @@ To test protected endpoints:
 
 ## Testing
 
+95 tests. Run from `modernization/`:
+
 ```bash
-dotnet test tests/
+# Unit tests only (no Docker)
+dotnet test reports-service/ReportsService.sln --filter "FullyQualifiedName!~Integration"
+# Everything: Testcontainers starts SQL Server 2022 with a small stand-in for the legacy tables, function and procedures
+dotnet test reports-service/ReportsService.sln
 ```
+
+**Coverage gate.** CI fails below 90% line or branch coverage (see `coverage.runsettings`). To check locally:
+
+```bash
+dotnet test reports-service/ReportsService.sln --settings coverage.runsettings --collect:"XPlat Code Coverage" --results-directory coverage
+python3 scripts/check-coverage.py "coverage/**/coverage.cobertura.xml"
+```
+
+What the suites cover, beyond the happy paths:
+- **Access:**
+  - every report by Admin, service, reviewing staff, agents, master agents, customers, and Employee logins holding an agent role;
+  - an agent's own login only, case-insensitively;
+  - hierarchy look-ups skipped when not needed.
+- **Legacy data:** NULL columns in every report come back as empty strings, zero or inactive.
+- **Input limits:**
+  - over-long `loginId` and `search`;
+  - missing wager dates;
+  - dates outside SQL Server's range;
+  - `from` after `to`, including a lone early `to` against the 7-day default.
+- **Readiness:**
+  - healthy with the database;
+  - 503 without it, with no connection details in the response;
+  - liveness unaffected.
+- **Hosting:** Swagger in Development only; CORS allows only configured origins (none by default).
 
 ---
 

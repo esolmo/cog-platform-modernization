@@ -26,16 +26,22 @@ public class ReportsController(IReportsService reportsService, IReportAccessServ
     [HttpGet("wagers")]
     public async Task<IActionResult> GetWagerActivity(
         [FromQuery] string loginId,
-        [FromQuery] DateTime from,
-        [FromQuery] DateTime to,
+        [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(loginId))
             return BadRequest("loginId is required.");
+        if (loginId.Length > ReportQueryRules.MaxLoginIdLength)
+            return BadRequest($"loginId can be at most {ReportQueryRules.MaxLoginIdLength} characters.");
+        if (from is null || to is null)
+            return BadRequest("from and to are required.");
+        if (ReportQueryRules.DateRangeError(from.Value, to.Value) is { } rangeError)
+            return BadRequest(rangeError);
         if (!access.CanViewLoginActivity(Caller, loginId))
             return Forbid();
 
-        var rows = await reportsService.GetWagerActivityAsync(new WagerActivityRequest(loginId, from, to), ct);
+        var rows = await reportsService.GetWagerActivityAsync(new WagerActivityRequest(loginId, from.Value, to.Value), ct);
         return Ok(rows);
     }
 
@@ -52,18 +58,18 @@ public class ReportsController(IReportsService reportsService, IReportAccessServ
         [FromQuery] bool includeAgentTransactions = false,
         CancellationToken ct = default)
     {
+        var fromDate = from ?? DateTime.UtcNow.AddDays(-7);
+        var toDate   = to ?? DateTime.UtcNow;
+        if (ReportQueryRules.DateRangeError(fromDate, toDate) is { } rangeError)
+            return BadRequest(rangeError);
+
         var allowed = customerId != 0
             ? await access.CanViewCustomerAsync(Caller, customerId, ct)
             : await access.CanViewAgentAsync(Caller, agentId, ct);
         if (!allowed)
             return Forbid();
 
-        var request = new ChangedTransactionsRequest(
-            agentId,
-            customerId,
-            from ?? DateTime.UtcNow.AddDays(-7),
-            to ?? DateTime.UtcNow,
-            includeAgentTransactions);
+        var request = new ChangedTransactionsRequest(agentId, customerId, fromDate, toDate, includeAgentTransactions);
 
         var rows = await reportsService.GetChangedTransactionsAsync(request, ct);
         return Ok(rows);
@@ -78,6 +84,8 @@ public class ReportsController(IReportsService reportsService, IReportAccessServ
         [FromQuery] string search = "",
         CancellationToken ct = default)
     {
+        if (ReportQueryRules.SearchError(search) is { } searchError)
+            return BadRequest(searchError);
         if (!await access.CanViewAgentAsync(Caller, agentId, ct))
             return Forbid();
 
@@ -94,6 +102,8 @@ public class ReportsController(IReportsService reportsService, IReportAccessServ
         [FromQuery] string search = "",
         CancellationToken ct = default)
     {
+        if (ReportQueryRules.SearchError(search) is { } searchError)
+            return BadRequest(searchError);
         if (!await access.CanViewAgentAsync(Caller, agentId, ct))
             return Forbid();
 
@@ -116,11 +126,12 @@ public class ReportsController(IReportsService reportsService, IReportAccessServ
         if (!access.HasFullAccess(Caller))
             return Forbid();
 
-        var request = new PackageTrackerRequest(
-            viewDepartment,
-            from ?? DateTime.UtcNow.AddDays(-7),
-            to ?? DateTime.UtcNow,
-            agentDestination);
+        var fromDate = from ?? DateTime.UtcNow.AddDays(-7);
+        var toDate   = to ?? DateTime.UtcNow;
+        if (ReportQueryRules.DateRangeError(fromDate, toDate) is { } rangeError)
+            return BadRequest(rangeError);
+
+        var request = new PackageTrackerRequest(viewDepartment, fromDate, toDate, agentDestination);
 
         var rows = await reportsService.GetPackageTrackerAsync(request, ct);
         return Ok(rows);

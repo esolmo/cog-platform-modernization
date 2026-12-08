@@ -69,7 +69,8 @@ try
             policy.WithOrigins(builder.Configuration.GetSection("AllowedOrigins").Get<string[]>() ?? [])
                   .AllowAnyHeader().AllowAnyMethod()));
 
-    builder.Services.AddHealthChecks();
+    builder.Services.AddHealthChecks()
+        .AddCheck<LegacyDatabaseHealthCheck>("db");
 
     Log.Information("[STARTUP] Services registered.");
 

@@ -235,7 +235,7 @@ python3 scripts/check-coverage.py --min-line 90 --min-branch 90 "coverage/**/cov
 ```
 The shared library uses `shared/service-defaults/coverage.runsettings`; services use the root
 `coverage.runsettings`, which also leaves out the shared assemblies (they have their own gate) and EF
-migrations. Both exclude generated code (`obj/`, `[GeneratedCode]`). Services gated so far: auth, betting, accounts, admin, alerts, lottery.
+migrations. Both exclude generated code (`obj/`, `[GeneratedCode]`). Services gated so far: auth, betting, accounts, admin, alerts, lottery, reports.
 
 ### Frontend unit tests
 ```bash
