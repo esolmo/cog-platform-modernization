@@ -1,4 +1,4 @@
-# Session Notes — 2026-07-16 (updated)
+# Session Notes — 2026-07-16 (updated 2026-12-08)
 
 ## Status at end of session
 
@@ -1184,6 +1184,67 @@ Every UI has 90% vitest thresholds.
   - start-up encrypts legacy plain-text rows and re-encrypts rows under `ConfigEncryption:PreviousKeys` (rotation steps are in the admin README);
   - the committed development key is refused outside Development/Testing.
 
+## 2026-12-08 session (continued): SQL scripts match their migrations, player sportsbook, one login design (PRs #74–#86)
+
+### Every service's SQL scripts are now EF's own (#75–#81)
+- **#75 idempotent script on a new database:**
+  - `dotnet ef migrations script --idempotent` failed on a new database for betting ("Invalid column name 'PointsAtTimeOfWager'") and lottery ("'ResultVersion'"). SQL Server compiles a whole batch before running it, and three migrations backfilled a column added earlier in the same batch.
+  - Those backfills now run through `EXEC(N'...')`. The statements are unchanged, and databases that already applied them don't rerun them.
+- **#76 admin model:** the EF model now matches the schema admin's migrations build:
+  - `AuditLog.Username` is `HasMaxLength(100)`;
+  - `IpAddress` and `Description` are nullable and are read back as `""`.
+  
+  `MigrationSnapshotTests.Snapshot_MatchesModel_Exactly` checks this, along with `HasPendingModelChanges()`.
+- **#77 auth, #78 accounts, #79 betting, #80 admin, #81 lottery:**
+  - The hand-written scripts in `database/migrations/<svc>/` built schemas the services couldn't use:
+    - auth: ASP.NET Identity tables instead of `Users`/`Roles`/...;
+    - accounts: `Agents`/`Customers` instead of `Agent`/`Customer`/...;
+    - betting: stopped before finding #20 and kept the `Wagers.CustomerId` foreign key;
+    - admin and lottery: nullability, types and indexes differed.
+  - None of them wrote `__EFMigrationsHistory`.
+  - They are replaced by one EF-generated idempotent script per migration (the #70/#73 pattern). Run them with `sqlcmd -b -I`.
+  - `SqlScriptsTests` in each service checks three things:
+    - one script per migration, in order;
+    - each script matches what EF generates;
+    - running them twice on a new database leaves no pending migration or model change.
+  - No service ignores `PendingModelChangesWarning` any more.
+  - Each CI job's path filter includes its `database/migrations/<svc>/**` folder, and `push` runs on `database/migrations/**`.
+  - **Admin specifics (#80):**
+    - `006_DropAdminBackupTables.sql` carries EF's release gate (error 50034 while recent backups hold users), replacing `-v ConfirmDrop=YES`;
+    - `seed/05_system_config_defaults.sql` now writes `UpdatedAt`/`UpdatedBy`.
+  - **Auth's database:** `COGDB_Auth`.
+- **Security note (not new):** `auth-service/003_SeedAdminUser.sql` creates `admin` / `Admin123!`, as the migration always has. Change that password, or deactivate the login, right after any deploy outside development (see the script header and the READMEs).
+
+### betting-ui: players bet for themselves (#82–#85)
+- **#82 player wagers:**
+  - A `Customer` login stores its `customerId` (`authStore` persist version 2).
+  - The wager slip has no customer field for players: the wager goes on the signed-in player's account.
+  - Agents and staff still choose a customer.
+- **#83 sportsbook layout:**
+  - Players get `PlayerLayout`: a top bar with sport tabs, a `GameBoard` of odds buttons per game, and a `BetSlip` panel. The panel docks on wide screens and becomes a drawer on narrow ones.
+  - `WagerSlip` is one shared form, rendered as a page for staff and as a panel for players.
+  - Staff keep `MainLayout`.
+  - The e2e spec now follows the board flow.
+- **#84 My Bets:**
+  - `GET /api/wagers` accepts `status` (`Open`/`Settled`) and `from`/`to` (`DateTimeOffset`).
+  - `MyBetsPage` shows open and settled tickets (`WagerTicket`).
+  - Wager times are now marked UTC in the mapping; before, they had no zone and showed shifted.
+  - The `process.exit` hack in betting-ui's `src/test/setup.ts` is gone; it caused intermittent "Channel closed" vitest crashes.
+- **#85 account summary:**
+  - The top bar shows balance, available and pending from accounts-service, and `AccountPage` shows this week's settled figures.
+  - betting-ui calls accounts-service directly at `/accounts-api`:
+    - the Vite proxy sends it to `localhost:5020/api`;
+    - the demo nginx sends it to `accounts-service:8080/api/`;
+    - betting-ui `depends_on` accounts-service in `docker-compose.yml`.
+
+### One login design for every UI (#86)
+- The accounts, betting, lottery, reports and casino login pages now use admin-ui's design: a dark page (`bg-gray-900`) and a white card (`rounded-xl shadow-2xl p-10 max-w-md`).
+  - Each card has the app title and a one-line subtitle.
+  - The fields are labelled "Username" and "Password".
+  - The button is indigo and reads "Sign in".
+- Each app keeps its own sign-in logic and error messages; only markup and wording changed.
+- Unit and e2e tests that used the old wording ("Login Name", "Login", "Sign In") were updated.
+
 ### Testing on this machine (updated)
 - **.NET:** Windows Application Control blocks local `dotnet`, so everything runs in `mcr.microsoft.com/dotnet/sdk:10.0`:
   - tar in the service, `shared`, `scripts`, `database` and `coverage.runsettings`;
@@ -1191,10 +1252,14 @@ Every UI has 90% vitest thresholds.
   - use the `cog-nuget` volume.
 - **EF tooling:** also in that container: `dotnet tool install --global dotnet-ef --version '10.0.*'`.
 - **UIs:** `node:24`, running `npm ci`, `tsc --noEmit`, `npm run lint` and `vitest run --coverage`.
+- **Run UI suites one at a time:** five `node:24` containers at once made betting-ui tests time out and lottery/reports (whose setup still forces `process.exit`) hit `process.exit unexpectedly called`; run one at a time, they all pass.
 - **.NET 10 hosted services:** `ExecuteAsync` starts on another thread. Fake-clock tests must wait until the timer is created (see `ExpiredAlertPurgeWorkerTests`).
 
-### Still open (as of 2026-12-08)
-- **Database scripts:** the scripts for auth, accounts, admin, lottery and betting were not checked against their EF migrations. Alerts' turned out to be wrong, so apply the #70/#73 pattern to each, one PR per service.
+### Still open (as of 2026-12-08, after #86)
+- **AWS front ends:** S3/CloudFront routes neither `/api` nor `/accounts-api` to the services, so a deployed UI can't reach them yet (the demo nginx and the Vite proxies do). The betting-ui README says any host must route `/accounts-api` beside `/api`; Terraform does not do it yet.
+- **Auth `admin` seed:** `003_SeedAdminUser` (migration and script) creates `admin` / `Admin123!` on every deploy; outside development it must be changed or deactivated by hand. Seeding it only in development is still to decide.
+- **admin-ui / lottery-ui / reports-ui test setup:** they still have the `process.exit` workaround betting-ui dropped in #84; under load it makes vitest report "process.exit unexpectedly called". Remove it as #84 did.
+- **Shared login card:** the six login pages repeat the same markup (#86). `shared/ui-components` exists but no UI consumes it yet.
 - **Deploys:**
   - deploy jobs still run only on `refs/heads/main`, but the default branch is `master`, so nothing has ever deployed;
   - casino-service has no image push or deploy job;
