@@ -105,7 +105,7 @@ test.describe('Betting flow — happy path', () => {
     await pickFirstPriceAndOpenSlip(page)
 
     await page.getByLabel('Customer (login or ID)').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
-    await page.getByLabel('Risk Amount ($)').fill('110')
+    await page.getByLabel(/^Risk on /).fill('110')
     await page.getByRole('button', { name: 'Review Wager' }).click()
 
     await expect(page).toHaveURL('/wager/confirm')
@@ -122,7 +122,7 @@ test.describe('Betting flow — happy path', () => {
   test('Back button on confirmation returns to wager entry', async ({ page }) => {
     await pickFirstPriceAndOpenSlip(page)
     await page.getByLabel('Customer (login or ID)').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
-    await page.getByLabel('Risk Amount ($)').fill('110')
+    await page.getByLabel(/^Risk on /).fill('110')
     await page.getByRole('button', { name: 'Review Wager' }).click()
     await expect(page).toHaveURL('/wager/confirm')
 
@@ -145,7 +145,7 @@ test.describe('Wager entry — validation', () => {
 
   test('submit with no customer shows validation error', async ({ page }) => {
     await pickFirstPriceAndOpenSlip(page)
-    await page.getByLabel('Risk Amount ($)').fill('110')
+    await page.getByLabel(/^Risk on /).fill('110')
     await page.getByRole('button', { name: 'Review Wager' }).click()
     await expect(page.getByText('Enter the customer login or ID')).toBeVisible()
   })
@@ -153,7 +153,7 @@ test.describe('Wager entry — validation', () => {
   test('submit with risk above maximum shows error', async ({ page }) => {
     await pickFirstPriceAndOpenSlip(page)
     await page.getByLabel('Customer (login or ID)').fill(String(process.env['E2E_CUSTOMER_ID'] ?? '1'))
-    await page.getByLabel('Risk Amount ($)').fill('999999')
+    await page.getByLabel(/^Risk on /).fill('999999')
     await page.getByRole('button', { name: 'Review Wager' }).click()
     await expect(page.getByText(/exceeds maximum/i)).toBeVisible()
   })
@@ -190,7 +190,7 @@ test.describe('Player sportsbook', () => {
 
     const slip = page.getByRole('region', { name: 'Bet slip' })
     await expect(slip.getByLabel('Customer (login or ID)')).toHaveCount(0)
-    await slip.getByLabel('Risk Amount ($)').fill('10')
+    await slip.getByLabel(/^Risk on /).fill('10')
     await slip.getByRole('button', { name: 'Review Bet' }).click()
 
     await expect(page).toHaveURL('/wager/confirm')

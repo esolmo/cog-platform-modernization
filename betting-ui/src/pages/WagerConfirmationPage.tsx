@@ -4,14 +4,28 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { v4 as uuidv4 } from 'uuid'
 import { bettingApi } from '@/api/bettingApi'
+import { StraightBetsConfirmation } from '@/components/StraightBetsConfirmation'
 import { formatQuotedLeg } from '@/lib/formatWagerLeg'
 import { useAuthStore } from '@/stores/authStore'
 import { MY_BETS_KEY, PLAYER_ACCOUNT_KEY } from '@/lib/playerQueries'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CreateWagerRequest } from '@/types/betting'
 
+/**
+ * The wager on the slip, quoted, to place. Several straights (the slip leaves the single amount
+ * empty and gives each pick its own) are confirmed as one bet each.
+ */
 export function WagerConfirmationPage(): React.ReactElement {
+  // Chosen when the page opens: placing clears the draft, which must not swap the page under it.
+  const [isStraightBets] = useState(() => {
+    const draft = useWagerDraftStore.getState()
+    return draft.wagerType === 'Straight' && draft.riskAmount === '' && draft.items.length > 0
+  })
+  return isStraightBets ? <StraightBetsConfirmation /> : <SingleWagerConfirmation />
+}
+
+function SingleWagerConfirmation(): React.ReactElement {
   const navigate = useNavigate()
   const isPlayer = useAuthStore((s) => s.customerId !== null)
   const queryClient = useQueryClient()

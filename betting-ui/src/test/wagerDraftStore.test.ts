@@ -70,4 +70,18 @@ describe('wagerDraftStore', () => {
 
     expect(useWagerDraftStore.getState()).toMatchObject({ items: [], riskAmount: '', wagerType: 'Teaser', teaserId: 3 })
   })
+
+  it('keeps an amount per straight pick, dropped with the pick and on clearing', () => {
+    const store = useWagerDraftStore.getState()
+    store.addItem({ gamePeriodId: 1, homeTeam: 'A', awayTeam: 'B', periodDescription: 'FG', itemType: 'Spread', side: 'Home', line: -3 })
+    store.addItem({ gamePeriodId: 2, homeTeam: 'C', awayTeam: 'D', periodDescription: 'FG', itemType: 'Total', side: 'Over', line: 40 })
+    store.setStake(1, '5')
+    store.setStake(2, '7')
+
+    useWagerDraftStore.getState().removeItem(1)
+    expect(useWagerDraftStore.getState().stakes).toEqual({ 2: '7' })
+
+    useWagerDraftStore.getState().clearPicks()
+    expect(useWagerDraftStore.getState().stakes).toEqual({})
+  })
 })
