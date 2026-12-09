@@ -74,6 +74,7 @@ Every `{id}` route checks the caller's reach first (403 outside it). Writes need
 | `POST` | `/api/transactions/batch` | 1–200 lines, each reported separately; `stopOnFirstError` optional |
 | `GET` | `/api/transactions/{id}` | One transaction (404 also when it is outside the caller's reach) |
 | `GET` | `/api/transactions/by-customer/{customerId}` | A customer's transactions, newest first (paginated); `from` (inclusive) and `to` (exclusive) narrow them to a period, `excludeWagers=true` leaves out the wager settlements; 400 when `to` is not after `from` |
+| `GET` | `/api/transactions/by-agent/{agentId}?from=&to=` | Legacy **Customer Transactions** (`AgTransactions.asp`): the non-wager transactions of every player under the agent and its sub-agents (by the player's agent now), newest first, 50 a page, with `totalCredits` / `totalDebits` over everything matched. `from` inclusive, `to` exclusive, at most 93 days. `customerId` keeps one player; `categories` is a comma-separated list of `Deposit` (credit by wire, cash, check or bank transfer), `Withdrawal` (the same as debits), `FreePlay` and `Adjustment` (credit, casino and manual adjustments, reversals); all when left out. Each row carries the player's and agent's login names and its category. 403 for an agent outside the caller's tree, 404 for an unknown agent, 400 for a bad period or category |
 | `POST` | `/api/transactions/{id}/verify` | Mark verified (409 if already verified) |
 
 ### Balances

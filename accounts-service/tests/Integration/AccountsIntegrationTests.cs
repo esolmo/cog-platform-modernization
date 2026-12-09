@@ -146,6 +146,41 @@ public partial class AccountsIntegrationTests : IAsyncLifetime
         customers.Should().AllSatisfy(c => c.AgentId.Should().Be(agent1));
     }
 
+    // ── GET /api/transactions/by-agent/{agentId} ─────────────────────────────────
+
+    [Fact]
+    public async Task AgentTransactions_ListTheSubtreesPlayers_InSqlServer_AndOnlyForThoseWhoMaySeeThem()
+    {
+        var master = await _factory.SeedAgentAsync();
+        var sub    = await _factory.SeedAgentAsync(parentAgentId: master);
+        var other  = await _factory.SeedAgentAsync();
+        var subPlayer    = await _factory.SeedCustomerAsync(agentId: sub);
+        var masterPlayer = await _factory.SeedCustomerAsync(agentId: master);
+        var otherPlayer  = await _factory.SeedCustomerAsync(agentId: other);
+        foreach (var (customer, code, amount) in new[] { (subPlayer, "Credit", 300m), (masterPlayer, "Credit", 50m), (masterPlayer, "Debit", 20m), (otherPlayer, "Credit", 999m) })
+            (await _client.PostAsJsonAsync("/api/transactions", new { CustomerId = customer, Code = code, Type = "Cash", Amount = amount, EnteredBy = "admin" }))
+                .StatusCode.Should().Be(HttpStatusCode.Created);
+        var from = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddHours(-1).ToString("o"));
+        var to   = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddHours(1).ToString("o"));
+        using var masterClient = ClientWith(_factory.GenerateAgentJwt(master, role: "MasterAgent"));
+        using var subClient    = ClientWith(_factory.GenerateAgentJwt(sub, role: "SubAgent"));
+
+        var response = await masterClient.GetAsync($"/api/transactions/by-agent/{master}?from={from}&to={to}&categories=Deposit,Withdrawal&pageSize=2");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = json.RootElement;
+        root.GetProperty("totalCount").GetInt32().Should().Be(3);
+        root.GetProperty("totalCredits").GetDecimal().Should().Be(350m);
+        root.GetProperty("totalDebits").GetDecimal().Should().Be(20m);
+        var items = root.GetProperty("items").EnumerateArray().ToList();
+        items.Should().HaveCount(2);
+        items[0].GetProperty("category").GetString().Should().Be("Withdrawal");
+        items[0].GetProperty("customerId").GetInt32().Should().Be(masterPlayer);
+        (await subClient.GetAsync($"/api/transactions/by-agent/{master}?from={from}&to={to}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await masterClient.GetAsync($"/api/transactions/by-agent/{master}?from={from}&to={to}&categories=Bribe")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     // ── Tenancy (review finding #2) ─────────────────────────────────────────────
 
     [Fact]

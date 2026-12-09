@@ -93,6 +93,38 @@ public class TransactionsController(ITransactionService transactionService, IAcc
         return Ok(result.Value);
     }
 
+    /// <summary>
+    /// The non-wager transactions of every player under an agent and its sub-agents, newest first
+    /// (legacy Customer Transactions, <c>AgTransactions.asp</c>). <paramref name="from"/> is
+    /// inclusive and <paramref name="to"/> exclusive, at most 93 days; <paramref name="customerId"/>
+    /// keeps one player; <paramref name="categories"/> is a comma-separated list of Deposit,
+    /// Withdrawal, FreePlay and Adjustment (all when left out).
+    /// </summary>
+    [HttpGet("by-agent/{agentId:int}")]
+    public async Task<IActionResult> GetAgentTransactions(
+        int agentId,
+        [FromQuery] DateTimeOffset from,
+        [FromQuery] DateTimeOffset to,
+        [FromQuery] int? customerId   = null,
+        [FromQuery] string? categories = null,
+        [FromQuery] int page          = 1,
+        [FromQuery] int pageSize      = 50,
+        CancellationToken ct          = default)
+    {
+        if (!AgentTransactionFilter.TryParseCategories(categories, out var parsed))
+            return BadRequest(new { Error = $"Unknown category in '{categories}'.", ErrorCode = "INVALID_REQUEST" });
+        if (!await access.CanAccessAgentAsync(Caller, agentId, ct))
+            return Forbid();
+
+        var result = await transactionService.GetAgentTransactionsAsync(
+            agentId, new AgentTransactionFilter(from, to, customerId, parsed), page, pageSize, ct);
+        if (!result.IsSuccess)
+            return result.ErrorCode == "NOT_FOUND"
+                ? NotFound(new { result.Error, result.ErrorCode })
+                : BadRequest(new { result.Error, result.ErrorCode });
+        return Ok(result.Value);
+    }
+
     [HttpPost("{id:int}/verify")]
     [Authorize(Policy = AccountsPolicies.VerifyTransactions)]
     public async Task<IActionResult> VerifyTransaction(

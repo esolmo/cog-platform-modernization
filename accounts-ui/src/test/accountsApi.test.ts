@@ -254,6 +254,24 @@ describe('accountsApi', () => {
   });
 });
 
+describe('getAgentTransactions', () => {
+  it("asks for an agent's transactions in a period, with the filters given", async () => {
+    signIn();
+    const from = new Date('2026-12-07T05:00:00Z');
+    const to = new Date('2026-12-14T05:00:00Z');
+
+    await api.getAgentTransactions(2, { from, to });
+    await api.getAgentTransactions(2, { from, to, customerId: 11, categories: ['Deposit', 'FreePlay'], page: 3, pageSize: 20 });
+
+    expect(sent.map((c) => [c.url, c.params])).toEqual([
+      ['/transactions/by-agent/2', { from: '2026-12-07T05:00:00.000Z', to: '2026-12-14T05:00:00.000Z', page: 1, pageSize: 50 }],
+      ['/transactions/by-agent/2', {
+        from: '2026-12-07T05:00:00.000Z', to: '2026-12-14T05:00:00.000Z', customerId: 11, categories: 'Deposit,FreePlay', page: 3, pageSize: 20,
+      }],
+    ]);
+  });
+});
+
 describe('bettingApi', () => {
   it('asks betting-service for the weekly figures of a period, in a time zone, for one agent when given', async () => {
     signIn('abc');

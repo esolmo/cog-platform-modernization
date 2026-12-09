@@ -7,6 +7,7 @@ import type {
   AgentMakeup,
   AgentPosition,
   AgentPositionSummary,
+  AgentTransactionsPage,
   AwardFreePlayRequest,
   BatchCreateTransactionRequest,
   BatchTransactionResponse,
@@ -22,6 +23,7 @@ import type {
   MoveAgentRequest,
   PagedResult,
   Transaction,
+  TransactionCategory,
   UpdateAgentCreditLimitsRequest,
   UpdateAgentRequest,
   UpdateCreditLimitRequest,
@@ -169,6 +171,35 @@ export const getTransactionsByCustomer = (
   apiClient
     .get<PagedResult<Transaction>>(`/transactions/by-customer/${customerId}`, {
       params: { page, pageSize },
+    })
+    .then((r) => r.data);
+
+export interface AgentTransactionsQuery {
+  from: Date;
+  to: Date;
+  /** One player; omitted, every player under the agent and its sub-agents. */
+  customerId?: number;
+  /** Omitted or empty, every category. */
+  categories?: TransactionCategory[];
+  page?: number;
+  pageSize?: number;
+}
+
+/** The non-wager transactions of an agent's players (legacy Customer Transactions). */
+export const getAgentTransactions = (
+  agentId: number,
+  { from, to, customerId, categories = [], page = 1, pageSize = 50 }: AgentTransactionsQuery,
+) =>
+  apiClient
+    .get<AgentTransactionsPage>(`/transactions/by-agent/${agentId}`, {
+      params: {
+        from: from.toISOString(),
+        to: to.toISOString(),
+        ...(customerId === undefined ? {} : { customerId }),
+        ...(categories.length === 0 ? {} : { categories: categories.join(',') }),
+        page,
+        pageSize,
+      },
     })
     .then((r) => r.data);
 
