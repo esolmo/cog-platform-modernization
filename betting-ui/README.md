@@ -16,7 +16,8 @@ Web betting single-page application for the COG platform. Guides the bettor thro
               └── /wager/new     ← Wager slip page (staff and agents name the customer here)
                     └── /wager/confirm  ← Quote at the customer's prices, then place
 /bets                            ← My Bets (players): open bets, and settled bets by week and day
-/account                         ← Account (players): balance, pending, available, limits, this week
+/account                         ← Account (players): balance, pending, available, limits, this week, reports
+/account/activity                ← Account activity (players): all postings, or the non-wager ones, by period
 /wagers/pending                  ← Pending wagers list with cancel (agents for their tree; Admin and
                                    staff with Wagers.Read enter the agent to review)
 /shades                          ← Line shades: an agent's offered lines and its own shade
@@ -42,15 +43,35 @@ shared by the slip page and the player's panel, so both apply the same rules.
 and daily figures (`AlDailyFigure.asp`):
 
 - **Open:** the pending bets, with their plays, stake and to-win, and what is at risk in total.
-  The list is re-read every 30 seconds, so a graded game takes its bets off.
+  The list is re-read every 30 seconds, so a graded game takes its bets off. Today / This week /
+  All narrow it by when the bet was placed (`?range=today|week`).
 - **Settled:** one week at a time, Monday to Sunday in the player's time. Each day shows its bets
   and what it came to (payout less stake), with the week's total. Picking a day lists only its
-  bets. Bets are dated by when they were graded.
+  bets. Bets are dated by when they were graded. Last 4 weeks and Last 90 days
+  (`?view=settled&range=4w|90d`) show each week's figure and every bet in the stretch.
 
 **Account** (`/account`, players only) replaces the legacy header figures and `AlDetails.asp`.
 The top bar shows Balance, Pending and Available on every page (re-read every minute and right
 after a bet is placed). The Account page adds the credit limit, the wager limit (the most one
-bet may risk), free play when there is any, and this week's figure from the settled bets. The
+bet may risk), free play when there is any, and this week's figure from the settled bets.
+
+Its **Reporting** box keeps the legacy `AlDetails.asp` reports, each a link to its page and period:
+
+| Report | Periods | Opens |
+|--------|---------|-------|
+| All activity | This week, Last 4 weeks, Last 90 days | `/account/activity?range=…` |
+| Non-wager actions | Last 4 weeks, Last 90 days | `/account/activity?kind=non-wager&range=…` |
+| Pending wagers | Today, This week, All pending | `/bets?range=…` |
+| Graded wagers | This week, Last 4 weeks, Last 90 days | `/bets?view=settled&range=…` |
+
+**Account activity** lists every posting to the balance (deposits, withdrawals, adjustments,
+settled wagers) with its amount and the balance after it, newest first, and the period's net.
+Non-wager leaves the wager settlements out. It reads accounts-service
+`GET /api/transactions/by-customer/{id}?from=&excludeWagers=`, which a customer may read only for
+itself. Weeks start on Monday and periods at local midnight; Last 4 weeks is this week and the
+three before it.
+
+The
 figures come from **accounts-service** itself (`GET /api/customers/{id}`, which a customer may
 read only for itself), through the `/accounts-api` prefix:
 

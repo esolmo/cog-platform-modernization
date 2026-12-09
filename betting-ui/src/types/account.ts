@@ -21,3 +21,42 @@ export interface PlayerAccount {
   status: string
   balance: AccountBalance
 }
+
+/** A transaction kind, as accounts-service names it. */
+export type TransactionType =
+  | 'Wire'
+  | 'Cash'
+  | 'Check'
+  | 'BankTransfer'
+  | 'FreePlay'
+  | 'CreditAdjustment'
+  | 'WagerSettlement'
+  | 'Reversal'
+  | 'CasinoAdjustment'
+  | 'ManualCorrection'
+
+/** A posting to the customer's balance (accounts-service GET /api/transactions/by-customer/{id}). */
+export interface AccountTransaction {
+  id: number
+  customerId: number
+  /** Credit raises the balance, Debit lowers it. */
+  code: 'Credit' | 'Debit'
+  type: TransactionType
+  amount: number
+  balanceBefore: number
+  balanceAfter: number
+  description: string | null
+  reference: string | null
+  transactionDate: string
+}
+
+export interface TransactionQuery {
+  /** Inclusive. */
+  from?: Date
+  /** Exclusive. */
+  to?: Date
+  /** Leave out the wager settlements: deposits, withdrawals and adjustments only. */
+  excludeWagers?: boolean
+  page?: number
+  pageSize?: number
+}

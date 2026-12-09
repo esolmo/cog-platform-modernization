@@ -204,6 +204,23 @@ describe('accountsClient', () => {
     expect(sent.map(urlOf)).toEqual(['/accounts-api/customers/2', '/api/auth/refresh', '/accounts-api/customers/2'])
   })
 
+  it("reads a customer's transactions, in a period and without the wagers when asked", async () => {
+    signIn('abc')
+    handler = () => ({ status: 200, data: { items: [], totalCount: 0 } })
+
+    await accounts.getTransactions(2)
+    await accounts.getTransactions(2, {
+      from: new Date('2026-12-07T05:00:00Z'), to: new Date('2026-12-14T05:00:00Z'), excludeWagers: true, page: 2, pageSize: 200,
+    })
+
+    expect(sent.map((c) => [urlOf(c), c.params])).toEqual([
+      ['/accounts-api/transactions/by-customer/2', { page: 1, pageSize: 25 }],
+      ['/accounts-api/transactions/by-customer/2', {
+        from: '2026-12-07T05:00:00.000Z', to: '2026-12-14T05:00:00.000Z', excludeWagers: true, page: 2, pageSize: 200,
+      }],
+    ])
+  })
+
   it('signs the user out when accounts-service refuses the refreshed token too', async () => {
     signIn()
     handler = (config) =>

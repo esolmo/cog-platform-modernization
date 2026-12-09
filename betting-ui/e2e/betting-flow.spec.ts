@@ -218,6 +218,21 @@ test.describe('Player sportsbook', () => {
     await expect(page.getByTestId('account-week')).toHaveText(/\$[\d,]+\.\d\d$/)
   })
 
+  test('opens the reports from the account page: activity read from accounts-service, bets by period', async ({ page }) => {
+    await page.getByRole('link', { name: 'Account', exact: true }).click()
+    await page.getByRole('link', { name: 'All activity: Last 90 days' }).click()
+    await expect(page).toHaveURL(/\/account\/activity\?range=90d$/)
+    await expect(page.getByTestId('activity-summary').or(page.getByText('No activity in this period.'))).toBeVisible()
+
+    await page.getByRole('tab', { name: 'Non-wager' }).click()
+    await expect(page).toHaveURL(/kind=non-wager/)
+    await expect(page.getByTestId('activity-summary').or(page.getByText('No deposits, withdrawals or adjustments in this period.'))).toBeVisible()
+
+    await page.getByRole('link', { name: '← Account' }).click()
+    await page.getByRole('link', { name: 'Graded wagers: Last 4 weeks' }).click()
+    await expect(page.getByRole('table', { name: 'Weekly figures' }).getByRole('row')).toHaveCount(6)
+  })
+
   test('shows the settled bets a week at a time', async ({ page }) => {
     await page.getByRole('link', { name: 'My Bets' }).click()
     await page.getByRole('tab', { name: 'Settled' }).click()
