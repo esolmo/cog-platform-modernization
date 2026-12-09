@@ -181,6 +181,22 @@ public partial class AccountsIntegrationTests : IAsyncLifetime
         (await masterClient.GetAsync($"/api/transactions/by-agent/{master}?from={from}&to={to}&categories=Bribe")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    // ── GET /api/agents/{agentId}/ip-report ─────────────────────────────────────
+
+    [Fact]
+    public async Task IpReport_ChecksTheAgent_AndSays503WhenSignInHistoryIsUnreachable()
+    {
+        var master = await _factory.SeedAgentAsync();
+        var sub    = await _factory.SeedAgentAsync(parentAgentId: master);
+        await _factory.SeedCustomerAsync(agentId: sub);
+        using var subClient = ClientWith(_factory.GenerateAgentJwt(sub, role: "SubAgent"));
+
+        (await subClient.GetAsync($"/api/agents/{master}/ip-report")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await _client.GetAsync($"/api/agents/{master}/ip-report?days=29")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // No auth-service runs beside these tests: its players are read, then the history call fails.
+        (await subClient.GetAsync($"/api/agents/{sub}/ip-report?days=7")).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+    }
+
     // ── Tenancy (review finding #2) ─────────────────────────────────────────────
 
     [Fact]

@@ -97,6 +97,7 @@ Every `{id}` route checks the caller's reach first (403 outside it). Writes need
 | `GET` | `/api/agents/position-summary` · `/{id}/position` | Balance totals per agent |
 | `GET` | `/api/agents/{id}/figures?from=&to=` | Per-customer credits, debits, casino and free play (default: Monday to today) |
 | `GET` | `/api/agents/{id}/makeup` | Current makeup (carried loss) |
+| `GET` | `/api/agents/{id}/ip-report?days=7` | Legacy **IP Checker** (`AgIpReport.asp`): addresses the players under the agent and its sub-agents signed in from in the last `days` (1–28). With no other parameter, the addresses two or more of them shared (most players first); with `customerId`, every address that player used and who else used it; with `ip`, the players on that address. Each player shows its agent, sign-in count, first and last. Sign-ins come from auth-service's login history (`POST /api/login-history/customer-ips`, with this service's token, 5,000 players a call). 403 outside the caller's tree, 404 for an unknown agent or a player outside it, 400 for bad days or both filters, 503 when auth-service cannot be reached |
 | `GET` | `/api/agents/{id}/distribution?weeksBack=` · `/distribution/{weekEnding}` | Settlement history / one week |
 | `POST` | `/api/agents/{id}/distribution/{weekEnding}/calculate` · `/confirm` | Calculate (repeatable until confirmed) and confirm a week |
 

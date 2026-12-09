@@ -11,6 +11,7 @@ const navLinks: { to: string; label: string; visible: (access: AccountsAccess) =
   { to: '/reports/weekly-figures', label: 'Weekly Figures',  visible: (a) => a.canSeeAgents },
   { to: '/reports/position-by-game', label: 'Position by Game', visible: (a) => a.canSeeAgents },
   { to: '/reports/customer-transactions', label: 'Customer Transactions', visible: (a) => a.canSeeAgents },
+  { to: '/reports/ip-checker', label: 'IP Checker', visible: (a) => a.canSeeAgents },
   { to: '/transactions/batch',  label: 'Batch Transactions', visible: (a) => a.canPostTransactions },
 ];
 

@@ -1,6 +1,7 @@
 using AccountsService.Authorization;
 using AccountsService.Services;
 using Cog.ServiceDefaults.Security;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.OpenApi.Models;
 
 namespace AccountsService.Extensions;
@@ -12,6 +13,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<IAgentService, AgentService>();
         services.AddScoped<ITransactionService, TransactionService>();
+        services.AddScoped<IIpReportService, IpReportService>();
+        services.AddScoped<ILoginHistoryClient, LoginHistoryClient>();
+        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<ILedgerService, LedgerService>();
         services.AddScoped<IDirectoryService, DirectoryService>();
         services.AddScoped<IAccountAccessService, AccountAccessService>();

@@ -166,6 +166,22 @@ export interface AgentTransactionsPage {
   totalDebits: number;
 }
 
+/** A player's sign-ins from one address (IP Checker). */
+export interface IpPlayer {
+  customerId: number;
+  loginName: string;
+  agentId: number;
+  agentLoginName: string;
+  logins: number;
+  firstAt: string;
+  lastAt: string;
+}
+
+export interface IpAddressGroup { ipAddress: string; firstAt: string; lastAt: string; players: IpPlayer[] }
+
+/** The agents' IP Checker (accounts-service GET /api/agents/{id}/ip-report). */
+export interface IpReport { days: number; since: string; addresses: IpAddressGroup[] }
+
 export interface PagedResult<T> {
   items: T[];
   totalCount: number;

@@ -267,5 +267,31 @@ public class AuthServiceTests : IDisposable
         _db.SaveChanges();
     }
 
+    [Fact]
+    public async Task Login_RecordsWhereASuccessfulSignInCameFrom_AndNothingForAFailureOrNoAddress()
+    {
+        await _sut.LoginAsync(new LoginRequest { LoginName = "testagent", Password = "TestPass123!" }, "::ffff:10.1.2.3", CancellationToken.None);
+        await _sut.LoginAsync(new LoginRequest { LoginName = "testagent", Password = "Wrong!" }, "10.9.9.9", CancellationToken.None);
+        await _sut.LoginAsync(new LoginRequest { LoginName = "testagent", Password = "TestPass123!" }, null, CancellationToken.None);
+
+        var record = _db.LoginRecords.Should().ContainSingle().Subject;
+        record.IpAddress.Should().Be("10.1.2.3");
+        record.UserType.Should().Be(UserType.Agent);
+        record.DomainEntityId.Should().Be(1);
+        record.UserId.Should().Be(_db.Users.Single(u => u.LoginName == "testagent").Id);
+    }
+
+    [Fact]
+    public async Task Refresh_RecordsTheAddressOnlyWhenItChanged()
+    {
+        var login = await _sut.LoginAsync(new LoginRequest { LoginName = "testagent", Password = "TestPass123!" }, "10.1.2.3", CancellationToken.None);
+
+        var same = await _sut.RefreshAsync(login.Value!.RefreshToken, "10.1.2.3", CancellationToken.None);
+        var moved = await _sut.RefreshAsync(same.Value!.RefreshToken, "203.0.113.9", CancellationToken.None);
+        await _sut.RefreshAsync(moved.Value!.RefreshToken, null, CancellationToken.None);
+
+        _db.LoginRecords.OrderBy(r => r.Id).Select(r => r.IpAddress).Should().Equal("10.1.2.3", "203.0.113.9");
+    }
+
     public void Dispose() => _db.Dispose();
 }

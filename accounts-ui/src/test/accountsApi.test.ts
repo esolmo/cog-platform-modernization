@@ -272,6 +272,22 @@ describe('getAgentTransactions', () => {
   });
 });
 
+describe('getIpReport', () => {
+  it('asks for the shared addresses, a player\'s or an address\'s', async () => {
+    signIn();
+
+    await api.getIpReport(2, { days: 7 });
+    await api.getIpReport(2, { days: 28, customerId: 11 });
+    await api.getIpReport(2, { days: 2, ipAddress: '10.0.0.1' });
+
+    expect(sent.map((c) => [c.url, c.params])).toEqual([
+      ['/agents/2/ip-report', { days: 7 }],
+      ['/agents/2/ip-report', { days: 28, customerId: 11 }],
+      ['/agents/2/ip-report', { days: 2, ip: '10.0.0.1' }],
+    ]);
+  });
+});
+
 describe('bettingApi', () => {
   it('asks betting-service for the weekly figures of a period, in a time zone, for one agent when given', async () => {
     signIn('abc');

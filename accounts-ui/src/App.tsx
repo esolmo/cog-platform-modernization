@@ -16,6 +16,7 @@ import LoginPage from './pages/LoginPage';
 import WeeklyFiguresPage from './pages/reports/WeeklyFiguresPage';
 import PositionByGamePage from './pages/reports/PositionByGamePage';
 import CustomerTransactionsPage from './pages/reports/CustomerTransactionsPage';
+import IpCheckerPage from './pages/reports/IpCheckerPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -52,6 +53,7 @@ export default function App() {
             <Route path="/reports/weekly-figures" element={<WeeklyFiguresPage />} />
             <Route path="/reports/position-by-game" element={<PositionByGamePage />} />
             <Route path="/reports/customer-transactions" element={<CustomerTransactionsPage />} />
+            <Route path="/reports/ip-checker" element={<IpCheckerPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/customers" replace />} />
         </Routes>
