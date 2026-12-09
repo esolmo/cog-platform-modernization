@@ -120,7 +120,7 @@ describe('several straight bets', () => {
 
     expect(screen.getByRole('heading', { name: 'Confirm 3 Wagers' })).toBeInTheDocument()
     expect(screen.getByText('Customer')).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Place 3 Bets' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Place 3 Wagers' }))
 
     expect(await screen.findByText('/wagers/pending:{"newWagerId":72}')).toBeInTheDocument()
   })

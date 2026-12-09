@@ -13,10 +13,18 @@ import { useAuthStore } from '@/stores/authStore'
 import { useWagerDraftStore, type WagerDraftItem } from '@/stores/wagerDraftStore'
 import type { CreateWagerRequest } from '@/types/betting'
 
+/** "Bet"/"Bets" for a player, "Wager"/"Wagers" for staff, as the page's heading says. */
+function placeNoun(isPlayer: boolean, count: number): string {
+  const noun = isPlayer ? 'Bet' : 'Wager'
+  return count === 1 ? noun : `${noun}s`
+}
+
 /** Some straights were placed before one was refused: those placed leave the slip. */
 class PlacementStopped extends Error {
   constructor(
     readonly placedIds: number[],
+    /** The game periods of the bets placed, which leave the slip. */
+    readonly placedPeriodIds: number[],
     readonly refused: WagerDraftItem,
     readonly reason: string,
   ) {
@@ -79,12 +87,14 @@ export function StraightBetsConfirmation(): React.ReactElement {
   const mutation = useMutation({
     mutationFn: async (): Promise<number[]> => {
       const placedIds: number[] = []
+      const placedPeriodIds: number[] = []
       for (const item of items) {
         try {
           const wager = await bettingApi.createWager({ ...requestFor(item), idempotencyKey: keyFor(item.gamePeriodId) })
           placedIds.push(wager.id)
+          placedPeriodIds.push(item.gamePeriodId)
         } catch (error) {
-          throw new PlacementStopped(placedIds, item, apiErrorMessage(error, 'It could not be placed.'))
+          throw new PlacementStopped(placedIds, placedPeriodIds, item, apiErrorMessage(error, 'It could not be placed.'))
         }
       }
       return placedIds
@@ -109,8 +119,7 @@ export function StraightBetsConfirmation(): React.ReactElement {
         void queryClient.invalidateQueries({ queryKey: [MY_BETS_KEY] })
       }
       // The placed ones come off the slip, so going back cannot place them again.
-      const placedCount = error.placedIds.length
-      items.slice(0, placedCount).forEach((item) => removeItem(item.gamePeriodId))
+      error.placedPeriodIds.forEach((gamePeriodId) => removeItem(gamePeriodId))
       setPlacedEarlier((earlier) => [...earlier, ...error.placedIds])
       setStopped(`${formatDraftLeg(error.refused)} was not placed: ${error.reason}`)
     },
@@ -199,7 +208,7 @@ export function StraightBetsConfirmation(): React.ReactElement {
           disabled={mutation.isPending || !allQuoted}
           className="flex-1 rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
         >
-          {mutation.isPending ? 'Placing...' : `Place ${items.length} ${items.length === 1 ? 'Bet' : 'Bets'}`}
+          {mutation.isPending ? 'Placing...' : `Place ${items.length} ${placeNoun(isPlayer, items.length)}`}
         </button>
       </div>
     </div>
