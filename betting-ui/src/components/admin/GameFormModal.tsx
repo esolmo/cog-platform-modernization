@@ -4,7 +4,13 @@ import { useEffect } from 'react'
 import { useForm, useFieldArray } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { format } from 'date-fns'
 import type { Game, SportTypeDetail, CreateGameRequest, UpdateGameRequest } from '@/types/betting'
+
+/** A game's UTC start as the value of a datetime-local input: the user's own time. */
+function localInputValue(gameDate: string): string {
+  return format(new Date(gameDate), "yyyy-MM-dd'T'HH:mm")
+}
 
 const periodSchema = z.object({
   periodDescription: z.string().min(1, 'Description required'),
@@ -41,7 +47,7 @@ export function GameFormModal({ game, sports, error, onSave, onClose }: Props): 
         sportTypeId: game?.sportTypeId ?? 0,
         homeTeam: game?.homeTeam ?? '',
         awayTeam: game?.awayTeam ?? '',
-        gameDate: game ? game.gameDate.slice(0, 16) : '',
+        gameDate: game ? localInputValue(game.gameDate) : '',
         rotationNumber: game?.rotationNumber ?? '',
         periods: game?.periods.map(p => ({
           periodDescription: p.periodDescription,
@@ -57,7 +63,7 @@ export function GameFormModal({ game, sports, error, onSave, onClose }: Props): 
       sportTypeId: game?.sportTypeId ?? 0,
       homeTeam: game?.homeTeam ?? '',
       awayTeam: game?.awayTeam ?? '',
-      gameDate: game ? game.gameDate.slice(0, 16) : '',
+      gameDate: game ? localInputValue(game.gameDate) : '',
       rotationNumber: game?.rotationNumber ?? '',
       periods: game?.periods.map(p => ({
         periodDescription: p.periodDescription,

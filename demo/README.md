@@ -138,6 +138,20 @@ node --env-file=demo/urls.env scripts/demo/verify-staff.mjs
 The seed scripts take the same file, e.g. `node --env-file=demo/urls.env scripts/demo/seed-demo.mjs`.
 If you moved a service's host port, change its URL in `demo/urls.env` too.
 
+### Importing the legacy site's accounts and games
+
+With the containerized legacy site running (`Cog-web-betting`, `docker compose up -d`), this copies
+its agents, sub-agents, players, open games and teasers into the demo, and gives every imported
+login the password `P@ssw0rd!`:
+
+```bash
+node --env-file=demo/urls.env scripts/legacy-import/import-legacy.mjs
+```
+
+The same logins then work on both sites: `DEMO`, `DEMO101`…`DEMO203` (players), `DEMOAGENT`
+(master agent), `DEMOAG1` and `DEMOAG2` (agents). See
+[scripts/legacy-import/README.md](../scripts/legacy-import/README.md).
+
 ## Notes
 
 - **Reports** (http://localhost:15177): Admin and staff holding Reports.View (ReportsViewer,

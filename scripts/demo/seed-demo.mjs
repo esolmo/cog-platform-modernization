@@ -22,7 +22,7 @@
 
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { api, findAuthUser, itemsOf, login, loginAdmin, makeLog, resetPassword, urls, waitForServices } from '../lib/seed-client.mjs'
+import { api, ensureLogin as ensureSharedLogin, itemsOf, loginAdmin, makeLog, urls, waitForServices } from '../lib/seed-client.mjs'
 
 const log = makeLog('demo')
 const PASSWORD = process.env.DEMO_PASSWORD ?? 'P@ssw0rd!'
@@ -144,34 +144,9 @@ async function ensurePlayer(adminToken, spec, agent) {
 
 // ─── Logins ──────────────────────────────────────────────────────────────────
 
-/**
- * Makes sure the auth-service login exists, holds <role> and logs in with the demo
- * password (an existing login, e.g. one accounts-service provisioned with a temporary
- * password, gets the demo password set by the administrator reset).
- */
-async function ensureLogin(adminToken, { loginName, userType, domainEntityId, role }) {
-  let user = await findAuthUser(adminToken, loginName)
-  if (!user) {
-    const { data } = await api('POST', `${urls.auth}/api/users`, {
-      token: adminToken,
-      body: {
-        loginName,
-        password: PASSWORD,
-        email: `${loginName}@demo.cog.local`,
-        userType,
-        domainEntityId,
-        roleNames: [role],
-        createdBy: CREATED_BY,
-      },
-    })
-    user = data
-    log(`created ${role} login ${loginName}`)
-  }
-  if (!(await login(loginName, PASSWORD))) {
-    await resetPassword(adminToken, user.id, PASSWORD)
-    log(`set the demo password for ${loginName}`)
-    if (!(await login(loginName, PASSWORD))) throw new Error(`${loginName} cannot log in with the demo password`)
-  }
+/** The auth-service login, with the demo password (see seed-client's ensureLogin). */
+function ensureLogin(adminToken, spec) {
+  return ensureSharedLogin(adminToken, spec, { password: PASSWORD, createdBy: CREATED_BY, emailDomain: 'demo.cog.local', log })
 }
 
 // ─── Games and lines ─────────────────────────────────────────────────────────

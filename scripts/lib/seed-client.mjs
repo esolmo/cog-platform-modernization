@@ -129,6 +129,37 @@ export async function resetPassword(adminToken, userId, newPassword) {
   })
 }
 
+/**
+ * Makes sure the auth-service login exists, holds <role> and logs in with <password>: a
+ * missing login is created; an existing one (e.g. one accounts-service provisioned with a
+ * temporary password) gets <password> set by the administrator reset.
+ */
+export async function ensureLogin(adminToken, { loginName, userType, domainEntityId, role }, { password, createdBy, emailDomain, log: logLine = log }) {
+  let user = await findAuthUser(adminToken, loginName)
+  if (!user) {
+    const { data } = await api('POST', `${urls.auth}/api/users`, {
+      token: adminToken,
+      body: {
+        loginName,
+        password,
+        email: `${loginName.toLowerCase()}@${emailDomain}`,
+        userType,
+        domainEntityId,
+        roleNames: [role],
+        createdBy,
+      },
+    })
+    user = data
+    logLine(`created ${role} login ${loginName}`)
+  }
+  if (!(await login(loginName, password))) {
+    await resetPassword(adminToken, user.id, password)
+    logLine(`reset the password of ${loginName}`)
+    if (!(await login(loginName, password))) throw new Error(`${loginName} cannot log in with the reset password`)
+  }
+  return user
+}
+
 // ─── SQL ─────────────────────────────────────────────────────────────────────
 
 function sqlcmdArgv() {
