@@ -204,6 +204,14 @@ describe('accountsClient', () => {
     expect(sent.map(urlOf)).toEqual(['/accounts-api/customers/2', '/api/auth/refresh', '/accounts-api/customers/2'])
   })
 
+  it("reads a customer's betting limits", async () => {
+    signIn('abc')
+    handler = () => ({ status: 200, data: { customerId: 2, maxStraightWager: 500 } })
+
+    expect(await accounts.getWagerLimits(2)).toEqual({ customerId: 2, maxStraightWager: 500 })
+    expect(urlOf(sent[0])).toBe('/accounts-api/customers/2/wager-limits')
+  })
+
   it("reads a customer's transactions, in a period and without the wagers when asked", async () => {
     signIn('abc')
     handler = () => ({ status: 200, data: { items: [], totalCount: 0 } })

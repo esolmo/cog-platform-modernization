@@ -9,6 +9,7 @@ import { PendingWagersPage } from '@/pages/PendingWagersPage'
 import { GameStatusBadge } from '@/components/admin/GameStatusBadge'
 import { MainLayout } from '@/components/layout/MainLayout'
 import { bettingApi } from '@/api/bettingApi'
+import { accountsApi } from '@/api/accountsApi'
 import { useAuthStore } from '@/stores/authStore'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 import type { GameStatus, Wager } from '@/types/betting'
@@ -17,7 +18,9 @@ import { LINES, httpError, makeGame, paged, renderAt } from './pageHelpers'
 vi.mock('@/api/bettingApi', () => ({
   bettingApi: { getSportTypes: vi.fn(), getGames: vi.fn(), getPendingWagers: vi.fn() },
 }))
+vi.mock('@/api/accountsApi', () => ({ accountsApi: { getWagerLimits: vi.fn() } }))
 const api = vi.mocked(bettingApi)
+const accounts = vi.mocked(accountsApi)
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -85,6 +88,43 @@ describe('GameSelectionPage', () => {
     ])
     const spread = screen.getByRole('button', { name: 'Chiefs +3 (-110)' })
     expect(spread).toHaveTextContent('+3-110')
+  })
+
+  it("shows a player its straight maximums above the board", async () => {
+    useAuthStore.getState().login('a', 'r', null, 'player01', ['CustomerWeb'], 'Customer', [], 2)
+    accounts.getWagerLimits.mockResolvedValue({
+      customerId: 2, maxStraightWager: 500, maxParlayWager: 200, maxParlayPayout: 10_000, maxTeaserWager: 200,
+      maxIfBetWager: 500, maxParlayLegs: 6, minimumWager: 5,
+    })
+    api.getGames.mockResolvedValue(paged([makeGame()]))
+    renderSport()
+
+    const max = await screen.findByLabelText('Max wager')
+    expect(max).toHaveTextContent('Max wagerSpread$500.00Moneyline$500.00Total$500.00')
+    expect(accounts.getWagerLimits).toHaveBeenCalledWith(2)
+  })
+
+  it('shows no maximums when the player has no straight limit, nor to staff', async () => {
+    useAuthStore.getState().login('a', 'r', null, 'player01', ['CustomerWeb'], 'Customer', [], 2)
+    accounts.getWagerLimits.mockResolvedValue({
+      customerId: 2, maxStraightWager: 0, maxParlayWager: 0, maxParlayPayout: 0, maxTeaserWager: 0,
+      maxIfBetWager: 0, maxParlayLegs: 0, minimumWager: 0,
+    })
+    api.getGames.mockResolvedValue(paged([makeGame()]))
+    renderSport()
+    await screen.findByText('#501')
+    await waitFor(() => expect(accounts.getWagerLimits).toHaveBeenCalled())
+    expect(screen.queryByLabelText('Max wager')).not.toBeInTheDocument()
+  })
+
+  it('reads no player limits for staff', async () => {
+    useAuthStore.getState().login('t', 'r', 5, 'agent5', ['Agent'], 'Agent')
+    api.getGames.mockResolvedValue(paged([makeGame()]))
+    renderSport()
+
+    await screen.findByText('#501')
+    expect(accounts.getWagerLimits).not.toHaveBeenCalled()
+    expect(screen.queryByLabelText('Max wager')).not.toBeInTheDocument()
   })
 
   it('groups the games by the day they start on, under the column headings', async () => {

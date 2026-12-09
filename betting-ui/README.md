@@ -39,6 +39,16 @@ On the board a picked price stays lit, and clicking it again takes it off the sl
 period takes one pick: a second price on it replaces the first. The slip form (`WagerSlip`) is
 shared by the slip page and the player's panel, so both apply the same rules.
 
+The player's slip opens with the **bet types** as tabs (Straight, Parlay, Teaser, If Bet,
+Reverse, Action Reverse; the legacy Straights / Parlays / Teasers menu), shown even before
+the first pick. Under them a line says how the type is played and its maximum from
+accounts-service (`GET /api/customers/{id}/wager-limits`): e.g. "Pick 2 to 6 plays; every one
+must win. Max $200.00 a bet. Payout up to $10,000.00." **Clear** takes the picks off and keeps
+the type. Above the board a player sees its straight maximums (**Max wager · Spread · Moneyline
+· Total**, as the legacy board header does); accounts-service has one straight maximum for all
+three. A maximum of 0 (no limit) is not shown. betting-service still enforces every limit when
+the bet is quoted.
+
 **My Bets** (`/bets`, players only) replaces the legacy pending list (`AlICPlayerPending.asp`)
 and daily figures (`AlDailyFigure.asp`):
 

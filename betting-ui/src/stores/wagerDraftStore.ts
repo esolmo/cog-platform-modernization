@@ -31,6 +31,8 @@ interface WagerDraftState {
   setRiskAmount: (amount: string) => void
   addItem: (item: WagerDraftItem) => void
   removeItem: (gamePeriodId: number) => void
+  /** Takes the picks off the slip, keeping the bet type chosen. */
+  clearPicks: () => void
   clearDraft: () => void
 }
 
@@ -58,6 +60,8 @@ export const useWagerDraftStore = create<WagerDraftState>()((set) => ({
     set((state) => ({
       items: state.items.filter((i) => i.gamePeriodId !== gamePeriodId),
     })),
+
+  clearPicks: () => set({ items: [], riskAmount: '' }),
 
   clearDraft: () =>
     set({ customerId: null, customerLoginName: null, wagerType: 'Straight', riskAmount: '', teaserId: null, continueOnPush: false, items: [] }),

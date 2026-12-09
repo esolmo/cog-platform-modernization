@@ -22,6 +22,24 @@ export interface PlayerAccount {
   balance: AccountBalance
 }
 
+/**
+ * A customer's betting limits (accounts-service GET /api/customers/{id}/wager-limits). A maximum
+ * of 0 means no limit; betting-service enforces them when a wager is quoted and placed.
+ */
+export interface WagerLimits {
+  customerId: number
+  /** The most one straight bet may risk: spread, total or moneyline alike. */
+  maxStraightWager: number
+  maxParlayWager: number
+  /** A parlay's to-win is cut down to this (the bet is still taken). */
+  maxParlayPayout: number
+  maxTeaserWager: number
+  /** Also the maximum for reverses, which are if-bets. */
+  maxIfBetWager: number
+  maxParlayLegs: number
+  minimumWager: number
+}
+
 /** A transaction kind, as accounts-service names it. */
 export type TransactionType =
   | 'Wire'

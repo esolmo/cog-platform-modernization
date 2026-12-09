@@ -1,6 +1,6 @@
 'use strict'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -9,13 +9,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { bettingApi } from '@/api/bettingApi'
 import { customerLookupError } from '@/lib/customerLookup'
 import { formatDraftLeg } from '@/lib/formatWagerLeg'
-import { WAGER_TYPE_LABELS } from '@/lib/wagerTypes'
+import { PLACEABLE_WAGER_TYPES, WAGER_TYPE_LABELS } from '@/lib/wagerTypes'
 import type { CustomerSummary, Teaser } from '@/types/betting'
 import { useAuthStore } from '@/stores/authStore'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
-
-/** The wager types that can be placed. */
-const PLACEABLE_WAGER_TYPES = ['Straight', 'Parlay', 'Teaser', 'IfBet', 'Reverse', 'ActionReverse'] as const
 
 const schema = z
   .object({
@@ -70,7 +67,7 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
   const playerCustomerId = useAuthStore((state) => state.customerId)
   const playerLoginName = useAuthStore((state) => state.loginName)
   const isPlayer = playerCustomerId !== null
-  const { items, setCustomer, setRiskAmount, setWagerType, setTeaserId, setContinueOnPush, removeItem } =
+  const { items, wagerType: draftWagerType, setCustomer, setRiskAmount, setWagerType, setTeaserId, setContinueOnPush, removeItem } =
     useWagerDraftStore()
   // Coming back from the confirmation keeps what was chosen.
   const draft = useWagerDraftStore.getState()
@@ -79,6 +76,7 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
     register,
     handleSubmit,
     watch,
+    setValue,
     setError,
     formState: { errors },
   } = useForm<FormValues>({
@@ -91,6 +89,10 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
     },
   })
 
+  // On the player's slip the bet type is picked above it (BetTypePicker), into the draft.
+  useEffect(() => {
+    if (isPanel) setValue('wagerType', draftWagerType, { shouldValidate: false })
+  }, [isPanel, draftWagerType, setValue])
   const wagerType = watch('wagerType')
   // The customer is opened when the field is left (legacy BetMaker "open customer").
   const [openedText, setOpenedText] = useState<string | null>(null)
@@ -202,23 +204,7 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
         )}
 
         {isPanel ? (
-          <fieldset>
-            <legend className="mb-2 text-sm font-medium text-gray-700">Wager Type</legend>
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
-              {PLACEABLE_WAGER_TYPES.map((type) => (
-                <label
-                  key={type}
-                  className={`cursor-pointer rounded-md px-1 py-1.5 text-center text-xs font-semibold transition-colors focus-within:ring-2 focus-within:ring-indigo-500 ${
-                    wagerType === type ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <input type="radio" value={type} {...register('wagerType')} className="sr-only" />
-                  {WAGER_TYPE_LABELS[type]}
-                </label>
-              ))}
-            </div>
-            {errors.wagerType && <p className="mt-1 text-xs text-red-600">{errors.wagerType.message}</p>}
-          </fieldset>
+          errors.wagerType && <p className="text-xs text-red-600">{errors.wagerType.message}</p>
         ) : (
           <div>
             <label htmlFor="wagerType" className="block text-sm font-medium text-gray-700">Wager Type</label>
