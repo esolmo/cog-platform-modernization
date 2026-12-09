@@ -398,7 +398,9 @@ public sealed class AgentReportServiceTests : IDisposable
     public async Task Position_IsNotForPlayers_NorForAnotherAgentsHierarchy()
     {
         _principal.Set("amy", CogUserType.Customer, CogRoles.CustomerWeb, domainId: 11);
-        (await _sut.GetPositionAsync(null, null, default)).ErrorCode.Should().Be("FORBIDDEN");
+        var player = await _sut.GetPositionAsync(null, null, default);
+        player.ErrorCode.Should().Be("FORBIDDEN");
+        player.Error.Should().Be("The position is for agents.");
 
         _principal.Set("master1", CogUserType.Agent, CogRoles.MasterAgent, domainId: 1);
         (await _sut.GetPositionAsync(9, null, default)).ErrorCode.Should().Be("FORBIDDEN");

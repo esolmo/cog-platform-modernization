@@ -59,7 +59,7 @@ public sealed class AgentReportService(
         if (!TimeZoneInfo.TryFindSystemTimeZoneById(timeZone, out var zone))
             return Fail<WeeklyFiguresResponse>("VALIDATION", $"Unknown time zone '{timeZone}'.");
 
-        var scoped = await ScopedWagersAsync(agentId, "Weekly figures", ct);
+        var scoped = await ScopedWagersAsync(agentId, "Weekly figures are for agents.", ct);
         if (!scoped.IsSuccess)
             return Fail<WeeklyFiguresResponse>(scoped.ErrorCode!, scoped.Error!);
         var wagers = scoped.Value!;
@@ -108,7 +108,7 @@ public sealed class AgentReportService(
 
     public async Task<Result<PositionResponse>> GetPositionAsync(int? agentId, int? sportTypeId, CancellationToken ct)
     {
-        var scoped = await ScopedWagersAsync(agentId, "The position", ct);
+        var scoped = await ScopedWagersAsync(agentId, "The position is for agents.", ct);
         if (!scoped.IsSuccess)
             return Fail<PositionResponse>(scoped.ErrorCode!, scoped.Error!);
         var open = scoped.Value!.Where(w => w.Status == WagerStatus.Pending);
@@ -193,9 +193,9 @@ public sealed class AgentReportService(
     /// <summary>
     /// The wagers a report may cover: with <paramref name="agentId"/>, that agent and the agents
     /// under it (if the caller may see it); without, the caller's own agents, or every wager for
-    /// staff who see all. Players see no agent report.
+    /// staff who see all. Players see no agent report: they get <paramref name="notForPlayers"/>.
     /// </summary>
-    private async Task<Result<IQueryable<Wager>>> ScopedWagersAsync(int? agentId, string report, CancellationToken ct)
+    private async Task<Result<IQueryable<Wager>>> ScopedWagersAsync(int? agentId, string notForPlayers, CancellationToken ct)
     {
         var scope = await access.GetScopeAsync(principalAccessor.Current, ct);
         if (scope.IsUnavailable)
@@ -218,7 +218,7 @@ public sealed class AgentReportService(
         if (scope.ViewsAllWagers)
             return Result<IQueryable<Wager>>.Success(wagers);
         if (scope.AgentIds.Count == 0)
-            return Fail<IQueryable<Wager>>("FORBIDDEN", $"{report} are for agents.");
+            return Fail<IQueryable<Wager>>("FORBIDDEN", notForPlayers);
         var ownAgentIds = scope.AgentIds.ToList();
         return Result<IQueryable<Wager>>.Success(wagers.Where(w => ownAgentIds.Contains(w.AgentId)));
     }
