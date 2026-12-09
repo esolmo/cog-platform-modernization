@@ -11,7 +11,8 @@ database/
 │   │   ├── 003_SeedAdminUser.sql   — empty now (no admin login; see auth-service README)
 │   │   ├── 004_RefreshTokenRevocationConcurrency.sql — no schema change; records the migration
 │   │   ├── 005_UserProfileAndSystemRoles.sql — user first and last names, Roles.IsSystemRole
-│   │   └── 006_StaffRoles.sql      — the staff roles admin-service used to have
+│   │   ├── 006_StaffRoles.sql      — the staff roles admin-service used to have
+│   │   └── 007_LoginRecords.sql    — one row per successful sign-in and its IP address (IP Checker)
 │   ├── accounts-service/        (generated from the EF migrations)
 │   │   ├── 001_InitialCreate.sql   — Agent, Customer, CustomerBalance, CustomerLimits, CustomerTransaction
 │   │   ├── 002_SyncModel.sql       — drops leftover column defaults

@@ -87,6 +87,14 @@ Rules:
   `X-Cog-Acting-User`; audit columns then read `alice via admin-service`. The header is
   honoured only with a service token.
 
+### Login history
+
+Every successful sign-in is recorded in `LoginRecords` (user, user type, accounts-service id, IP address, time; migration `LoginRecords`, script `007_LoginRecords.sql`). The address is the connection's, or the client's from `X-Forwarded-For` when `Security:TrustForwardedHeaders` is on. IPv4-mapped IPv6 is stored as plain IPv4; a sign-in with no usable address is not recorded. A token refresh adds a row too, but only when the address differs from the user's last one, so a session that moves to another network is seen without a row every 15 minutes. Failed sign-ins are not recorded here; they only count towards the lockout.
+
+| Method | Route | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/login-history/customer-ips` | Service token from a service in `Security:LoginHistory:Readers` (default `AccountsService`) | Body `{ customerIds, since }` (at most 10,000 ids). For each customer and address since then: `logins`, `firstAt`, `lastAt`. accounts-service's IP Checker uses it and decides which players an agent sees; every other caller gets 403 |
+
 ### Health
 
 | Method | Route | Description |
@@ -140,6 +148,7 @@ Rules:
 | `Jwt__SecretKey` | HMAC-SHA256 signing key — see **JWT Secret Key** section below |
 | `Jwt__AccessTokenExpiryMinutes` | Access token TTL (default: 15) |
 | `Jwt__RefreshTokenExpiryDays` | Refresh token TTL (default: 7) |
+| `Security__LoginHistory__Readers__0` | Services allowed to read the login history (default: `AccountsService`) |
 
 In production these are injected via Kubernetes secrets (see `k8s/deployment.yaml`).
 

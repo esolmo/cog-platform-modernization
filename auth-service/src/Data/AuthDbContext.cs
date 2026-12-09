@@ -11,6 +11,7 @@ public class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbContext(
     public DbSet<UserRole> UserRoles => Set<UserRole>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<LoginRecord> LoginRecords => Set<LoginRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

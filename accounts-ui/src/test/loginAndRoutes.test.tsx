@@ -128,7 +128,7 @@ describe('Layout', () => {
 
     expect(screen.getByText('agent03')).toBeInTheDocument();
     expect(screen.getAllByRole('link').map((l) => l.textContent)).toEqual(
-      ['Customers', 'Agents', 'Settlement', 'Position', 'Weekly Figures', 'Position by Game', 'Customer Transactions', 'Batch Transactions'],
+      ['Customers', 'Agents', 'Settlement', 'Position', 'Weekly Figures', 'Position by Game', 'Customer Transactions', 'IP Checker', 'Batch Transactions'],
     );
   });
 

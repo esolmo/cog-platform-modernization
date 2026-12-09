@@ -21,6 +21,7 @@ Customer account management single-page application for the COG platform. Provid
 /reports/weekly-figures            ← Weekly Figures (legacy agent menu)
 /reports/position-by-game          ← Position by Game (legacy Agent Position)
 /reports/customer-transactions     ← Customer Transactions (legacy AgTransactions.asp)
+/reports/ip-checker                ← IP Checker (legacy AgIpReport.asp)
 ```
 
 All routes except `/login` require a valid JWT.
@@ -45,6 +46,12 @@ The legacy agent menu's reports (`AgMenu.asp`) are moving here, one page at a ti
 - the deposits, withdrawals, free play and adjustments of every player under the agent and its sub-agents, newest first, 50 a page (bets are not listed); credits, debits and net over everything matched;
 - the agent menu's header figures on top: current agent, **Week total** (what its players won or lost this week, from Weekly Figures), **Weekly players** (players with a graded bet this week) and **Agent makeup** ("N/A" when none);
 - filters in the address: **Agent** (`?agent=`; staff choose one first), **Period** (`?period=` this week, last week, last 30 or 90 days), kinds (`?types=Deposit,Withdrawal`), and a player (`?player=`, by clicking a login; ✕ clears it).
+
+**IP Checker** (`/reports/ip-checker`, legacy `AgIpReport.asp`):
+- by default, the addresses two or more of the agent's players signed in from, each with its players, their agent, sign-ins, first and last;
+- click a player for every address it used (`?player=`), or an address for its players (`?ip=`); the search box takes a login or an address; **Show shared addresses** goes back;
+- **Agent** and **Period** (last 2, 7 or 14 days, 4 weeks; `?days=`) filters; staff choose an agent first;
+- the legacy warning stays: a shared address is not proof, since some providers give many customers one address.
 
 The agent filter and names are shared by the report pages (`lib/useAgentNames.ts`, `components/AgentSelect.tsx`).
 

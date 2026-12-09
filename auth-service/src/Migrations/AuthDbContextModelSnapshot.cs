@@ -83,6 +83,42 @@ namespace AuthService.Migrations
                     b.ToTable("Users", (string)null);
                 });
 
+            modelBuilder.Entity("AuthService.Entities.LoginRecord", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int?>("DomainEntityId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("IpAddress")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("LoggedInAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserType")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("UserType", "DomainEntityId", "LoggedInAt");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("UserType", "DomainEntityId", "LoggedInAt"), new[] { "IpAddress" });
+
+                    b.ToTable("LoginRecords", (string)null);
+                });
+
             modelBuilder.Entity("AuthService.Entities.Permission", b =>
                 {
                     b.Property<int>("Id")
@@ -754,6 +790,15 @@ namespace AuthService.Migrations
                     b.HasIndex("RoleId");
 
                     b.ToTable("UserRoles", (string)null);
+                });
+
+            modelBuilder.Entity("AuthService.Entities.LoginRecord", b =>
+                {
+                    b.HasOne("AuthService.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AuthService.Entities.RefreshToken", b =>

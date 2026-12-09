@@ -20,6 +20,7 @@ import type {
   CustomerFreePlay,
   CustomerPermissions,
   CustomerWagerLimits,
+  IpReport,
   MoveAgentRequest,
   PagedResult,
   Transaction,
@@ -200,6 +201,23 @@ export const getAgentTransactions = (
         page,
         pageSize,
       },
+    })
+    .then((r) => r.data);
+
+export interface IpReportQuery {
+  /** 1 to 28. */
+  days: number;
+  /** Every address this player used; omitted with ipAddress, the shared addresses. */
+  customerId?: number;
+  /** The players on this address. */
+  ipAddress?: string;
+}
+
+/** The IP Checker over an agent's players (legacy AgIpReport.asp). */
+export const getIpReport = (agentId: number, { days, customerId, ipAddress }: IpReportQuery) =>
+  apiClient
+    .get<IpReport>(`/agents/${agentId}/ip-report`, {
+      params: { days, ...(customerId === undefined ? {} : { customerId }), ...(ipAddress === undefined ? {} : { ip: ipAddress }) },
     })
     .then((r) => r.data);
 

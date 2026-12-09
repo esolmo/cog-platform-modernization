@@ -37,6 +37,8 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<ITokenService, TokenService>();
         services.AddScoped<IAuthService,  AuthService.Services.AuthService>();
+        services.AddScoped<ILoginHistory, LoginHistory>();
+        services.Configure<LoginHistoryOptions>(configuration.GetSection(LoginHistoryOptions.SectionName));
         services.AddScoped<IUserService,  UserService>();
         services.AddScoped<IRoleService,  RoleService>();
 

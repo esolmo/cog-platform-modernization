@@ -77,6 +77,12 @@ public class AuthService(
         });
 
         user.LastLoginAt = DateTime.UtcNow;
+        if (LoginHistory.NormalizeIp(ipAddress) is { } loginIp)
+            db.LoginRecords.Add(new LoginRecord
+            {
+                UserId = user.Id, UserType = user.UserType, DomainEntityId = user.DomainEntityId,
+                IpAddress = loginIp, LoggedInAt = user.LastLoginAt.Value,
+            });
         await db.SaveChangesAsync(ct);
 
         logger.LogInformation("User {LoginName} (ID {UserId}) logged in successfully", user.LoginName, user.Id);
@@ -144,6 +150,20 @@ public class AuthService(
             ExpiresAt   = DateTime.UtcNow.AddDays(_jwt.RefreshTokenExpiryDays),
             CreatedByIp = ipAddress
         });
+
+        // A session kept alive by refreshes may move to another network: note the new address,
+        // but only when it changed, so a refresh every few minutes does not add a row each time.
+        if (LoginHistory.NormalizeIp(ipAddress) is { } refreshIp)
+        {
+            var lastIp = await db.LoginRecords.Where(r => r.UserId == user.Id)
+                .OrderByDescending(r => r.LoggedInAt).ThenByDescending(r => r.Id)
+                .Select(r => r.IpAddress).FirstOrDefaultAsync(ct);
+            if (lastIp != refreshIp)
+                db.LoginRecords.Add(new LoginRecord
+                {
+                    UserId = user.Id, UserType = user.UserType, DomainEntityId = user.DomainEntityId, IpAddress = refreshIp,
+                });
+        }
 
         try
         {
