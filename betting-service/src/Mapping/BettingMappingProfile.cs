@@ -27,8 +27,10 @@ public class BettingMappingProfile : Profile
             .ForMember(d => d.AwayTeam, o => o.MapFrom(s => s.GamePeriod != null && s.GamePeriod.Game != null ? s.GamePeriod.Game.AwayTeam : string.Empty))
             .ForMember(d => d.PeriodDescription, o => o.MapFrom(s => s.GamePeriod != null ? s.GamePeriod.PeriodDescription : string.Empty));
 
+        // Game times are UTC too (the start a browser shows in its own time).
         CreateMap<Game, GameResponse>()
-            .ForMember(d => d.SportName, o => o.MapFrom(s => s.SportType != null ? s.SportType.Name : string.Empty));
+            .ForMember(d => d.SportName, o => o.MapFrom(s => s.SportType != null ? s.SportType.Name : string.Empty))
+            .ForMember(d => d.GameDate, o => o.MapFrom(s => DateTime.SpecifyKind(s.GameDate, DateTimeKind.Utc)));
 
         CreateMap<GamePeriod, GamePeriodResponse>()
             .ForMember(d => d.Lines, o => o.MapFrom(s => s.LineSet));

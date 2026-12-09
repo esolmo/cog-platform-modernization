@@ -56,6 +56,20 @@ public class GameServiceTests : IDisposable
         _db.SaveChanges();
     }
 
+    [Fact]
+    public async Task GetGame_SaysItsStartIsUtc_SoABrowserShowsItInItsOwnTime()
+    {
+        // SQL Server hands a datetime back with no kind; the response must still carry the Z.
+        var stored = new DateTime(2026, 12, 13, 18, 0, 0, DateTimeKind.Unspecified);
+        _db.Games.Add(new Game { Id = 50, SportTypeId = 1, HomeTeam = "Dolphins", AwayTeam = "Bills", GameDate = stored, Status = GameStatus.Upcoming });
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetGameByIdAsync(50, CancellationToken.None);
+
+        result.Value!.GameDate.Should().Be(stored).And.BeIn(DateTimeKind.Utc);
+        System.Text.Json.JsonSerializer.Serialize(result.Value.GameDate).Should().Be("\"2026-12-13T18:00:00Z\"");
+    }
+
     // ── CreateGame ────────────────────────────────────────────────────────────
 
     [Fact]

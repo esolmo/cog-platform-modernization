@@ -134,7 +134,7 @@ jobs:
           set -o pipefail
           node scripts/demo/seed-demo.mjs
           node scripts/demo/seed-demo.mjs | tee demo-seed-rerun.out
-          if grep -E '\[demo\] (created|set) ' demo-seed-rerun.out; then
+          if grep -E '\[demo\] (created|set|reset) ' demo-seed-rerun.out; then
             echo "::error::the demo seed is not idempotent (see the lines above)"; exit 1
           fi
 

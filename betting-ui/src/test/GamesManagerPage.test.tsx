@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { format } from 'date-fns'
 import { screen, waitFor, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { GamesManagerPage } from '@/pages/admin/GamesManagerPage'
@@ -301,14 +302,16 @@ describe('GamesManagerPage', () => {
       expect(screen.queryByLabelText('Sport', { selector: '#gameSport' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: '+ Add period' })).not.toBeInTheDocument()
       expect(screen.getByLabelText('Home Team')).toHaveValue('Bills')
-      expect(screen.getByLabelText('Game Date / Time')).toHaveValue('2026-12-08T18:00')
+      // The UTC start, shown in the user's own time (whatever zone the tests run in).
+      const start = new Date('2026-12-08T18:00:00Z')
+      expect(screen.getByLabelText('Game Date / Time')).toHaveValue(format(start, "yyyy-MM-dd'T'HH:mm"))
 
       await userEvent.clear(screen.getByLabelText('Rotation #'))
       await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
 
       await waitFor(() => expect(api.updateGame).toHaveBeenCalled())
       expect(api.updateGame.mock.calls[0]).toEqual([7, {
-        homeTeam: 'Bills', awayTeam: 'Chiefs', gameDate: new Date('2026-12-08T18:00').toISOString(), rotationNumber: undefined,
+        homeTeam: 'Bills', awayTeam: 'Chiefs', gameDate: start.toISOString(), rotationNumber: undefined,
       }])
       await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit Game' })).not.toBeInTheDocument())
     })
