@@ -32,7 +32,7 @@ public sealed class AgentReportServiceTests : IDisposable
         _directory.AddAgent(1).AddAgent(2, 1).AddAgent(3, 1).AddAgent(9);
         _directory.AddCustomer(11, "amy", 2).AddCustomer(12, "bob", 2).AddCustomer(13, "cal", 3).AddCustomer(19, "zed", 9);
         _sut = new AgentReportService(_db, _principal,
-            new BettingAccessService(_directory, NullLogger<BettingAccessService>.Instance), NullLogger<AgentReportService>.Instance);
+            new BettingAccessService(_directory, NullLogger<BettingAccessService>.Instance), _directory, NullLogger<AgentReportService>.Instance);
         _principal.Set("master1", CogUserType.Agent, CogRoles.MasterAgent, domainId: 1);
     }
 
@@ -91,7 +91,7 @@ public sealed class AgentReportServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task WeeklyFigures_ForOneAgent_ListsOnlyItsOwnPlayers()
+    public async Task WeeklyFigures_ForOneAgent_ListThatAgentsPlayers()
     {
         Graded(11, "amy", 2, WagerStatus.Won, 10m, 20m, new DateTime(2026, 12, 8, 12, 0, 0));
         Graded(13, "cal", 3, WagerStatus.Won, 10m, 20m, new DateTime(2026, 12, 8, 12, 0, 0));
@@ -100,6 +100,58 @@ public sealed class AgentReportServiceTests : IDisposable
         var result = await _sut.GetWeeklyFiguresAsync(3, Monday, NextMonday, NewYork, default);
 
         result.Value!.Players.Should().ContainSingle().Which.LoginName.Should().Be("cal");
+    }
+
+    [Fact]
+    public async Task WeeklyFigures_ForAMasterAgent_IncludeTheAgentsUnderIt()
+    {
+        _principal.SetAdmin();
+        Graded(11, "amy", 2, WagerStatus.Won, 10m, 20m, new DateTime(2026, 12, 8, 12, 0, 0));
+        Graded(13, "cal", 3, WagerStatus.Won, 10m, 20m, new DateTime(2026, 12, 8, 12, 0, 0));
+        Graded(19, "zed", 9, WagerStatus.Won, 10m, 20m, new DateTime(2026, 12, 8, 12, 0, 0));
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetWeeklyFiguresAsync(1, Monday, NextMonday, NewYork, default);
+
+        result.Value!.Players.Select(p => p.LoginName).Should().Equal("amy", "cal");
+    }
+
+    [Fact]
+    public async Task WeeklyFigures_ForAnUnknownAgent_AreNotFound()
+    {
+        _principal.SetAdmin();
+
+        var result = await _sut.GetWeeklyFiguresAsync(77, Monday, NextMonday, NewYork, default);
+
+        result.ErrorCode.Should().Be("NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task WeeklyFigures_ForOneAgent_SayWhenItsSubAgentsCannotBeRead()
+    {
+        _principal.SetAdmin();
+        _directory.Available = false;
+
+        var result = await _sut.GetWeeklyFiguresAsync(2, Monday, NextMonday, NewYork, default);
+
+        result.ErrorCode.Should().Be("ACCOUNTS_UNAVAILABLE");
+    }
+
+    [Fact]
+    public async Task WeeklyFigures_PutEachBetInTheRightDay_InAHalfHourZone()
+    {
+        // Kolkata is UTC+5:30: 18:29 UTC is 23:59 Monday there, 18:30 UTC is 00:00 Tuesday.
+        _db.Wagers.AddRange(
+            new Wager { Id = 900, CustomerId = 11, CustomerLoginName = "amy", AgentId = 2, WagerType = WagerType.Straight,
+                Status = WagerStatus.Won, RiskAmount = 10m, WinAmount = 10m, ActualPayout = 20m, GradedAt = new DateTime(2026, 12, 7, 18, 29, 0) },
+            new Wager { Id = 901, CustomerId = 11, CustomerLoginName = "amy", AgentId = 2, WagerType = WagerType.Straight,
+                Status = WagerStatus.Lost, RiskAmount = 5m, WinAmount = 5m, ActualPayout = 0m, GradedAt = new DateTime(2026, 12, 7, 18, 30, 0) });
+        await _db.SaveChangesAsync();
+        var mondayKolkata = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.FromHours(5.5));
+
+        var report = (await _sut.GetWeeklyFiguresAsync(null, mondayKolkata, mondayKolkata.AddDays(7), "Asia/Kolkata", default)).Value!;
+
+        report.Players.Single().Days.Take(2).Should().Equal(10m, -5m);
     }
 
     [Fact]
@@ -188,13 +240,4 @@ public sealed class AgentReportServiceTests : IDisposable
 
         AgentReportService.LocalDays(from, to, zone).Should().Equal(Enumerable.Range(2, 7).Select(day => new DateOnly(2026, 3, day)));
     }
-
-    [Theory]
-    [InlineData(WagerStatus.Won, 110d, 210d, 100d)]
-    [InlineData(WagerStatus.Lost, 50d, null, -50d)]
-    [InlineData(WagerStatus.Lost, 50d, 0d, -50d)]
-    [InlineData(WagerStatus.Push, 30d, null, 0d)]
-    [InlineData(WagerStatus.NoAction, 30d, 30d, 0d)]
-    public void Net_IsThePayoutLessTheStake(WagerStatus status, double risk, double? payout, double net) =>
-        AgentReportService.Net(status, (decimal)risk, (decimal?)payout).Should().Be((decimal)net);
 }

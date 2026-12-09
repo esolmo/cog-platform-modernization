@@ -27,6 +27,7 @@ export default function DayWagers({ customerId, loginName, day, onClose }: DayWa
     queryFn: () => getSettledWagers(customerId, start, end),
   });
   const items = wagers.data?.items ?? [];
+  const total = wagers.data?.totalCount ?? items.length;
 
   return (
     <section aria-label={`${loginName} bets`} className="bg-white rounded-xl shadow-sm border border-gray-200">
@@ -42,6 +43,11 @@ export default function DayWagers({ customerId, loginName, day, onClose }: DayWa
       )}
       {wagers.isSuccess && items.length === 0 && (
         <p className="px-4 py-6 text-sm text-gray-500">No bets were graded that day.</p>
+      )}
+      {total > items.length && (
+        <p className="px-4 pt-3 text-xs text-amber-700" data-testid="day-wagers-cut">
+          Showing the latest {items.length} of {total} bets; the day total below covers only these.
+        </p>
       )}
       {items.length > 0 && (
         <table className="w-full text-sm">

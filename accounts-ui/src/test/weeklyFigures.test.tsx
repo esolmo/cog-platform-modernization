@@ -90,8 +90,18 @@ describe('WeeklyFiguresPage', () => {
     expect(rows[1]).toHaveTextContent('Straight #T-8 · Lost');
     expect(within(panel).getByTestId('day-total')).toHaveTextContent('$50.00');
 
+    expect(within(panel).queryByTestId('day-wagers-cut')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'amy Monday: $50.00' }));
     expect(screen.queryByRole('region', { name: 'amy bets' })).not.toBeInTheDocument();
+  });
+
+  it('says when a day has more bets than it lists', async () => {
+    mockedBetting.getSettledWagers.mockResolvedValue(paged([wager()], { totalCount: 250 }));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'amy Monday: $50.00' }));
+
+    expect(await screen.findByTestId('day-wagers-cut')).toHaveTextContent('Showing the latest 1 of 250 bets');
   });
 
   it('says when a day has no graded bets, or they cannot be loaded', async () => {

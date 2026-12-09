@@ -15,7 +15,8 @@ public class AgentReportsController(IAgentReportService reports) : ControllerBas
     /// What each player won or lost per day, by when the bets were graded (legacy Weekly
     /// Figures). Days are counted in <paramref name="timeZone"/> (IANA, e.g. America/New_York);
     /// <paramref name="from"/> is inclusive, <paramref name="to"/> exclusive, at most 31 days.
-    /// Without <paramref name="agentId"/> an agent sees its whole subtree.
+    /// <paramref name="agentId"/> narrows it to that agent and the agents under it; without it an
+    /// agent sees its whole subtree.
     /// </summary>
     [HttpGet("weekly-figures")]
     [ProducesResponseType(typeof(WeeklyFiguresResponse), StatusCodes.Status200OK)]

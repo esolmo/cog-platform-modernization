@@ -31,8 +31,8 @@ The legacy agent menu's reports (`AgMenu.asp`) are moving here, one page at a ti
 - one row per player, Monday to Sunday in the user's own time zone, with each day's result (positive: the player won), the week and what the open bets risk;
 - players are grouped by agent, with subtotals when there is more than one agent, and grand totals;
 - **‹ Previous / Next ›** move a week at a time (`?week=-1`); future weeks are never asked for;
-- an agent with sub-agents can narrow it to one of them (`?agent=`);
-- clicking a day lists the bets graded that day, with their legs, stake and result.
+- an agent with sub-agents can narrow it to one of them and the agents under it (`?agent=`);
+- clicking a day lists the bets graded that day, with their legs, stake and result (the latest 200; the page says when there are more).
 
 The figures come from betting-service (`GET /api/agent-reports/weekly-figures`); the bets from `GET /api/wagers`. accounts-ui reaches betting-service through its own prefix:
 
