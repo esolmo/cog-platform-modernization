@@ -48,12 +48,13 @@ origin, exactly as in the demo (`demo/nginx/<app>-ui.conf`):
 |---|---|
 | `/api/auth*` | auth-service |
 | `/accounts-api/*` (betting-ui only; rewritten to `/api/*`) | accounts-service |
+| `/betting-api/*` (accounts-ui only; rewritten to `/api/*`) | betting-service (agent reports) |
 | `/hubs/*` (betting-ui only) | alerts-service |
 | `/api/*` | the SPA's own service (betting, admin, accounts, lottery, reports, casino) |
 | anything else | the S3 bucket; a path without a file extension gets `index.html` |
 
 ```
-browser ─► CloudFront ─┬─ /api/*, /accounts-api/*, /hubs/* ─► HTTPS ─► ALB ─► EKS node :300x0 ─► service pod
+browser ─► CloudFront ─┬─ /api/*, /*-api/*, /hubs/* ──────► HTTPS ─► ALB ─► EKS node :300x0 ─► service pod
                        └─ everything else ───────────────────────────► S3 (index.html for app routes)
 ```
 

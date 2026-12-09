@@ -25,11 +25,13 @@ async function fakeAdapter(config: InternalAxiosRequestConfig): Promise<AxiosRes
 
 let client: typeof import('../api/client');
 let api: typeof import('../api/accountsApi');
+let betting: typeof import('../api/bettingApi');
 
 beforeAll(async () => {
   axios.defaults.adapter = fakeAdapter;
   client = await import('../api/client');
   api = await import('../api/accountsApi');
+  betting = await import('../api/bettingApi');
 });
 
 beforeEach(() => {
@@ -249,5 +251,57 @@ describe('accountsApi', () => {
   it('encodes the week ending in distribution paths', async () => {
     await api.calculateDistribution(3, '2026/12/06', 'me');
     expect(urlOf(sent[0])).toBe('/api/agents/3/distribution/2026%2F12%2F06/calculate');
+  });
+});
+
+describe('bettingApi', () => {
+  it('asks betting-service for the weekly figures of a period, in a time zone, for one agent when given', async () => {
+    signIn('abc');
+    const from = new Date('2026-12-07T05:00:00Z');
+    const to = new Date('2026-12-14T05:00:00Z');
+
+    await betting.getWeeklyFigures({ from, to, timeZone: 'America/New_York' });
+    await betting.getWeeklyFigures({ from, to, timeZone: 'America/New_York', agentId: 4 });
+
+    expect(sent.map((c) => [urlOf(c), c.params])).toEqual([
+      ['/betting-api/agent-reports/weekly-figures', { from: '2026-12-07T05:00:00.000Z', to: '2026-12-14T05:00:00.000Z', timeZone: 'America/New_York' }],
+      ['/betting-api/agent-reports/weekly-figures', { from: '2026-12-07T05:00:00.000Z', to: '2026-12-14T05:00:00.000Z', timeZone: 'America/New_York', agentId: 4 }],
+    ]);
+    expect(authHeader(sent[0]!)).toBe('Bearer abc');
+  });
+
+  it("lists a customer's bets graded in a period", async () => {
+    signIn();
+    handler = () => ({ status: 200, data: { items: [{ id: 9 }] } });
+
+    const result = await betting.getSettledWagers(11, new Date('2026-12-07T05:00:00Z'), new Date('2026-12-08T05:00:00Z'));
+
+    expect(result.items).toEqual([{ id: 9 }]);
+    expect(urlOf(sent[0]!)).toBe('/betting-api/wagers');
+    expect(sent[0]!.params).toEqual({
+      customerId: 11, status: 'Settled', from: '2026-12-07T05:00:00.000Z', to: '2026-12-08T05:00:00.000Z', page: 1, pageSize: 200,
+    });
+  });
+
+  it('refreshes an expired token through auth-service and retries on betting-service', async () => {
+    signIn();
+    handler = (config) => {
+      if (config.url === '/api/auth/refresh') return { status: 200, data: { accessToken: 'new-access', refreshToken: 'new-refresh' } };
+      return authHeader(config) === 'Bearer new-access' ? { status: 200, data: { items: [] } } : { status: 401 };
+    };
+
+    await betting.getSettledWagers(11, new Date(), new Date());
+
+    expect(sent.map((c) => c.url)).toEqual(['/wagers', '/api/auth/refresh', '/wagers']);
+    expect(useAuthStore.getState().accessToken).toBe('new-access');
+  });
+
+  it('signs the user out when betting-service refuses the refreshed token too', async () => {
+    signIn();
+    handler = (config) =>
+      config.url === '/api/auth/refresh' ? { status: 200, data: { accessToken: 'new-access', refreshToken: 'new-refresh' } } : { status: 401 };
+
+    await expect(betting.getSettledWagers(11, new Date(), new Date())).rejects.toBeInstanceOf(AxiosError);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 });
