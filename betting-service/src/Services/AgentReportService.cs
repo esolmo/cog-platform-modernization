@@ -18,6 +18,14 @@ public interface IAgentReportService
     /// </summary>
     Task<Result<WeeklyFiguresResponse>> GetWeeklyFiguresAsync(
         int? agentId, DateTimeOffset from, DateTimeOffset to, string timeZone, CancellationToken ct);
+
+    /// <summary>
+    /// The position on every game with open bets: per period, market and side, the straights'
+    /// risk and to-win, the agent's result if that side wins, and the legs of other bets on it.
+    /// <paramref name="agentId"/> and the caller's scope work as for the weekly figures;
+    /// <paramref name="sportTypeId"/> narrows it to one sport.
+    /// </summary>
+    Task<Result<PositionResponse>> GetPositionAsync(int? agentId, int? sportTypeId, CancellationToken ct);
 }
 
 /// <summary>
@@ -51,31 +59,10 @@ public sealed class AgentReportService(
         if (!TimeZoneInfo.TryFindSystemTimeZoneById(timeZone, out var zone))
             return Fail<WeeklyFiguresResponse>("VALIDATION", $"Unknown time zone '{timeZone}'.");
 
-        var scope = await access.GetScopeAsync(principalAccessor.Current, ct);
-        if (scope.IsUnavailable)
-            return Unavailable<WeeklyFiguresResponse>();
-
-        var wagers = db.Wagers.AsNoTracking();
-        if (agentId is { } requested)
-        {
-            if (!scope.CanViewAgentWagers(requested))
-                return Fail<WeeklyFiguresResponse>("FORBIDDEN", "You may not view this agent's figures.");
-            // The agent and every agent under it, as the legacy agent picker shows them.
-            var subtree = await directory.GetAgentSubtreeAsync(requested, ct);
-            if (subtree.Outcome == DirectoryOutcome.NotFound)
-                return Fail<WeeklyFiguresResponse>("NOT_FOUND", $"Agent {requested} not found.");
-            if (subtree.Outcome != DirectoryOutcome.Found)
-                return Unavailable<WeeklyFiguresResponse>();
-            var agentIds = subtree.Value!.AgentIds.ToList();
-            wagers = wagers.Where(w => agentIds.Contains(w.AgentId));
-        }
-        else if (!scope.ViewsAllWagers)
-        {
-            if (scope.AgentIds.Count == 0)
-                return Fail<WeeklyFiguresResponse>("FORBIDDEN", "Weekly figures are for agents.");
-            var agentIds = scope.AgentIds.ToList();
-            wagers = wagers.Where(w => agentIds.Contains(w.AgentId));
-        }
+        var scoped = await ScopedWagersAsync(agentId, "Weekly figures are for agents.", ct);
+        if (!scoped.IsSuccess)
+            return Fail<WeeklyFiguresResponse>(scoped.ErrorCode!, scoped.Error!);
+        var wagers = scoped.Value!;
 
         var fromUtc = from.UtcDateTime;
         var toUtc = to.UtcDateTime;
@@ -117,6 +104,123 @@ public sealed class AgentReportService(
             agentId is null ? "the caller's agents" : $"agent {agentId} and its sub-agents",
             report.Players.Count, settled.Sum(b => b.Count), from, to, timeZone);
         return Result<WeeklyFiguresResponse>.Success(report);
+    }
+
+    public async Task<Result<PositionResponse>> GetPositionAsync(int? agentId, int? sportTypeId, CancellationToken ct)
+    {
+        var scoped = await ScopedWagersAsync(agentId, "The position is for agents.", ct);
+        if (!scoped.IsSuccess)
+            return Fail<PositionResponse>(scoped.ErrorCode!, scoped.Error!);
+        var open = scoped.Value!.Where(w => w.Status == WagerStatus.Pending);
+
+        // Every open leg not yet decided, added up per side and kind of bet. A straight's leg
+        // carries the wager's stake and to-win; the other kinds are counted.
+        var legs = db.WagerItems.AsNoTracking()
+            .Where(i => i.Status == WagerItemStatus.Pending && open.Any(w => w.Id == i.WagerId));
+        if (sportTypeId is { } sport)
+            legs = legs.Where(i => i.GamePeriod.Game.SportTypeId == sport);
+        var sides = await legs
+            .GroupBy(i => new { i.GamePeriodId, i.ItemType, i.Side, i.Wager.WagerType })
+            .Select(g => new SideRow(g.Key.GamePeriodId, g.Key.ItemType, g.Key.Side, g.Key.WagerType,
+                g.Count(), g.Sum(i => i.Wager.RiskAmount), g.Sum(i => i.Wager.WinAmount)))
+            .ToListAsync(ct);
+
+        var periodIds = sides.Select(s => s.GamePeriodId).Distinct().ToList();
+        var periods = await db.GamePeriods.AsNoTracking()
+            .Where(p => periodIds.Contains(p.Id))
+            .Select(p => new PeriodRow(p.Id, p.PeriodDescription, p.PeriodNumber, p.GameId, p.Game.SportType.Name,
+                p.Game.GameDate, p.Game.RotationNumber, p.Game.HomeTeam, p.Game.AwayTeam, p.Game.Status))
+            .ToListAsync(ct);
+        // Bets, not legs: a parlay with three legs on the board is one open bet.
+        var openBets = open.Where(w => w.Items.Any(i =>
+            i.Status == WagerItemStatus.Pending && (sportTypeId == null || i.GamePeriod.Game.SportTypeId == sportTypeId)));
+        var openCount = await openBets.CountAsync(ct);
+        var openRisk = await openBets.SumAsync(w => w.RiskAmount, ct);
+
+        var report = new PositionResponse(BuildGames(sides, periods), openCount, openRisk);
+        logger.LogInformation("Position for {Scope}{Sport}: {Games} games, {Bets} open bets",
+            agentId is null ? "the caller's agents" : $"agent {agentId} and its sub-agents",
+            sportTypeId is null ? "" : $", sport {sportTypeId}", report.Games.Count, report.OpenBets);
+        return Result<PositionResponse>.Success(report);
+    }
+
+    /// <summary>The two sides of a market, in board order.</summary>
+    internal static WagerSide[] SidesOf(WagerItemType itemType) =>
+        itemType is WagerItemType.Total or WagerItemType.TeamTotal ? [WagerSide.Over, WagerSide.Under] : [WagerSide.Away, WagerSide.Home];
+
+    private static List<GamePosition> BuildGames(List<SideRow> sides, List<PeriodRow> periods)
+    {
+        var byPeriod = sides.ToLookup(s => s.GamePeriodId);
+        return periods
+            .GroupBy(p => p.GameId)
+            .Select(game =>
+            {
+                var first = game.First();
+                var gamePeriods = game.OrderBy(p => p.PeriodNumber)
+                    .Select(p => new PeriodPosition(p.PeriodId, p.Description, p.PeriodNumber, BuildMarkets(byPeriod[p.PeriodId])))
+                    .ToList();
+                return new GamePosition(game.Key, first.SportName, DateTime.SpecifyKind(first.GameDate, DateTimeKind.Utc),
+                    first.RotationNumber, first.HomeTeam, first.AwayTeam, first.Status, gamePeriods);
+            })
+            .OrderBy(g => g.GameDate).ThenBy(g => g.RotationNumber).ThenBy(g => g.GameId)
+            .ToList();
+    }
+
+    private static List<MarketPosition> BuildMarkets(IEnumerable<SideRow> rows)
+    {
+        var list = rows.ToList();
+        return list.Select(r => r.ItemType).Distinct().Order()
+            .Select(itemType =>
+            {
+                var market = list.Where(r => r.ItemType == itemType).ToList();
+                decimal StraightRisk(WagerSide side) => market.Where(r => r.Side == side && r.WagerType == WagerType.Straight).Sum(r => r.Risk);
+                decimal StraightWin(WagerSide side) => market.Where(r => r.Side == side && r.WagerType == WagerType.Straight).Sum(r => r.ToWin);
+                int Legs(WagerSide side, params WagerType[] types) => market.Where(r => r.Side == side && types.Contains(r.WagerType)).Sum(r => r.Count);
+                var both = SidesOf(itemType);
+                return new MarketPosition(itemType, both.Select(side => new SidePosition(
+                    side,
+                    Legs(side, WagerType.Straight),
+                    StraightRisk(side),
+                    StraightWin(side),
+                    both.Where(other => other != side).Sum(StraightRisk) - StraightWin(side),
+                    Legs(side, WagerType.Parlay),
+                    Legs(side, WagerType.Teaser),
+                    Legs(side, WagerType.IfBet, WagerType.Reverse, WagerType.ActionReverse))).ToList());
+            })
+            .ToList();
+    }
+
+    /// <summary>
+    /// The wagers a report may cover: with <paramref name="agentId"/>, that agent and the agents
+    /// under it (if the caller may see it); without, the caller's own agents, or every wager for
+    /// staff who see all. Players see no agent report: they get <paramref name="notForPlayers"/>.
+    /// </summary>
+    private async Task<Result<IQueryable<Wager>>> ScopedWagersAsync(int? agentId, string notForPlayers, CancellationToken ct)
+    {
+        var scope = await access.GetScopeAsync(principalAccessor.Current, ct);
+        if (scope.IsUnavailable)
+            return Unavailable<IQueryable<Wager>>();
+
+        var wagers = db.Wagers.AsNoTracking();
+        if (agentId is { } requested)
+        {
+            if (!scope.CanViewAgentWagers(requested))
+                return Fail<IQueryable<Wager>>("FORBIDDEN", "You may not view this agent's reports.");
+            // The agent and every agent under it, as the legacy agent picker shows them.
+            var subtree = await directory.GetAgentSubtreeAsync(requested, ct);
+            if (subtree.Outcome == DirectoryOutcome.NotFound)
+                return Fail<IQueryable<Wager>>("NOT_FOUND", $"Agent {requested} not found.");
+            if (subtree.Outcome != DirectoryOutcome.Found)
+                return Unavailable<IQueryable<Wager>>();
+            var agentIds = subtree.Value!.AgentIds.ToList();
+            return Result<IQueryable<Wager>>.Success(wagers.Where(w => agentIds.Contains(w.AgentId)));
+        }
+        if (scope.ViewsAllWagers)
+            return Result<IQueryable<Wager>>.Success(wagers);
+        if (scope.AgentIds.Count == 0)
+            return Fail<IQueryable<Wager>>("FORBIDDEN", notForPlayers);
+        var ownAgentIds = scope.AgentIds.ToList();
+        return Result<IQueryable<Wager>>.Success(wagers.Where(w => ownAgentIds.Contains(w.AgentId)));
     }
 
     /// <summary>The local dates from <paramref name="from"/> up to (not including) <paramref name="to"/>.</summary>
@@ -167,6 +271,11 @@ public sealed class AgentReportService(
     private static Result<T> Fail<T>(string code, string message) => Result<T>.Failure(message, code);
 
     private static Result<T> Unavailable<T>() => Fail<T>("ACCOUNTS_UNAVAILABLE", "Accounts are unavailable; try again shortly.");
+
+    private sealed record SideRow(int GamePeriodId, WagerItemType ItemType, WagerSide Side, WagerType WagerType, int Count, decimal Risk, decimal ToWin);
+
+    private sealed record PeriodRow(int PeriodId, string Description, int PeriodNumber, int GameId, string SportName,
+        DateTime GameDate, string? RotationNumber, string HomeTeam, string AwayTeam, GameStatus Status);
 
     /// <summary>A player's graded bets in one quarter hour (UTC): their total result and count.</summary>
     private sealed record SettledBucket(int CustomerId, string LoginName, int AgentId, DateTime StartUtc, decimal Net, int Count);

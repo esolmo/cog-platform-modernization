@@ -294,6 +294,21 @@ public class WagersAndLinesControllerTests
     }
 
     [Fact]
+    public async Task Position_passes_the_filters_and_reports_failures()
+    {
+        var reports = Substitute.For<IAgentReportService>();
+        var position = new PositionResponse([], 0, 0m);
+        reports.GetPositionAsync(2, 5, default).Returns(Result<PositionResponse>.Success(position));
+        reports.GetPositionAsync(9, null, default).Returns(Result<PositionResponse>.Failure("Not yours.", "FORBIDDEN"));
+        reports.GetPositionAsync(404, null, default).Returns(Result<PositionResponse>.Failure("Agent 404 not found.", "NOT_FOUND"));
+        var c = new AgentReportsController(reports).As("Agent");
+
+        (await c.GetPosition(2, 5)).Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(position);
+        (await c.GetPosition(9)).Problem().Should().Be((403, "FORBIDDEN"));
+        (await c.GetPosition(404)).Problem().Should().Be((404, "NOT_FOUND"));
+    }
+
+    [Fact]
     public async Task A_quote_or_settlement_retry_that_fails_says_why()
     {
         _wagers.QuoteWagerAsync(default!, default).ReturnsForAnyArgs(Result<WagerQuoteResponse>.Failure("Line moved off the board.", "MARKET_NOT_OFFERED"));

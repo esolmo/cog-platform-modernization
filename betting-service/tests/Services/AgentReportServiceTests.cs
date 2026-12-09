@@ -1,5 +1,6 @@
 using BettingService.Data;
 using BettingService.Entities;
+using BettingService.Models.Responses;
 using BettingService.Services;
 using Cog.ServiceDefaults.Security;
 using FluentAssertions;
@@ -240,4 +241,176 @@ public sealed class AgentReportServiceTests : IDisposable
 
         AgentReportService.LocalDays(from, to, zone).Should().Equal(Enumerable.Range(2, 7).Select(day => new DateOnly(2026, 3, day)));
     }
+
+    // ── Position by game ──
+
+    private const int GameHalfPeriod = 102;
+
+    /// <summary>
+    /// NFL game 1 (Sat 12 Dec): full game period 101, first half 102. NBA game 2 (Thu 10 Dec):
+    /// full game period 201.
+    /// </summary>
+    private void SeedBoard()
+    {
+        _db.SportTypes.AddRange(new SportType { Id = 1, Name = "Football", Code = "NFL" }, new SportType { Id = 2, Name = "Basketball", Code = "NBA" });
+        _db.Games.AddRange(
+            new Game { Id = 1, SportTypeId = 1, AwayTeam = "Jets", HomeTeam = "Bills", GameDate = new DateTime(2026, 12, 12, 18, 0, 0), RotationNumber = "101" },
+            new Game { Id = 2, SportTypeId = 2, AwayTeam = "Heat", HomeTeam = "Knicks", GameDate = new DateTime(2026, 12, 10, 0, 30, 0), RotationNumber = "501" });
+        _db.GamePeriods.AddRange(
+            new GamePeriod { Id = GameHalfPeriod, GameId = 1, PeriodDescription = "1st Half", PeriodNumber = 1 },
+            new GamePeriod { Id = 101, GameId = 1, PeriodDescription = "Game", PeriodNumber = 0 },
+            new GamePeriod { Id = 201, GameId = 2, PeriodDescription = "Game", PeriodNumber = 0 });
+    }
+
+    private void Bet(int customerId, int agentId, WagerType type, decimal risk, decimal toWin,
+        params (int Period, WagerItemType Market, WagerSide Side, WagerItemStatus Status)[] legs) =>
+        Bet(customerId, agentId, type, WagerStatus.Pending, risk, toWin, legs);
+
+    private void Bet(int customerId, int agentId, WagerType type, WagerStatus status, decimal risk, decimal toWin,
+        params (int Period, WagerItemType Market, WagerSide Side, WagerItemStatus Status)[] legs)
+    {
+        var wager = new Wager
+        {
+            Id = _nextId++, CustomerId = customerId, CustomerLoginName = $"p{customerId}", AgentId = agentId, WagerType = type,
+            Status = status, RiskAmount = risk, WinAmount = toWin, CreatedAt = new DateTime(2026, 12, 9, 15, 0, 0),
+        };
+        var leg = 1;
+        foreach (var (period, market, side, legStatus) in legs)
+            wager.Items.Add(new WagerItem { GamePeriodId = period, LegNumber = leg++, ItemType = market, Side = side, Status = legStatus });
+        _db.Wagers.Add(wager);
+    }
+
+    private static (int, WagerItemType, WagerSide, WagerItemStatus) Leg(int period, WagerItemType market, WagerSide side,
+        WagerItemStatus status = WagerItemStatus.Pending) => (period, market, side, status);
+
+    private void SeedPositions()
+    {
+        SeedBoard();
+        Bet(11, 2, WagerType.Straight, 110m, 100m, Leg(101, WagerItemType.Spread, WagerSide.Home));
+        Bet(12, 2, WagerType.Straight, 55m, 50m, Leg(101, WagerItemType.Spread, WagerSide.Away));
+        Bet(13, 3, WagerType.Straight, 220m, 200m, Leg(101, WagerItemType.Spread, WagerSide.Home));
+        Bet(11, 2, WagerType.Straight, 20m, 18m, Leg(GameHalfPeriod, WagerItemType.Total, WagerSide.Under));
+        Bet(11, 2, WagerType.Parlay, 10m, 26m,
+            Leg(101, WagerItemType.Spread, WagerSide.Home), Leg(201, WagerItemType.MoneyLine, WagerSide.Away),
+            Leg(201, WagerItemType.Total, WagerSide.Over, WagerItemStatus.Won));
+        Bet(12, 2, WagerType.Teaser, 20m, 20m, Leg(101, WagerItemType.Total, WagerSide.Over));
+        Bet(13, 3, WagerType.Reverse, 30m, 60m, Leg(101, WagerItemType.Total, WagerSide.Over));
+        Bet(19, 9, WagerType.Straight, 500m, 500m, Leg(101, WagerItemType.Spread, WagerSide.Home));            // another hierarchy
+        Bet(11, 2, WagerType.Straight, WagerStatus.Won, 40m, 40m, Leg(101, WagerItemType.Spread, WagerSide.Away, WagerItemStatus.Won)); // graded
+    }
+
+    private static SidePosition SideOf(GamePosition game, int periodId, WagerItemType market, WagerSide side) =>
+        game.Periods.Single(p => p.PeriodId == periodId).Markets.Single(m => m.ItemType == market).Sides.Single(s => s.Side == side);
+
+    [Fact]
+    public async Task Position_AddsTheOpenBetsPerGamePeriodMarketAndSide()
+    {
+        SeedPositions();
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetPositionAsync(null, null, default);
+
+        result.IsSuccess.Should().BeTrue(result.Error);
+        var report = result.Value!;
+        report.Games.Select(g => g.GameId).Should().Equal(2, 1);   // by start time
+        report.OpenBets.Should().Be(7);
+        report.TotalRisk.Should().Be(110m + 55m + 220m + 20m + 10m + 20m + 30m);
+
+        var football = report.Games[1];
+        football.SportName.Should().Be("Football");
+        football.GameDate.Kind.Should().Be(DateTimeKind.Utc);
+        football.Periods.Select(p => p.Description).Should().Equal("Game", "1st Half");
+        football.Periods[0].Markets.Select(m => m.ItemType).Should().Equal(WagerItemType.Spread, WagerItemType.Total);
+        football.Periods[0].Markets[0].Sides.Select(s => s.Side).Should().Equal(WagerSide.Away, WagerSide.Home);
+        football.Periods[0].Markets[1].Sides.Select(s => s.Side).Should().Equal(WagerSide.Over, WagerSide.Under);
+
+        SideOf(football, 101, WagerItemType.Spread, WagerSide.Home).Should().Be(
+            new SidePosition(WagerSide.Home, 2, 330m, 300m, AgentIfWins: 55m - 300m, ParlayLegs: 1, TeaserLegs: 0, IfBetLegs: 0));
+        SideOf(football, 101, WagerItemType.Spread, WagerSide.Away).Should().Be(
+            new SidePosition(WagerSide.Away, 1, 55m, 50m, AgentIfWins: 330m - 50m, 0, 0, 0));
+        SideOf(football, 101, WagerItemType.Total, WagerSide.Over).Should().Be(
+            new SidePosition(WagerSide.Over, 0, 0m, 0m, 0m, ParlayLegs: 0, TeaserLegs: 1, IfBetLegs: 1));
+        SideOf(football, 101, WagerItemType.Total, WagerSide.Under).Should().Be(new SidePosition(WagerSide.Under, 0, 0m, 0m, 0m, 0, 0, 0));
+        SideOf(football, GameHalfPeriod, WagerItemType.Total, WagerSide.Over).AgentIfWins.Should().Be(20m);
+        SideOf(football, GameHalfPeriod, WagerItemType.Total, WagerSide.Under).AgentIfWins.Should().Be(-18m);
+
+        // The parlay's decided leg on the basketball total is not on the board any more.
+        var basketball = report.Games[0];
+        basketball.Periods.Single().Markets.Select(m => m.ItemType).Should().Equal(WagerItemType.MoneyLine);
+        SideOf(basketball, 201, WagerItemType.MoneyLine, WagerSide.Away).ParlayLegs.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Position_ForOneSport_CountsOnlyTheBetsWithOpenLegsInIt()
+    {
+        SeedPositions();
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetPositionAsync(null, 2, default);
+
+        result.IsSuccess.Should().BeTrue(result.Error);
+        result.Value!.Games.Select(g => g.GameId).Should().Equal(2);
+        result.Value.OpenBets.Should().Be(1);
+        result.Value.TotalRisk.Should().Be(10m);
+    }
+
+    [Fact]
+    public async Task Position_ForASubAgent_CoversOnlyItsPlayers()
+    {
+        SeedPositions();
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetPositionAsync(3, null, default);
+
+        result.IsSuccess.Should().BeTrue(result.Error);
+        var football = result.Value!.Games.Single();
+        SideOf(football, 101, WagerItemType.Spread, WagerSide.Home).Should().Be(new SidePosition(WagerSide.Home, 1, 220m, 200m, -200m, 0, 0, 0));
+        SideOf(football, 101, WagerItemType.Spread, WagerSide.Away).AgentIfWins.Should().Be(220m);
+        result.Value.OpenBets.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Position_WithNoOpenBets_IsEmpty()
+    {
+        SeedBoard();
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetPositionAsync(null, null, default);
+
+        result.Value!.Games.Should().BeEmpty();
+        result.Value.OpenBets.Should().Be(0);
+        result.Value.TotalRisk.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task Position_ForStaff_CoversEveryAgent()
+    {
+        SeedPositions();
+        await _db.SaveChangesAsync();
+        _principal.SetAdmin();
+
+        var result = await _sut.GetPositionAsync(null, null, default);
+
+        result.Value!.OpenBets.Should().Be(8);
+    }
+
+    [Fact]
+    public async Task Position_IsNotForPlayers_NorForAnotherAgentsHierarchy()
+    {
+        _principal.Set("amy", CogUserType.Customer, CogRoles.CustomerWeb, domainId: 11);
+        var player = await _sut.GetPositionAsync(null, null, default);
+        player.ErrorCode.Should().Be("FORBIDDEN");
+        player.Error.Should().Be("The position is for agents.");
+
+        _principal.Set("master1", CogUserType.Agent, CogRoles.MasterAgent, domainId: 1);
+        (await _sut.GetPositionAsync(9, null, default)).ErrorCode.Should().Be("FORBIDDEN");
+    }
+
+    [Theory]
+    [InlineData(WagerItemType.Spread, WagerSide.Away, WagerSide.Home)]
+    [InlineData(WagerItemType.MoneyLine, WagerSide.Away, WagerSide.Home)]
+    [InlineData(WagerItemType.Total, WagerSide.Over, WagerSide.Under)]
+    [InlineData(WagerItemType.TeamTotal, WagerSide.Over, WagerSide.Under)]
+    public void SidesOf_ListsBothSidesInBoardOrder(WagerItemType market, WagerSide first, WagerSide second) =>
+        AgentReportService.SidesOf(market).Should().Equal(first, second);
 }

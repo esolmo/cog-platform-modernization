@@ -14,6 +14,7 @@ import PositionPage from './pages/PositionPage';
 import BatchTransactionsPage from './pages/BatchTransactionsPage';
 import LoginPage from './pages/LoginPage';
 import WeeklyFiguresPage from './pages/reports/WeeklyFiguresPage';
+import PositionByGamePage from './pages/reports/PositionByGamePage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -48,6 +49,7 @@ export default function App() {
             <Route path="/position"    element={<PositionPage />} />
             <Route path="/transactions/batch" element={<BatchTransactionsPage />} />
             <Route path="/reports/weekly-figures" element={<WeeklyFiguresPage />} />
+            <Route path="/reports/position-by-game" element={<PositionByGamePage />} />
           </Route>
           <Route path="*" element={<Navigate to="/customers" replace />} />
         </Routes>

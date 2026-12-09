@@ -1,6 +1,6 @@
 import { bettingClient } from './client';
 import type { PagedResult } from '../types/accounts';
-import type { SettledWager, WeeklyFigures } from '../types/reports';
+import type { Position, SettledWager, Sport, WeeklyFigures } from '../types/reports';
 
 export interface WeeklyFiguresQuery {
   from: Date;
@@ -26,3 +26,20 @@ export const getSettledWagers = (customerId: number, from: Date, to: Date) =>
       params: { customerId, status: 'Settled', from: from.toISOString(), to: to.toISOString(), page: 1, pageSize: 200 },
     })
     .then((r) => r.data);
+
+export interface PositionQuery {
+  /** That agent and the agents under it; omitted, the caller's whole subtree. */
+  agentId?: number;
+  sportTypeId?: number;
+}
+
+/** The position on every game with open bets (legacy Agent Position by game). */
+export const getPosition = ({ agentId, sportTypeId }: PositionQuery = {}) =>
+  bettingClient
+    .get<Position>('/agent-reports/position', {
+      params: { ...(agentId === undefined ? {} : { agentId }), ...(sportTypeId === undefined ? {} : { sportTypeId }) },
+    })
+    .then((r) => r.data);
+
+/** The active sports, for the report filters. */
+export const getSports = () => bettingClient.get<Sport[]>('/games/sports').then((r) => r.data);

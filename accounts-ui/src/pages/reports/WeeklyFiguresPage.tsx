@@ -3,12 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { getWeeklyFigures } from '../../api/bettingApi';
-import { getAgentHierarchy, listAgents } from '../../api/accountsApi';
 import { apiErrorMessage } from '../../lib/apiError';
 import { userTimeZone, weekAt, weekLabel } from '../../lib/weeks';
 import { useAuthStore } from '../../stores/authStore';
-import type { AgentHierarchyNode } from '../../types/accounts';
 import type { PlayerFigures } from '../../types/reports';
+import { useAgentNames } from '../../lib/useAgentNames';
+import AgentSelect from '../../components/AgentSelect';
 import DayWagers from './DayWagers';
 
 const money = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -17,23 +17,6 @@ const money = (n: number) => n.toLocaleString('en-US', { style: 'currency', curr
 function Figure({ value, strong = false }: { value: number; strong?: boolean }) {
   const colour = value > 0 ? 'text-green-700' : value < 0 ? 'text-red-600' : 'text-gray-400';
   return <span className={`${colour} ${strong ? 'font-semibold' : ''}`}>{value === 0 ? '0' : money(value)}</span>;
-}
-
-function flatten(node: AgentHierarchyNode, into = new Map<number, string>()): Map<number, string> {
-  into.set(node.id, node.loginName);
-  node.children.forEach((child) => flatten(child, into));
-  return into;
-}
-
-/** The agents' login names, for the group headings: an agent's own tree, or every agent for staff. */
-function useAgentNames(ownAgentId: number | null) {
-  return useQuery({
-    queryKey: ['agent-names', ownAgentId],
-    queryFn: async () => (ownAgentId === null
-      ? new Map((await listAgents()).map((agent) => [agent.id, agent.loginName]))
-      : flatten(await getAgentHierarchy(ownAgentId))),
-    staleTime: 5 * 60_000,
-  });
 }
 
 interface DayPick { player: PlayerFigures; day: string }
@@ -50,7 +33,6 @@ export default function WeeklyFiguresPage() {
   // An agent id from the address; anything else there means every agent.
   const parsedAgent = Number.parseInt(params.get('agent') ?? '', 10);
   const agentFilter = Number.isInteger(parsedAgent) && parsedAgent > 0 ? parsedAgent : undefined;
-  const agentParam = agentFilter === undefined ? null : String(agentFilter);
   const week = useMemo(() => weekAt(offset), [offset]);
   const timeZone = userTimeZone();
   const [picked, setPicked] = useState<DayPick | null>(null);
@@ -87,20 +69,12 @@ export default function WeeklyFiguresPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {agentChoices.length > 1 && (
-            <label className="text-sm text-gray-600">
-              <span className="sr-only">Agent</span>
-              <select
-                aria-label="Agent"
-                value={agentParam ?? ''}
-                onChange={(e) => setParam('agent', e.target.value === '' ? null : e.target.value)}
-                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
-              >
-                <option value="">{ownAgentId === null ? 'All agents' : 'All my agents'}</option>
-                {agentChoices.map(([id, login]) => <option key={id} value={id}>{login}</option>)}
-              </select>
-            </label>
-          )}
+          <AgentSelect
+            agents={agentChoices}
+            value={agentFilter ?? null}
+            onChange={(id) => setParam('agent', id === null ? null : String(id))}
+            allAgents={ownAgentId === null}
+          />
           <div role="group" aria-label="Week" className="flex items-center gap-1">
             <button type="button" onClick={() => setParam('week', String(offset - 1))}
               className="px-3 py-2 text-sm bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
