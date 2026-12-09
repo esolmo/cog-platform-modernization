@@ -785,6 +785,29 @@ public class TransactionsControllerTests
         (await _sut.GetCustomerTransactions(10, to, from)).StatusOf().Should().Be(400);
     }
 
+    [Fact]
+    public async Task GetAgentTransactions_ChecksTheAgent_ParsesCategories_AndMapsFailures()
+    {
+        var from = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.Zero);
+        var to   = from.AddDays(7);
+        _access.CanAccessAgentAsync(Arg.Any<CogPrincipal>(), 3, Arg.Any<CancellationToken>()).Returns(true);
+        _access.CanAccessAgentAsync(Arg.Any<CogPrincipal>(), 404, Arg.Any<CancellationToken>()).Returns(true);
+        _transactions.GetAgentTransactionsAsync(3, Arg.Is<AgentTransactionFilter>(f =>
+                f.From == from && f.To == to && f.CustomerId == 11 && f.Categories!.SequenceEqual(new[] { TransactionCategory.Deposit })),
+                2, 50, default)
+            .Returns(Result<AgentTransactionsResponse>.Success(new AgentTransactionsResponse()));
+        _transactions.GetAgentTransactionsAsync(3, Arg.Is<AgentTransactionFilter>(f => f.From == to), 1, 50, default)
+            .Returns(Result<AgentTransactionsResponse>.Failure("'to' must be after 'from'.", "INVALID_REQUEST"));
+        _transactions.GetAgentTransactionsAsync(404, Arg.Any<AgentTransactionFilter>(), 1, 50, default)
+            .Returns(Result<AgentTransactionsResponse>.Failure("Agent 404 not found.", "NOT_FOUND"));
+
+        (await _sut.GetAgentTransactions(3, from, to, 11, "deposit", page: 2)).StatusOf().Should().Be(200);
+        (await _sut.GetAgentTransactions(3, to, from)).StatusOf().Should().Be(400);
+        (await _sut.GetAgentTransactions(404, from, to)).StatusOf().Should().Be(404);
+        (await _sut.GetAgentTransactions(3, from, to, categories: "Bribe")).StatusOf().Should().Be(400);
+        (await _sut.GetAgentTransactions(9, from, to)).StatusOf().Should().Be(403);
+    }
+
     [Theory]
     [InlineData("NOT_FOUND", 404)]
     [InlineData("ALREADY_VERIFIED", 409)]

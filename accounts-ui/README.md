@@ -20,6 +20,7 @@ Customer account management single-page application for the COG platform. Provid
 /agents                            ← Agent hierarchy tree
 /reports/weekly-figures            ← Weekly Figures (legacy agent menu)
 /reports/position-by-game          ← Position by Game (legacy Agent Position)
+/reports/customer-transactions     ← Customer Transactions (legacy AgTransactions.asp)
 ```
 
 All routes except `/login` require a valid JWT.
@@ -40,7 +41,12 @@ The legacy agent menu's reports (`AgMenu.asp`) are moving here, one page at a ti
 - per side: the straight bets, what they risk and would win, **Agent if wins** (green when the agent comes out ahead, red when it pays), and the parlay, teaser and if-bet legs on it;
 - open bets and total at risk on top; **Agent** and **Sport** filters (`?agent=`, `?sport=`); refreshes every minute and on **Refresh**.
 
-The agent filter and names are shared with Weekly Figures (`lib/useAgentNames.ts`, `components/AgentSelect.tsx`).
+**Customer Transactions** (`/reports/customer-transactions`, legacy `AgTransactions.asp`):
+- the deposits, withdrawals, free play and adjustments of every player under the agent and its sub-agents, newest first, 50 a page (bets are not listed); credits, debits and net over everything matched;
+- the agent menu's header figures on top: current agent, **Week total** (what its players won or lost this week, from Weekly Figures), **Weekly players** (players with a graded bet this week) and **Agent makeup** ("N/A" when none);
+- filters in the address: **Agent** (`?agent=`; staff choose one first), **Period** (`?period=` this week, last week, last 30 or 90 days), kinds (`?types=Deposit,Withdrawal`), and a player (`?player=`, by clicking a login; ✕ clears it).
+
+The agent filter and names are shared by the report pages (`lib/useAgentNames.ts`, `components/AgentSelect.tsx`).
 
 The figures come from betting-service (`GET /api/agent-reports/weekly-figures`, `GET /api/agent-reports/position`, `GET /api/games/sports`); the bets from `GET /api/wagers`. accounts-ui reaches betting-service through its own prefix:
 

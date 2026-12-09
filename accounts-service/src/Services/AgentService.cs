@@ -114,26 +114,8 @@ public class AgentService(
 
     public async Task<Result<IReadOnlyList<int>>> GetAllSubAgentIdsAsync(int agentId, CancellationToken ct)
     {
-        // Replaces fn_GetSubAgentHierarchyByID recursive SP — uses in-memory BFS instead.
-        var allAgents = await db.Agents
-            .Select(a => new { a.Id, a.ParentAgentId })
-            .ToListAsync(ct);
-
-        var result = new List<int> { agentId };
-        var queue  = new Queue<int>([agentId]);
-
-        while (queue.Count > 0)
-        {
-            var current  = queue.Dequeue();
-            var children = allAgents.Where(a => a.ParentAgentId == current).Select(a => a.Id);
-            foreach (var child in children)
-            {
-                result.Add(child);
-                queue.Enqueue(child);
-            }
-        }
-
-        return Result<IReadOnlyList<int>>.Success(result);
+        var edges = await db.Agents.Select(a => new AgentEdge(a.Id, a.ParentAgentId)).ToListAsync(ct);
+        return Result<IReadOnlyList<int>>.Success(AgentTree.Subtree(edges, agentId));
     }
 
     // ─── Create ───────────────────────────────────────────────────────────────

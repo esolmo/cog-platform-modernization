@@ -144,6 +144,28 @@ export interface Transaction {
   valueDate?: string;
 }
 
+/** The kinds of non-wager transaction on the Customer Transactions report. */
+export type TransactionCategory = 'Deposit' | 'Withdrawal' | 'FreePlay' | 'Adjustment';
+
+/** A transaction on an agent's Customer Transactions report. */
+export interface AgentTransaction extends Transaction {
+  customerLoginName: string;
+  /** The player's agent now. */
+  agentId: number;
+  agentLoginName: string;
+  category: TransactionCategory;
+}
+
+/** A page of an agent's Customer Transactions, with totals over everything the filter matches. */
+export interface AgentTransactionsPage {
+  items: AgentTransaction[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalCredits: number;
+  totalDebits: number;
+}
+
 export interface PagedResult<T> {
   items: T[];
   totalCount: number;

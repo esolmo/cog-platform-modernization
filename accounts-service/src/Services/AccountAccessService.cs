@@ -57,27 +57,13 @@ public sealed class AccountAccessService(AccountsDbContext db, ILogger<AccountAc
         if (_cachedSubtree is not null && _cachedSubtreeRoot == rootAgentId)
             return _cachedSubtree;
 
-        // Same breadth-first walk as AgentService.GetAllSubAgentIdsAsync (replaces the legacy
-        // fn_GetSubAgentHierarchyByID). Only (Id, ParentId) pairs are loaded.
+        // Only (Id, ParentId) pairs are loaded; an unknown agent sees nothing.
         var edges = await db.Agents.AsNoTracking()
-            .Select(a => new { a.Id, a.ParentAgentId })
+            .Select(a => new AgentEdge(a.Id, a.ParentAgentId))
             .ToListAsync(ct);
-        var childrenByParent = edges
-            .Where(e => e.ParentAgentId.HasValue)
-            .ToLookup(e => e.ParentAgentId!.Value, e => e.Id);
-
-        var subtree = new HashSet<int>();
-        if (edges.Any(e => e.Id == rootAgentId))
-        {
-            var queue = new Queue<int>([rootAgentId]);
-            while (queue.Count > 0)
-            {
-                var current = queue.Dequeue();
-                if (!subtree.Add(current)) continue; // guards against a corrupt cyclic hierarchy
-                foreach (var child in childrenByParent[current])
-                    queue.Enqueue(child);
-            }
-        }
+        IReadOnlySet<int> subtree = edges.Any(e => e.Id == rootAgentId)
+            ? AgentTree.Subtree(edges, rootAgentId).ToHashSet()
+            : NoAgents;
 
         _cachedSubtree     = subtree;
         _cachedSubtreeRoot = rootAgentId;

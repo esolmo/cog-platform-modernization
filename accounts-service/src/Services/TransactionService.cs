@@ -16,6 +16,14 @@ public interface ITransactionService
     Task<Result<PagedResult<TransactionResponse>>> GetTransactionsAsync(
         int customerId, TransactionListFilter filter, int page, int pageSize, CancellationToken ct);
     Task<Result<TransactionResponse>> GetTransactionByIdAsync(int transactionId, CancellationToken ct);
+
+    /// <summary>
+    /// The non-wager transactions of every player under <paramref name="agentId"/> and the agents
+    /// below it, newest first (legacy Customer Transactions). NOT_FOUND for an unknown agent,
+    /// INVALID_REQUEST for a bad period.
+    /// </summary>
+    Task<Result<AgentTransactionsResponse>> GetAgentTransactionsAsync(
+        int agentId, AgentTransactionFilter filter, int page, int pageSize, CancellationToken ct);
     Task<Result<TransactionResponse>> VerifyTransactionAsync(int transactionId, string verifiedBy, CancellationToken ct);
 }
 
@@ -233,21 +241,97 @@ public class TransactionService(AccountsDbContext db, ILogger<TransactionService
         return Result<TransactionResponse>.Success(MapToResponse(transaction));
     }
 
-    private static TransactionResponse MapToResponse(CustomerTransaction t) =>
-        new()
+    public async Task<Result<AgentTransactionsResponse>> GetAgentTransactionsAsync(
+        int agentId, AgentTransactionFilter filter, int page, int pageSize, CancellationToken ct)
+    {
+        if (filter.Problem is { } problem)
+            return Result<AgentTransactionsResponse>.Failure(problem, "INVALID_REQUEST");
+
+        var edges = await db.Agents.AsNoTracking().Select(a => new AgentEdge(a.Id, a.ParentAgentId)).ToListAsync(ct);
+        if (!edges.Any(e => e.Id == agentId))
+            return Result<AgentTransactionsResponse>.Failure($"Agent {agentId} not found.", "NOT_FOUND");
+        var agentIds = AgentTree.Subtree(edges, agentId).ToList();
+
+        var paging = Cog.ServiceDefaults.Http.PageRequest.Normalize(page, pageSize);
+        var fromUtc = filter.From.UtcDateTime;
+        var toUtc = filter.To.UtcDateTime;
+        // The player's agent now, as the legacy report joins Customer to Agent.
+        var matching = db.CustomerTransactions.AsNoTracking()
+            .Where(t => agentIds.Contains(t.Customer.AgentId)
+                        && t.TransactionDate >= fromUtc && t.TransactionDate < toUtc
+                        && t.Type != TransactionType.WagerSettlement);
+        if (filter.CustomerId is { } customerId)
+            matching = matching.Where(t => t.CustomerId == customerId);
+        if (filter.Categories is { Count: > 0 } categories)
+            matching = matching.Where(InCategories(categories));
+
+        var total = await matching.CountAsync(ct);
+        var credits = await matching.Where(t => t.Code == TransactionCode.Credit).SumAsync(t => t.Amount, ct);
+        var debits = await matching.Where(t => t.Code == TransactionCode.Debit).SumAsync(t => t.Amount, ct);
+        var rows = await matching
+            .OrderByDescending(t => t.TransactionDate).ThenByDescending(t => t.Id)
+            .Skip(paging.Skip).Take(paging.PageSize)
+            .Select(t => new { Transaction = t, t.Customer.LoginName, t.Customer.AgentId, AgentLoginName = t.Customer.Agent.LoginName })
+            .ToListAsync(ct);
+
+        logger.LogInformation("Customer transactions for agent {AgentId} ({Agents} agents), {From:o} to {To:o}: {Total} found",
+            agentId, agentIds.Count, filter.From, filter.To, total);
+        return Result<AgentTransactionsResponse>.Success(new AgentTransactionsResponse
         {
-            Id              = t.Id,
-            CustomerId      = t.CustomerId,
-            Code            = t.Code.ToString(),
-            Type            = t.Type.ToString(),
-            Amount          = t.Amount,
-            BalanceBefore   = t.BalanceBefore,
-            BalanceAfter    = t.BalanceAfter,
-            Description     = t.Description,
-            Reference       = t.Reference,
-            EnteredBy       = t.EnteredBy,
-            IsVerified      = t.IsVerified,
-            TransactionDate = t.TransactionDate,
-            ValueDate       = t.ValueDate
-        };
+            Items = rows.Select(r =>
+            {
+                var item = new AgentTransactionResponse
+                {
+                    CustomerLoginName = r.LoginName,
+                    AgentId = r.AgentId,
+                    AgentLoginName = r.AgentLoginName,
+                    Category = AgentTransactionFilter.CategoryOf(r.Transaction.Code, r.Transaction.Type)!.Value.ToString(),
+                };
+                Fill(item, r.Transaction);
+                return item;
+            }).ToList(),
+            TotalCount = total,
+            Page = paging.Page,
+            PageSize = paging.PageSize,
+            TotalCredits = credits,
+            TotalDebits = debits,
+        });
+    }
+
+    /// <summary>The transactions in any of <paramref name="categories"/>, as one SQL condition.</summary>
+    private static System.Linq.Expressions.Expression<Func<CustomerTransaction, bool>> InCategories(
+        IReadOnlyCollection<TransactionCategory> categories)
+    {
+        var money = AgentTransactionFilter.MoneyTypes;
+        var adjustments = AgentTransactionFilter.AdjustmentTypes;
+        var deposits = categories.Contains(TransactionCategory.Deposit);
+        var withdrawals = categories.Contains(TransactionCategory.Withdrawal);
+        var freePlay = categories.Contains(TransactionCategory.FreePlay);
+        var adjusting = categories.Contains(TransactionCategory.Adjustment);
+        return t => (deposits && t.Code == TransactionCode.Credit && money.Contains(t.Type))
+                    || (withdrawals && t.Code == TransactionCode.Debit && money.Contains(t.Type))
+                    || (freePlay && t.Type == TransactionType.FreePlay)
+                    || (adjusting && adjustments.Contains(t.Type));
+    }
+
+    private static TransactionResponse MapToResponse(CustomerTransaction t) => Fill(new TransactionResponse(), t);
+
+    private static T Fill<T>(T response, CustomerTransaction t) where T : TransactionResponse
+    {
+        response.Id              = t.Id;
+        response.CustomerId      = t.CustomerId;
+        response.Code            = t.Code.ToString();
+        response.Type            = t.Type.ToString();
+        response.Amount          = t.Amount;
+        response.BalanceBefore   = t.BalanceBefore;
+        response.BalanceAfter    = t.BalanceAfter;
+        response.Description     = t.Description;
+        response.Reference       = t.Reference;
+        response.EnteredBy       = t.EnteredBy;
+        response.IsVerified      = t.IsVerified;
+        response.TransactionDate = t.TransactionDate;
+        response.ValueDate       = t.ValueDate;
+        return response;
+    }
+
 }
