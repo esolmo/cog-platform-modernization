@@ -1,12 +1,23 @@
 'use strict'
 
 import { WagerSlip } from '@/components/WagerSlip'
+import { usePlayerWagerLimits } from '@/lib/playerQueries'
+import { betTypeHint } from '@/lib/wagerTypes'
+import { useAuthStore } from '@/stores/authStore'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
+import { BetTypePicker } from './BetTypePicker'
 
-/** The player's bet slip beside the board (or in the drawer on a phone). */
+/**
+ * The player's bet slip beside the board (or in the drawer on a phone): the bet type, how it is
+ * played and its maximum, then the picks and the amount.
+ */
 export function BetSlip({ onClose }: { onClose?: () => void }): React.ReactElement {
   const pickCount = useWagerDraftStore((state) => state.items.length)
-  const clearDraft = useWagerDraftStore((state) => state.clearDraft)
+  const wagerType = useWagerDraftStore((state) => state.wagerType)
+  const clearPicks = useWagerDraftStore((state) => state.clearPicks)
+  const customerId = useAuthStore((state) => state.customerId)
+  // Without the limits the hint still says how the bet is played; the server enforces them anyway.
+  const limits = usePlayerWagerLimits(customerId)
 
   return (
     <section aria-label="Bet slip" className="rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
@@ -17,7 +28,7 @@ export function BetSlip({ onClose }: { onClose?: () => void }): React.ReactEleme
         </h2>
         <div className="flex items-center gap-3 text-xs">
           {pickCount > 0 && (
-            <button type="button" onClick={clearDraft} className="text-slate-300 hover:text-white">
+            <button type="button" onClick={clearPicks} className="text-slate-300 hover:text-white">
               Clear
             </button>
           )}
@@ -29,7 +40,11 @@ export function BetSlip({ onClose }: { onClose?: () => void }): React.ReactEleme
           )}
         </div>
       </header>
-      <div className="p-4">
+      <div className="space-y-4 p-4">
+        <div className="space-y-2">
+          <BetTypePicker />
+          <p className="text-xs text-slate-500" data-testid="bet-type-hint">{betTypeHint(wagerType, limits.data)}</p>
+        </div>
         {pickCount === 0 ? (
           <p className="py-6 text-center text-sm text-slate-500">Pick a price on the board to add it to your slip.</p>
         ) : (

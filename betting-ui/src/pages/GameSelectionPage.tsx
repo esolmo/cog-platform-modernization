@@ -4,9 +4,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
 import { bettingApi } from '@/api/bettingApi'
 import { GameBoard } from '@/components/sportsbook/GameBoard'
+import { StraightLimits } from '@/components/sportsbook/StraightLimits'
+import { useAuthStore } from '@/stores/authStore'
 
 export function GameSelectionPage(): React.ReactElement {
   const { sportId } = useParams<{ sportId: string }>()
+  // A player sees its own straight maximums above the board; staff bet for many customers.
+  const customerId = useAuthStore((state) => state.customerId)
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['games', sportId],
@@ -21,7 +25,10 @@ export function GameSelectionPage(): React.ReactElement {
   return (
     <div>
       {/* Picks go on the slip: beside the board for a player, the sidebar's Wager Slip for staff. */}
-      <h1 className="mb-4 text-2xl font-bold text-slate-900">{data.items[0]?.sportName}</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-slate-900">{data.items[0]?.sportName}</h1>
+        {customerId !== null && <StraightLimits customerId={customerId} />}
+      </div>
       <GameBoard games={data.items} />
     </div>
   )

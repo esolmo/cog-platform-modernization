@@ -14,7 +14,7 @@ import { LocationProbe, httpError } from './pageHelpers'
 vi.mock('@/api/bettingApi', () => ({
   bettingApi: { getSportTypes: vi.fn(), getTeasers: vi.fn(), getCustomerTeasers: vi.fn(), findCustomer: vi.fn() },
 }))
-vi.mock('@/api/accountsApi', () => ({ accountsApi: { getAccount: vi.fn() } }))
+vi.mock('@/api/accountsApi', () => ({ accountsApi: { getAccount: vi.fn(), getWagerLimits: vi.fn() } }))
 const api = vi.mocked(bettingApi)
 const accounts = vi.mocked(accountsApi)
 
@@ -24,6 +24,11 @@ const ACCOUNT = {
     creditLimit: 500, wagerLimit: 250, currentBalance: 3, pendingWagerBalance: 20, pendingWagerCount: 2,
     availableCredit: 483, freePlayBalance: 0,
   },
+}
+
+const LIMITS = {
+  customerId: 2, maxStraightWager: 500, maxParlayWager: 200, maxParlayPayout: 10_000, maxTeaserWager: 150,
+  maxIfBetWager: 300, maxParlayLegs: 6, minimumWager: 5,
 }
 
 const PICK: WagerDraftItem = {
@@ -73,6 +78,7 @@ beforeEach(() => {
   api.getSportTypes.mockResolvedValue([{ id: 1, name: 'Football', code: 'NFL' }, { id: 2, name: 'Hockey', code: 'NHL' }])
   api.getTeasers.mockResolvedValue([])
   accounts.getAccount.mockResolvedValue(ACCOUNT)
+  accounts.getWagerLimits.mockResolvedValue(LIMITS)
 })
 
 afterEach(() => vi.unstubAllGlobals())
@@ -126,6 +132,66 @@ describe('PlayerLayout', () => {
     expect(within(slip).queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
   })
 
+  it('offers the bet types before any pick, with how each is played and its maximum', async () => {
+    renderLayout()
+
+    const slip = screen.getByRole('region', { name: 'Bet slip' })
+    expect(within(slip).getAllByRole('radio').map((r) => r.parentElement?.textContent)).toEqual([
+      'Straight', 'Parlay', 'Teaser', 'If Bet', 'Reverse', 'Action Reverse',
+    ])
+    expect(within(slip).getByRole('radio', { name: 'Straight' })).toBeChecked()
+    await waitFor(() => expect(within(slip).getByTestId('bet-type-hint')).toHaveTextContent('Each pick is its own bet. Max $500.00 a bet.'))
+    expect(accounts.getWagerLimits).toHaveBeenCalledWith(2)
+
+    await userEvent.click(within(slip).getByRole('radio', { name: 'Parlay' }))
+    expect(useWagerDraftStore.getState().wagerType).toBe('Parlay')
+    expect(within(slip).getByTestId('bet-type-hint')).toHaveTextContent(
+      'Pick 2 to 6 plays; every one must win. Max $200.00 a bet. Payout up to $10,000.00.',
+    )
+    await userEvent.click(within(slip).getByRole('radio', { name: 'Teaser' }))
+    expect(within(slip).getByTestId('bet-type-hint')).toHaveTextContent('choose the teaser on the slip. Max $150.00 a bet.')
+    expect(within(slip).getByText('Pick a price on the board to add it to your slip.')).toBeInTheDocument()
+  })
+
+  it('still says how a bet is played when the limits cannot be read', async () => {
+    accounts.getWagerLimits.mockRejectedValue(httpError(503))
+    useWagerDraftStore.setState({ wagerType: 'Reverse' })
+    renderLayout()
+
+    await waitFor(() => expect(accounts.getWagerLimits).toHaveBeenCalled())
+    expect(screen.getByTestId('bet-type-hint')).toHaveTextContent('Pick 2 or more plays; every pair runs both ways as an if-bet.')
+    expect(screen.getByTestId('bet-type-hint')).not.toHaveTextContent('Max')
+  })
+
+  it('keeps the bet type picked before the plays when the slip opens', async () => {
+    renderLayout()
+    const slip = screen.getByRole('region', { name: 'Bet slip' })
+    await userEvent.click(within(slip).getByRole('radio', { name: 'Parlay' }))
+
+    act(() => {
+      useWagerDraftStore.getState().addItem(PICK)
+      useWagerDraftStore.getState().addItem({ ...PICK, gamePeriodId: 71 })
+    })
+    await userEvent.type(within(slip).getByLabelText('Risk Amount ($)'), '20')
+    await userEvent.click(within(slip).getByRole('button', { name: 'Review Bet' }))
+
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/wager/confirm'))
+    expect(useWagerDraftStore.getState()).toMatchObject({ wagerType: 'Parlay', riskAmount: '20' })
+  })
+
+  it('refuses a teaser with a moneyline play, on the slip', async () => {
+    useWagerDraftStore.getState().addItem({ ...PICK, itemType: 'MoneyLine', side: 'Away', line: 130 })
+    useWagerDraftStore.setState({ wagerType: 'Teaser', teaserId: 4 })
+    renderLayout()
+
+    const slip = screen.getByRole('region', { name: 'Bet slip' })
+    await userEvent.type(within(slip).getByLabelText('Risk Amount ($)'), '20')
+    await userEvent.click(within(slip).getByRole('button', { name: 'Review Bet' }))
+
+    expect(await within(slip).findByText('Only spread and total plays can be teased.')).toBeInTheDocument()
+    expect(screen.getByTestId('location')).not.toHaveTextContent('/wager/confirm')
+  })
+
   it('bets the picks from the slip, with the wager types as tabs and no customer field', async () => {
     useWagerDraftStore.getState().addItem(PICK)
     useWagerDraftStore.getState().addItem({ ...PICK, gamePeriodId: 71, itemType: 'Total', side: 'Over', line: 47.5 })
@@ -167,8 +233,11 @@ describe('PlayerLayout', () => {
     await userEvent.click(within(slip).getAllByRole('button', { name: 'Remove Chiefs +3' })[0]!)
     expect(useWagerDraftStore.getState().items).toHaveLength(1)
 
+    act(() => useWagerDraftStore.getState().setWagerType('Parlay'))
     await userEvent.click(within(slip).getByRole('button', { name: 'Clear' }))
     expect(useWagerDraftStore.getState().items).toEqual([])
+    // The bet type stays: the player clears the picks, not the kind of bet.
+    expect(within(slip).getByRole('radio', { name: 'Parlay' })).toBeChecked()
     expect(within(slip).getByText('Pick a price on the board to add it to your slip.')).toBeInTheDocument()
   })
 

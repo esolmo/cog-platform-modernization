@@ -4,7 +4,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { addDays, addWeeks, startOfWeek } from 'date-fns'
 import { accountsApi } from '@/api/accountsApi'
 import { bettingApi } from '@/api/bettingApi'
-import type { PlayerAccount } from '@/types/account'
+import type { PlayerAccount, WagerLimits } from '@/types/account'
 import type { PagedResult, Wager } from '@/types/betting'
 
 /** As many bets as one list asks for (the service's page limit). */
@@ -28,6 +28,19 @@ export function usePlayerAccount(customerId: number | null): UseQueryResult<Play
     queryFn: () => accountsApi.getAccount(customerId ?? 0),
     enabled: customerId !== null,
     refetchInterval: ACCOUNT_REFRESH_MS,
+  })
+}
+
+/** Limits change only when an agent edits them: read once in a while, not on every page. */
+const LIMITS_STALE_MS = 5 * 60_000
+
+/** The player's betting limits (max straight, parlay, teaser, if-bet wager; parlay legs). */
+export function usePlayerWagerLimits(customerId: number | null): UseQueryResult<WagerLimits> {
+  return useQuery({
+    queryKey: ['playerWagerLimits', customerId],
+    queryFn: () => accountsApi.getWagerLimits(customerId ?? 0),
+    enabled: customerId !== null,
+    staleTime: LIMITS_STALE_MS,
   })
 }
 

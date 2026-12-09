@@ -61,4 +61,13 @@ describe('wagerDraftStore', () => {
     expect(s.riskAmount).toBe('')
     expect(s.items).toHaveLength(0)
   })
+
+  it('clears the picks and amount but keeps the bet type', () => {
+    useWagerDraftStore.setState({ wagerType: 'Teaser', riskAmount: '20', teaserId: 3 })
+    useWagerDraftStore.getState().addItem({ gamePeriodId: 1, homeTeam: 'A', awayTeam: 'B', periodDescription: 'FG', itemType: 'Spread', side: 'Home', line: -3 })
+
+    useWagerDraftStore.getState().clearPicks()
+
+    expect(useWagerDraftStore.getState()).toMatchObject({ items: [], riskAmount: '', wagerType: 'Teaser', teaserId: 3 })
+  })
 })
