@@ -14,6 +14,12 @@ export default defineConfig({
         target: 'http://localhost:5010',
         changeOrigin: true,
       },
+      // Agent reports from wagers: betting-service's /api, under its own prefix.
+      '/betting-api': {
+        target: 'http://localhost:5050',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/betting-api/, '/api'),
+      },
       '/api': {
         target: 'http://localhost:5020',
         changeOrigin: true,

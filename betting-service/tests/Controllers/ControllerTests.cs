@@ -278,6 +278,22 @@ public class WagersAndLinesControllerTests
     }
 
     [Fact]
+    public async Task Weekly_figures_pass_the_period_and_report_failures()
+    {
+        var reports = Substitute.For<IAgentReportService>();
+        var from = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.FromHours(-5));
+        var figures = new WeeklyFiguresResponse(from, from.AddDays(7), "America/New_York", [], [], [], 0m, 0m);
+        reports.GetWeeklyFiguresAsync(2, from, from.AddDays(7), "America/New_York", default).Returns(Result<WeeklyFiguresResponse>.Success(figures));
+        reports.GetWeeklyFiguresAsync(9, from, from.AddDays(7), "UTC", default).Returns(Result<WeeklyFiguresResponse>.Failure("Not yours.", "FORBIDDEN"));
+        reports.GetWeeklyFiguresAsync(null, from, from, "UTC", default).Returns(Result<WeeklyFiguresResponse>.Failure("'to' must be after 'from'.", "VALIDATION"));
+        var c = new AgentReportsController(reports).As("Agent");
+
+        (await c.GetWeeklyFigures(from, from.AddDays(7), 2, "America/New_York")).Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(figures);
+        (await c.GetWeeklyFigures(from, from.AddDays(7), 9)).Problem().Should().Be((403, "FORBIDDEN"));
+        (await c.GetWeeklyFigures(from, from)).Problem().Should().Be((400, "VALIDATION"));
+    }
+
+    [Fact]
     public async Task A_quote_or_settlement_retry_that_fails_says_why()
     {
         _wagers.QuoteWagerAsync(default!, default).ReturnsForAnyArgs(Result<WagerQuoteResponse>.Failure("Line moved off the board.", "MARKET_NOT_OFFERED"));

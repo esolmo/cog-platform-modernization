@@ -13,6 +13,7 @@ import SettlementPage from './pages/SettlementPage';
 import PositionPage from './pages/PositionPage';
 import BatchTransactionsPage from './pages/BatchTransactionsPage';
 import LoginPage from './pages/LoginPage';
+import WeeklyFiguresPage from './pages/reports/WeeklyFiguresPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -46,6 +47,7 @@ export default function App() {
             <Route path="/settlement"  element={<SettlementPage />} />
             <Route path="/position"    element={<PositionPage />} />
             <Route path="/transactions/batch" element={<BatchTransactionsPage />} />
+            <Route path="/reports/weekly-figures" element={<WeeklyFiguresPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/customers" replace />} />
         </Routes>

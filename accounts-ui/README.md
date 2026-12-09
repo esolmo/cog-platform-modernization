@@ -18,9 +18,31 @@ Customer account management single-page application for the COG platform. Provid
               ├── Limits tab       ← Wager limits, credit limit, hard limit
               └── Transactions tab ← Transaction history + new transaction form
 /agents                            ← Agent hierarchy tree
+/reports/weekly-figures            ← Weekly Figures (legacy agent menu)
 ```
 
 All routes except `/login` require a valid JWT.
+
+### Agent reports
+
+The legacy agent menu's reports (`AgMenu.asp`) are moving here, one page at a time.
+
+**Weekly Figures** (`/reports/weekly-figures`, legacy `AgICCustDailyFigure.asp`):
+- one row per player, Monday to Sunday in the user's own time zone, with each day's result (positive: the player won), the week and what the open bets risk;
+- players are grouped by agent, with subtotals when there is more than one agent, and grand totals;
+- **‹ Previous / Next ›** move a week at a time (`?week=-1`); future weeks are never asked for;
+- an agent with sub-agents can narrow it to one of them (`?agent=`);
+- clicking a day lists the bets graded that day, with their legs, stake and result.
+
+The figures come from betting-service (`GET /api/agent-reports/weekly-figures`); the bets from `GET /api/wagers`. accounts-ui reaches betting-service through its own prefix:
+
+| Host | Route |
+|---|---|
+| vite dev server | `/betting-api/*` → `http://localhost:5050/api/*` (`vite.config.ts`) |
+| demo (nginx) | `/betting-api/*` → `betting-service:8080/api/*` (`demo/nginx/accounts-ui.conf`) |
+| AWS (CloudFront) | `/betting-api/*`, rewritten to `/api/*`, ALB → betting-service (`terraform/environments/*/main.tf`) |
+
+Both clients share one token refresh (`src/api/client.ts`).
 
 ### Staff roles
 

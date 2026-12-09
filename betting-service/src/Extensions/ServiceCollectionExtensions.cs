@@ -43,6 +43,7 @@ public static class ServiceCollectionExtensions
         services.AddAccountsDirectoryClient(configuration);
 
         services.AddScoped<IWagerService, WagerService>();
+        services.AddScoped<IAgentReportService, AgentReportService>();
         services.AddScoped<IGameService, GameService>();
         services.AddScoped<ILineService, LineService>();
         services.AddScoped<IShadeAccessService, ShadeAccessService>();

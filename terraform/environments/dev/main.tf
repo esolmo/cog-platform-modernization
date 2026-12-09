@@ -137,6 +137,10 @@ module "accounts_ui" {
   api_origin_domain    = var.api_origin_domain
   origin_verify_secret = random_password.origin_verify.result
   api_service          = "accounts"
+  extra_api_routes = [
+    # Agent reports from wagers (weekly figures) come from betting-service (see accounts-ui README).
+    { path_pattern = "/betting-api/*", service = "betting", rewrite_from = "/betting-api/", rewrite_to = "/api/" },
+  ]
 }
 
 module "lottery_ui" {

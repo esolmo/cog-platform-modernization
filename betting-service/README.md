@@ -41,6 +41,12 @@ Agent and customer tokens carry permissions too (an agent's `Wagers.Cancel`, a c
 | `GET` | `/api/wagers/{id}` | Bearer | Get wager detail |
 | `DELETE` | `/api/wagers/{id}` | Bearer (the customer's agents, staff with `Wagers.Cancel`, Admin) | Cancel a pending wager (a customer, a ticket writer or another wager viewer gets 403) |
 
+### Agent reports
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/agent-reports/weekly-figures?from=&to=&timeZone=` | Bearer (agents, for their subtree; wager viewers and Admin, for any agent) | Legacy **Weekly Figures** (`AgICCustDailyFigure.asp`): each player's result per day, payout less stake, by when the bets were graded. Days are counted in `timeZone` (IANA, e.g. `America/New_York`; default `UTC`). `from` is inclusive and `to` exclusive, at most 31 days. Also shows what each player's open bets risk now. `agentId` narrows it to one agent's own players; without it, an agent sees its whole subtree, and staff see every player. A player login gets 403; a bad period or zone gets 400; 503 when accounts-service, which decides who sees which agent, is down |
+
 ### Customers
 
 Opening a customer to take a wager for (legacy BetMaker). A customer finds itself, an agent its own
