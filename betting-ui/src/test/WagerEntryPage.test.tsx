@@ -52,10 +52,17 @@ function httpError(status: number): AxiosError {
   })
 }
 
+/** Types the amount: on each pick for straights (one bet per pick), else the one amount. */
+async function typeAmount(amount: string): Promise<void> {
+  const single = screen.queryByLabelText('Risk Amount ($)')
+  const fields = single === null ? screen.getAllByLabelText(/^Risk on /) : [single]
+  for (const field of fields) await userEvent.type(field, amount)
+}
+
 /** Types the customer, leaves the field (which opens it) and types the amount; waits for the lookup to settle. */
 async function fillCustomerAndAmount(customer = '1', { opens = true } = {}): Promise<void> {
   await userEvent.type(screen.getByLabelText('Customer (login or ID)'), customer)
-  await userEvent.type(screen.getByLabelText('Risk Amount ($)'), '110')
+  await typeAmount('110')
   if (opens) await screen.findByTestId('opened-customer')
 }
 
@@ -95,7 +102,7 @@ describe('WagerEntryPage', () => {
 
     expect(await screen.findByTestId('opened-customer')).toHaveTextContent('cust1 (#1) · Active')
     expect(bettingApi.findCustomer).toHaveBeenCalledWith('CUST1')
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Review/ }))
 
     expect(navigate).toHaveBeenCalledWith('/wager/confirm')
     expect(useWagerDraftStore.getState()).toMatchObject({ customerId: 1, customerLoginName: 'cust1' })
@@ -107,7 +114,7 @@ describe('WagerEntryPage', () => {
     await fillCustomerAndAmount('nobody', { opens: false })
 
     expect(await screen.findByText('No customer with that login or ID.')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Review/ }))
     expect(navigate).not.toHaveBeenCalled()
     expect(useWagerDraftStore.getState().customerId).toBeNull()
   })
@@ -118,7 +125,7 @@ describe('WagerEntryPage', () => {
     await fillCustomerAndAmount()
 
     expect(await screen.findByTestId('opened-customer')).toHaveTextContent('cannot wager (Suspended)')
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Review/ }))
 
     expect(await screen.findByText('cust1 cannot wager (Suspended).')).toBeInTheDocument()
     expect(navigate).not.toHaveBeenCalled()
@@ -126,8 +133,8 @@ describe('WagerEntryPage', () => {
 
   it('asks for the customer', async () => {
     renderPage()
-    await userEvent.type(screen.getByLabelText('Risk Amount ($)'), '110')
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await typeAmount('110')
+    await userEvent.click(screen.getByRole('button', { name: 'Review 2 Wagers' }))
 
     expect(await screen.findByText('Enter the customer login or ID')).toBeInTheDocument()
     expect(bettingApi.findCustomer).not.toHaveBeenCalled()
@@ -153,41 +160,41 @@ describe('WagerEntryPage', () => {
       offered: [],
     })
     renderPage()
-    await fillCustomerAndAmount()
     await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'Teaser')
+    await fillCustomerAndAmount()
 
     expect(await screen.findByRole('option', { name: 'No teasers are offered to this customer' })).toBeInTheDocument()
   })
 
   it('offers reverses, and says how many if-bets they are', async () => {
     renderPage()
-    await fillCustomerAndAmount()
     await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'Reverse')
+    await fillCustomerAndAmount()
 
     expect(screen.getByText(/2 bets, each risking the amount below/)).toBeInTheDocument()
     await userEvent.click(screen.getByLabelText('Continue on push'))
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Review/ }))
 
     expect(useWagerDraftStore.getState()).toMatchObject({ wagerType: 'Reverse', continueOnPush: true, teaserId: null })
   })
 
   it('records an action reverse, which always continues on push', async () => {
     renderPage()
-    await fillCustomerAndAmount()
     await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'ActionReverse')
+    await fillCustomerAndAmount()
 
     expect(screen.queryByLabelText('Continue on push')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Review/ }))
 
     expect(useWagerDraftStore.getState()).toMatchObject({ wagerType: 'ActionReverse', continueOnPush: false })
   })
 
   it('records the teaser picked', async () => {
     renderPage()
-    await fillCustomerAndAmount()
     await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'Teaser')
+    await fillCustomerAndAmount()
     await userEvent.selectOptions(await screen.findByLabelText('Teaser'), await screen.findByRole('option', { name: '6pt Football (2–3 teams)' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Review/ }))
 
     expect(navigate).toHaveBeenCalledWith('/wager/confirm')
     expect(useWagerDraftStore.getState()).toMatchObject({ wagerType: 'Teaser', teaserId: 4, continueOnPush: false })
@@ -195,9 +202,9 @@ describe('WagerEntryPage', () => {
 
   it('asks for a teaser before going on', async () => {
     renderPage()
-    await fillCustomerAndAmount()
     await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'Teaser')
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await fillCustomerAndAmount()
+    await userEvent.click(screen.getByRole('button', { name: /^Review/ }))
 
     expect(await screen.findByText('Choose the teaser to place.')).toBeInTheDocument()
     expect(navigate).not.toHaveBeenCalled()
@@ -206,10 +213,10 @@ describe('WagerEntryPage', () => {
   it('does not tease a moneyline', async () => {
     useWagerDraftStore.setState({ items: [play(1, 'Spread'), play(2, 'MoneyLine')] })
     renderPage()
-    await fillCustomerAndAmount()
     await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'Teaser')
+    await fillCustomerAndAmount()
     await userEvent.selectOptions(await screen.findByLabelText('Teaser'), await screen.findByRole('option', { name: /6pt Football/ }))
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Review/ }))
 
     expect(await screen.findByText('Only spread and total plays can be teased.')).toBeInTheDocument()
     expect(navigate).not.toHaveBeenCalled()
@@ -217,10 +224,10 @@ describe('WagerEntryPage', () => {
 
   it('records whether an if-bet continues on push', async () => {
     renderPage()
-    await fillCustomerAndAmount()
     await userEvent.selectOptions(screen.getByLabelText('Wager Type'), 'IfBet')
+    await fillCustomerAndAmount()
     await userEvent.click(screen.getByLabelText('Continue on push'))
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Review/ }))
 
     expect(useWagerDraftStore.getState()).toMatchObject({ wagerType: 'IfBet', teaserId: null, continueOnPush: true })
     expect(bettingApi.getCustomerTeasers).not.toHaveBeenCalled()
@@ -249,11 +256,14 @@ describe('WagerEntryPage for a player', () => {
 
     expect(screen.getByRole('heading', { name: 'Place Bet' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Customer (login or ID)')).not.toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('Risk Amount ($)'), '25')
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await typeAmount('25')
+    await userEvent.click(screen.getByRole('button', { name: 'Review 2 Wagers' }))
 
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/wager/confirm'))
-    expect(useWagerDraftStore.getState()).toMatchObject({ customerId: 42, customerLoginName: 'player01', riskAmount: '25' })
+    // Two straights: one bet per pick, each with its own amount; no single amount.
+    expect(useWagerDraftStore.getState()).toMatchObject({
+      customerId: 42, customerLoginName: 'player01', riskAmount: '', stakes: { 1: '25', 2: '25' },
+    })
     expect(bettingApi.findCustomer).not.toHaveBeenCalled()
   })
 
@@ -282,8 +292,8 @@ describe('WagerEntryPage for a player', () => {
     expect(bettingApi.getCustomerTeasers).not.toHaveBeenCalled()
 
     await userEvent.selectOptions(screen.getByLabelText('Teaser'), '4')
-    await userEvent.type(screen.getByLabelText('Risk Amount ($)'), '10')
-    await userEvent.click(screen.getByRole('button', { name: 'Review Wager' }))
+    await typeAmount('10')
+    await userEvent.click(screen.getByRole('button', { name: /^Review/ }))
 
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/wager/confirm'))
     expect(useWagerDraftStore.getState()).toMatchObject({ customerId: 42, wagerType: 'Teaser', teaserId: 4 })

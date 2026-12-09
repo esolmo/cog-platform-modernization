@@ -192,6 +192,40 @@ describe('PlayerLayout', () => {
     expect(screen.getByTestId('location')).not.toHaveTextContent('/wager/confirm')
   })
 
+  it('makes each straight pick its own bet, with its own amount', async () => {
+    useWagerDraftStore.getState().addItem(PICK)
+    useWagerDraftStore.getState().addItem({ ...PICK, gamePeriodId: 71, itemType: 'Total', side: 'Over', line: 47.5 })
+    renderLayout()
+
+    const slip = screen.getByRole('region', { name: 'Bet slip' })
+    expect(within(slip).queryByLabelText('Risk Amount ($)')).not.toBeInTheDocument()
+    await userEvent.type(within(slip).getByLabelText('Risk on Chiefs +3'), '5.25')
+    await userEvent.click(within(slip).getByRole('button', { name: 'Review 2 Bets' }))
+
+    // The total is left out: it says what is missing and does not go on.
+    expect(await within(slip).findByText('Enter an amount')).toBeInTheDocument()
+    expect(screen.getByTestId('location')).not.toHaveTextContent('/wager/confirm')
+    expect(within(slip).getByTestId('straight-total')).toHaveTextContent('2 bets, one per pickTotal risk $5.25')
+
+    await userEvent.type(within(slip).getByLabelText('Risk on Over 47.5'), '4')
+    expect(within(slip).getByTestId('straight-total')).toHaveTextContent('Total risk $9.25')
+    await userEvent.click(within(slip).getByRole('button', { name: 'Review 2 Bets' }))
+
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/wager/confirm'))
+    expect(useWagerDraftStore.getState()).toMatchObject({ wagerType: 'Straight', riskAmount: '', stakes: { 70: '5.25', 71: '4' } })
+  })
+
+  it('refuses a straight amount over the most one bet may risk', async () => {
+    useWagerDraftStore.getState().addItem(PICK)
+    renderLayout()
+
+    const slip = screen.getByRole('region', { name: 'Bet slip' })
+    await userEvent.type(within(slip).getByLabelText('Risk on Chiefs +3'), '100001')
+    await userEvent.click(within(slip).getByRole('button', { name: 'Review Bet' }))
+
+    expect(await within(slip).findByText('Amount exceeds maximum')).toBeInTheDocument()
+  })
+
   it('bets the picks from the slip, with the wager types as tabs and no customer field', async () => {
     useWagerDraftStore.getState().addItem(PICK)
     useWagerDraftStore.getState().addItem({ ...PICK, gamePeriodId: 71, itemType: 'Total', side: 'Over', line: 47.5 })
@@ -276,10 +310,12 @@ describe('PlayerLayout', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /Bet Slip/ }))
     const drawer = screen.getByRole('dialog', { name: 'Bet slip' })
-    await userEvent.type(within(drawer).getByLabelText('Risk Amount ($)'), '10')
+    await userEvent.type(within(drawer).getByLabelText('Risk on Chiefs +3'), '10')
     await userEvent.click(within(drawer).getByRole('button', { name: 'Review Bet' }))
 
     expect(await screen.findByText('confirm page')).toBeInTheDocument()
+    // One straight is confirmed the usual way, with its amount as the wager's.
+    expect(useWagerDraftStore.getState().riskAmount).toBe('10')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Bet Slip/ })).not.toBeInTheDocument()
   })
@@ -300,6 +336,12 @@ describe('PlayerLayout', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('Bet #55 placed. See your open bets')
     expect(screen.getByRole('link', { name: 'See your open bets' })).toHaveAttribute('href', '/bets')
+  })
+
+  it('says when several bets were just placed', () => {
+    renderLayout({ pathname: '/sports/1/games', state: { placedWagerIds: [55, 56, 57] } })
+
+    expect(screen.getByRole('status')).toHaveTextContent('3 bets placed: #55, #56, #57. See your open bets')
   })
 
   it('signs the player out and drops the slip', async () => {

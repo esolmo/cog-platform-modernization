@@ -13,6 +13,8 @@ import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 /** Where a bet just placed says so (set by the confirmation page). */
 interface PlacedState {
   placedWagerId?: number
+  /** Several straights placed together. */
+  placedWagerIds?: number[]
 }
 
 /**
@@ -32,7 +34,8 @@ export function PlayerLayout(): React.ReactElement {
   const drawerOpen = drawerOpenAt === location.pathname
   // The slip pages (/wager/...) are the slip itself: no second one beside them.
   const onSlipPage = location.pathname.startsWith('/wager/')
-  const placedWagerId = (location.state as PlacedState | null)?.placedWagerId
+  const placed = location.state as PlacedState | null
+  const placedIds = placed?.placedWagerIds ?? (placed?.placedWagerId === undefined ? [] : [placed.placedWagerId])
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -66,10 +69,10 @@ export function PlayerLayout(): React.ReactElement {
       </header>
       <SportTabs />
 
-      {placedWagerId !== undefined && (
+      {placedIds.length > 0 && (
         <div role="status" className="mx-auto mt-4 max-w-7xl px-4">
           <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200">
-            Bet #{placedWagerId} placed.{' '}
+            {placedIds.length === 1 ? `Bet #${placedIds[0]} placed.` : `${placedIds.length} bets placed: ${placedIds.map((id) => `#${id}`).join(', ')}.`}{' '}
             <Link to="/bets" className="underline hover:text-emerald-950">
               See your open bets
             </Link>
