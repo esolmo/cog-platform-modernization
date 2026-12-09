@@ -19,6 +19,7 @@ Customer account management single-page application for the COG platform. Provid
               └── Transactions tab ← Transaction history + new transaction form
 /agents                            ← Agent hierarchy tree
 /reports/weekly-figures            ← Weekly Figures (legacy agent menu)
+/reports/position-by-game          ← Position by Game (legacy Agent Position)
 ```
 
 All routes except `/login` require a valid JWT.
@@ -34,7 +35,14 @@ The legacy agent menu's reports (`AgMenu.asp`) are moving here, one page at a ti
 - an agent with sub-agents can narrow it to one of them and the agents under it (`?agent=`);
 - clicking a day lists the bets graded that day, with their legs, stake and result (the latest 200; the page says when there are more).
 
-The figures come from betting-service (`GET /api/agent-reports/weekly-figures`); the bets from `GET /api/wagers`. accounts-ui reaches betting-service through its own prefix:
+**Position by Game** (`/reports/position-by-game`, legacy `AgICPositionNew.asp`):
+- a card per game with open bets, in start order, with each period's markets and both sides (team names, or over/under);
+- per side: the straight bets, what they risk and would win, **Agent if wins** (green when the agent comes out ahead, red when it pays), and the parlay, teaser and if-bet legs on it;
+- open bets and total at risk on top; **Agent** and **Sport** filters (`?agent=`, `?sport=`); refreshes every minute and on **Refresh**.
+
+The agent filter and names are shared with Weekly Figures (`lib/useAgentNames.ts`, `components/AgentSelect.tsx`).
+
+The figures come from betting-service (`GET /api/agent-reports/weekly-figures`, `GET /api/agent-reports/position`, `GET /api/games/sports`); the bets from `GET /api/wagers`. accounts-ui reaches betting-service through its own prefix:
 
 | Host | Route |
 |---|---|

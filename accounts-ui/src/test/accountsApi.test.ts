@@ -283,6 +283,22 @@ describe('bettingApi', () => {
     });
   });
 
+  it('asks betting-service for the position, filtered when asked, and for the sports', async () => {
+    signIn();
+    handler = (config) => ({ status: 200, data: config.url === '/games/sports' ? [{ id: 1, name: 'Football' }] : { games: [] } });
+
+    await betting.getPosition();
+    await betting.getPosition({ agentId: 4, sportTypeId: 2 });
+    const sports = await betting.getSports();
+
+    expect(sent.map((c) => [urlOf(c), c.params])).toEqual([
+      ['/betting-api/agent-reports/position', {}],
+      ['/betting-api/agent-reports/position', { agentId: 4, sportTypeId: 2 }],
+      ['/betting-api/games/sports', undefined],
+    ]);
+    expect(sports).toEqual([{ id: 1, name: 'Football' }]);
+  });
+
   it('refreshes an expired token through auth-service and retries on betting-service', async () => {
     signIn();
     handler = (config) => {

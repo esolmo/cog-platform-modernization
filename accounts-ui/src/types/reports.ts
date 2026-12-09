@@ -51,3 +51,37 @@ export interface SettledWager {
   gradedAt: string | null;
   items: SettledWagerItem[];
 }
+
+/** One side of a market on the position report. */
+export interface SidePosition {
+  side: WagerSide;
+  straightCount: number;
+  straightRisk: number;
+  /** What the straights on this side would win: the agent pays it if this side wins. */
+  straightToWin: number;
+  /** The agent's result on this market's straights if this side wins: positive is a win for the agent. */
+  agentIfWins: number;
+  parlayLegs: number;
+  teaserLegs: number;
+  ifBetLegs: number;
+}
+
+export interface MarketPosition { itemType: WagerItemType; sides: SidePosition[] }
+
+export interface PeriodPosition { periodId: number; description: string; periodNumber: number; markets: MarketPosition[] }
+
+export interface GamePosition {
+  gameId: number;
+  sportName: string;
+  gameDate: string;
+  rotationNumber: string | null;
+  homeTeam: string;
+  awayTeam: string;
+  status: 'Upcoming' | 'InProgress' | 'Final' | 'Postponed' | 'Cancelled';
+  periods: PeriodPosition[];
+}
+
+/** The agent's position on games with open bets (betting-service GET /api/agent-reports/position). */
+export interface Position { games: GamePosition[]; openBets: number; totalRisk: number }
+
+export interface Sport { id: number; name: string; code: string; isActive: boolean; displayOrder: number }

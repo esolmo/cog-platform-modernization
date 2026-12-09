@@ -32,4 +32,23 @@ public class AgentReportsController(IAgentReportService reports) : ControllerBas
         var result = await reports.GetWeeklyFiguresAsync(agentId, from, to, timeZone, cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
     }
+
+    /// <summary>
+    /// The position on every game with open bets (legacy Agent Position by game): per period,
+    /// market and side, the straights' risk and to-win, what the agent wins or loses if that side
+    /// wins, and the parlay, teaser and if-bet legs on it. <paramref name="agentId"/> works as for
+    /// the weekly figures; <paramref name="sportTypeId"/> narrows it to one sport.
+    /// </summary>
+    [HttpGet("position")]
+    [ProducesResponseType(typeof(PositionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetPosition(
+        [FromQuery] int? agentId = null,
+        [FromQuery] int? sportTypeId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await reports.GetPositionAsync(agentId, sportTypeId, cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : this.ErrorResult(result.Error, result.ErrorCode);
+    }
 }

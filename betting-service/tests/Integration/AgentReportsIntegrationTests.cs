@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BettingService.Data;
 using BettingService.Entities;
 using BettingService.Models.Responses;
@@ -10,7 +11,7 @@ using Xunit;
 
 namespace BettingService.Tests.Integration;
 
-/// <summary>The weekly figures' SQL (quarter-hour grouping and sums) on a real SQL Server.</summary>
+/// <summary>The agent reports' SQL (grouping and sums) on a real SQL Server.</summary>
 [Collection("Betting Integration")]
 public class AgentReportsIntegrationTests(BettingApiFactory factory) : IAsyncLifetime
 {
@@ -66,5 +67,53 @@ public class AgentReportsIntegrationTests(BettingApiFactory factory) : IAsyncLif
         var response = await _client.GetAsync("/api/agent-reports/weekly-figures?from=2026-11-01T00:00:00Z&to=2026-12-14T00:00:00Z");
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Position_AddsOpenLegsPerSide_InSqlServer()
+    {
+        const int agent = BettingApiFactory.BaseAgentId;
+        var (gameId, periodId) = await factory.SeedGameAsync();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BettingDbContext>();
+            Wager Bet(WagerType type, WagerStatus status, decimal risk, decimal toWin, params (WagerItemType Market, WagerSide Side)[] legs)
+            {
+                var wager = new Wager
+                {
+                    CustomerId = 1, CustomerLoginName = "cust1", AgentId = agent, WagerType = type, Status = status,
+                    RiskAmount = risk, WinAmount = toWin, CreatedAt = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc),
+                };
+                foreach (var (market, side) in legs)
+                    wager.Items.Add(new WagerItem { GamePeriodId = periodId, ItemType = market, Side = side, Status = WagerItemStatus.Pending });
+                return wager;
+            }
+            db.Wagers.AddRange(
+                Bet(WagerType.Straight, WagerStatus.Pending, 110m, 100m, (WagerItemType.Spread, WagerSide.Home)),
+                Bet(WagerType.Straight, WagerStatus.Pending, 55m, 50m, (WagerItemType.Spread, WagerSide.Away)),
+                Bet(WagerType.Parlay, WagerStatus.Pending, 10m, 26m, (WagerItemType.Spread, WagerSide.Home), (WagerItemType.Total, WagerSide.Over)),
+                Bet(WagerType.Straight, WagerStatus.Lost, 99m, 90m, (WagerItemType.Spread, WagerSide.Away)));
+            await db.SaveChangesAsync();
+        }
+
+        var response = await _client.GetAsync($"/api/agent-reports/position?agentId={agent}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = json.RootElement;
+        root.GetProperty("openBets").GetInt32().Should().Be(3);
+        root.GetProperty("totalRisk").GetDecimal().Should().Be(175m);
+        var game = root.GetProperty("games").EnumerateArray().Single();
+        game.GetProperty("gameId").GetInt32().Should().Be(gameId);
+        var markets = game.GetProperty("periods").EnumerateArray().Single().GetProperty("markets").EnumerateArray().ToList();
+        markets.Should().HaveCount(2);
+        var spread = markets[0].GetProperty("sides").EnumerateArray().ToList();
+        // Away then home: home's straight risks 110 to win 100, away's 55 to win 50.
+        spread[0].GetProperty("straightRisk").GetDecimal().Should().Be(55m);
+        spread[0].GetProperty("agentIfWins").GetDecimal().Should().Be(60m);
+        spread[1].GetProperty("straightToWin").GetDecimal().Should().Be(100m);
+        spread[1].GetProperty("agentIfWins").GetDecimal().Should().Be(-45m);
+        spread[1].GetProperty("parlayLegs").GetInt32().Should().Be(1);
+        markets[1].GetProperty("sides").EnumerateArray().First().GetProperty("parlayLegs").GetInt32().Should().Be(1);
     }
 }
