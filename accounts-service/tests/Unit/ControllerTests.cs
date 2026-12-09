@@ -764,11 +764,25 @@ public class TransactionsControllerTests
     public async Task GetCustomerTransactions_ChecksTheCustomer()
     {
         _access.CanAccessCustomerAsync(Arg.Any<CogPrincipal>(), 20, Arg.Any<CancellationToken>()).Returns(false);
-        _transactions.GetTransactionsAsync(10, 1, 25, default)
+        _transactions.GetTransactionsAsync(10, TransactionListFilter.All, 1, 25, default)
             .Returns(Result<PagedResult<TransactionResponse>>.Success(new PagedResult<TransactionResponse>()));
 
         (await _sut.GetCustomerTransactions(20)).StatusOf().Should().Be(403);
         (await _sut.GetCustomerTransactions(10)).StatusOf().Should().Be(200);
+    }
+
+    [Fact]
+    public async Task GetCustomerTransactions_PassesTheFilterAndRefusesABadPeriod()
+    {
+        var from = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.Zero);
+        var to   = from.AddDays(7);
+        _transactions.GetTransactionsAsync(10, new TransactionListFilter(from, to, true), 1, 25, default)
+            .Returns(Result<PagedResult<TransactionResponse>>.Success(new PagedResult<TransactionResponse>()));
+        _transactions.GetTransactionsAsync(10, new TransactionListFilter(to, from, false), 1, 25, default)
+            .Returns(Result<PagedResult<TransactionResponse>>.Failure("'to' must be after 'from'.", "INVALID_REQUEST"));
+
+        (await _sut.GetCustomerTransactions(10, from, to, excludeWagers: true)).StatusOf().Should().Be(200);
+        (await _sut.GetCustomerTransactions(10, to, from)).StatusOf().Should().Be(400);
     }
 
     [Theory]

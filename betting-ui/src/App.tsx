@@ -12,6 +12,7 @@ import { WagerConfirmationPage } from '@/pages/WagerConfirmationPage'
 import { PendingWagersPage } from '@/pages/PendingWagersPage'
 import { MyBetsPage } from '@/pages/MyBetsPage'
 import { AccountPage } from '@/pages/AccountPage'
+import { ActivityPage } from '@/pages/ActivityPage'
 import { GamesManagerPage } from '@/pages/admin/GamesManagerPage'
 import { GameDetailPage } from '@/pages/admin/GameDetailPage'
 import { SportsManagerPage } from '@/pages/admin/SportsManagerPage'
@@ -48,6 +49,7 @@ export default function App(): React.ReactElement {
           <Route path="/wagers/pending" element={<PendingWagersPage />} />
           <Route path="/bets" element={<MyBetsPage />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/account/activity" element={<ActivityPage />} />
           <Route path="/shades" element={<ShadesPage />} />
           <Route path="/admin/games" element={<GamesManagerPage />} />
           <Route path="/admin/games/:gameId" element={<GameDetailPage />} />

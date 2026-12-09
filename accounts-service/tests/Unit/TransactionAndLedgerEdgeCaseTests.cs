@@ -207,7 +207,7 @@ public class TransactionServiceEdgeCaseTests : MoneyPathTestBase
         await Task.Delay(5);
         await _sut.CreateTransactionAsync(Line(1, TransactionCode.Credit, 2m), CancellationToken.None);
 
-        var result = await _sut.GetTransactionsAsync(1, page: -3, pageSize: 1_000, CancellationToken.None);
+        var result = await _sut.GetTransactionsAsync(1, TransactionListFilter.All, page: -3, pageSize: 1_000, CancellationToken.None);
 
         result.Value!.Page.Should().Be(1);
         result.Value.PageSize.Should().Be(200);

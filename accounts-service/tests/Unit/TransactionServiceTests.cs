@@ -160,7 +160,7 @@ public class TransactionServiceTests : IDisposable
             }, CancellationToken.None);
         }
 
-        var result = await _sut.GetTransactionsAsync(1, page: 1, pageSize: 3, CancellationToken.None);
+        var result = await _sut.GetTransactionsAsync(1, TransactionListFilter.All, page: 1, pageSize: 3, CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.Items.Should().HaveCount(3);
@@ -240,6 +240,64 @@ public class TransactionServiceTests : IDisposable
             { CustomerId = 1, Code = TransactionCode.Debit, Type = TransactionType.Cash, Amount = 1400m }, default);
 
         result.IsSuccess.Should().BeTrue("credit limit 1000 + figure 500 = 1500 available");
+    }
+
+    private void SeedDated(int id, TransactionType type, DateTime whenUtc, int customerId = 1)
+    {
+        _db.CustomerTransactions.Add(new CustomerTransaction
+        {
+            Id = id, CustomerId = customerId, AgentId = 1, Code = TransactionCode.Credit, Type = type,
+            Amount = id, EnteredBy = "seed", TransactionDate = whenUtc
+        });
+        _db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task GetTransactions_NarrowsToThePeriod_FromInclusiveToExclusive()
+    {
+        var monday = new DateTime(2026, 12, 7, 5, 0, 0, DateTimeKind.Utc);
+        SeedDated(101, TransactionType.Cash, monday.AddSeconds(-1));
+        SeedDated(102, TransactionType.Cash, monday);
+        SeedDated(103, TransactionType.Cash, monday.AddDays(3));
+        SeedDated(104, TransactionType.Cash, monday.AddDays(7));
+
+        // The bounds arrive with the player's offset; they compare as instants.
+        var from = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.FromHours(-5));
+        var result = await _sut.GetTransactionsAsync(
+            1, new TransactionListFilter(from, from.AddDays(7)), 1, 25, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.Items.Select(t => t.Id).Should().Equal(103, 102);
+        result.Value.TotalCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetTransactions_ExcludingWagers_KeepsDepositsAndAdjustments()
+    {
+        var day = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+        SeedDated(201, TransactionType.WagerSettlement, day);
+        SeedDated(202, TransactionType.Wire, day.AddHours(1));
+        SeedDated(203, TransactionType.CreditAdjustment, day.AddHours(2));
+        SeedDated(204, TransactionType.WagerSettlement, day.AddHours(3));
+
+        var nonWager = await _sut.GetTransactionsAsync(
+            1, new TransactionListFilter(ExcludeWagers: true), 1, 25, CancellationToken.None);
+        var all = await _sut.GetTransactionsAsync(1, TransactionListFilter.All, 1, 25, CancellationToken.None);
+
+        nonWager.Value!.Items.Select(t => t.Id).Should().Equal(203, 202);
+        all.Value!.Items.Select(t => t.Id).Should().Equal(204, 203, 202, 201);
+    }
+
+    [Fact]
+    public async Task GetTransactions_WithAnEmptyPeriod_IsRefused()
+    {
+        var at = DateTimeOffset.UtcNow;
+
+        var result = await _sut.GetTransactionsAsync(
+            1, new TransactionListFilter(at, at), 1, 25, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorCode.Should().Be("INVALID_REQUEST");
     }
 
     public void Dispose() => _db.Dispose();

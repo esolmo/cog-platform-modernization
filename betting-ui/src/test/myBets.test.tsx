@@ -199,6 +199,84 @@ describe('MyBetsPage, settled bets', () => {
   })
 })
 
+describe('MyBetsPage, report periods', () => {
+  const graded = (month: number, day: number): string => new Date(2026, month, day, 12).toISOString()
+
+  it("narrows the open bets to today's or this week's, from a link or a button", async () => {
+    api.getWagersByCustomer.mockResolvedValue(paged([]))
+    renderBets('/bets?range=today')
+
+    expect(await screen.findByText('You placed no bets still open today.')).toBeInTheDocument()
+    expect(api.getWagersByCustomer).toHaveBeenCalledWith(2, { status: 'open', from: new Date(2026, 11, 9), pageSize: 200 })
+    expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true')
+
+    await userEvent.click(screen.getByRole('button', { name: 'This week' }))
+    expect(await screen.findByText('You placed no bets still open this week.')).toBeInTheDocument()
+    expect(api.getWagersByCustomer).toHaveBeenLastCalledWith(2, { status: 'open', from: new Date(2026, 11, 7), pageSize: 200 })
+
+    await userEvent.click(screen.getByRole('button', { name: 'All' }))
+    expect(await screen.findByText('You have no open bets.')).toBeInTheDocument()
+    expect(api.getWagersByCustomer).toHaveBeenLastCalledWith(2, { status: 'open', pageSize: 200 })
+  })
+
+  it('ignores a period the open bets do not offer', async () => {
+    api.getWagersByCustomer.mockResolvedValue(paged([]))
+    renderBets('/bets?range=90d')
+
+    expect(await screen.findByText('You have no open bets.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('shows the last four weeks of settled bets week by week, newest first, then the bets', async () => {
+    api.getWagersByCustomer.mockResolvedValue(paged([
+      wager({ id: 31, status: 'Won', actualPayout: 210, gradedAt: graded(11, 8) }),
+      wager({ id: 32, status: 'Lost', actualPayout: 0, riskAmount: 40, gradedAt: graded(10, 24) }),
+      wager({ id: 33, status: 'Lost', actualPayout: 0, riskAmount: 25, gradedAt: graded(10, 16) }),
+    ]))
+    renderBets('/bets?view=settled&range=4w')
+
+    const table = await screen.findByRole('table', { name: 'Weekly figures' })
+    expect(api.getWagersByCustomer).toHaveBeenCalledWith(2, { status: 'settled', from: new Date(2026, 10, 16), pageSize: 200 })
+    const rows = within(table).getAllByRole('row').slice(1).map((row) => row.textContent)
+    expect(rows).toEqual([
+      'Dec 7 – Dec 131+$100.00',
+      'Nov 30 – Dec 60$0.00',
+      'Nov 23 – Nov 291-$40.00',
+      'Nov 16 – Nov 221-$25.00',
+      'Last 4 weeks3+$35.00',
+    ])
+    expect(screen.getByTestId('stretch-net')).toHaveTextContent('+$35.00')
+    expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Bet #31', 'Bet #32', 'Bet #33'])
+    expect(screen.getByRole('button', { name: 'Last 4 weeks' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByTestId('week-label')).not.toBeInTheDocument()
+  })
+
+  it('reaches back 90 days, says when nothing was settled and when the list is cut short', async () => {
+    api.getWagersByCustomer.mockResolvedValue(paged([]))
+    renderBets('/bets?view=settled')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Last 90 days' }))
+    expect(await screen.findByText('No bets were settled in this period.')).toBeInTheDocument()
+    expect(api.getWagersByCustomer).toHaveBeenLastCalledWith(2, { status: 'settled', from: new Date(2026, 8, 11), pageSize: 200 })
+    expect(within(screen.getByRole('table', { name: 'Weekly figures' })).getAllByRole('row')).toHaveLength(16)
+
+    api.getWagersByCustomer.mockResolvedValue(paged([wager({ status: 'Won', actualPayout: 210, gradedAt: graded(11, 8) })], { totalCount: 900 }))
+    await userEvent.click(screen.getByRole('button', { name: 'Last 4 weeks' }))
+    expect(await screen.findByText(/the figures count the latest 1\./)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'This week' }))
+    expect(await screen.findByTestId('week-label')).toHaveTextContent('This week')
+  })
+
+  it('reports a failed load of a longer stretch', async () => {
+    api.getWagersByCustomer.mockRejectedValue(httpError(500))
+    renderBets('/bets?view=settled&range=90d')
+
+    expect(screen.getByText('Loading your bets…')).toBeInTheDocument()
+    expect(await screen.findByText('Your bets could not be loaded.')).toBeInTheDocument()
+  })
+})
+
 describe('WagerTicket', () => {
   it('shows a teaser with its name, the result of each settled play, and a push as nothing won', () => {
     render(<WagerTicket wager={wager({

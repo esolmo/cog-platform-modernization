@@ -12,7 +12,9 @@ public interface ITransactionService
 {
     Task<Result<TransactionResponse>> CreateTransactionAsync(CreateTransactionRequest request, CancellationToken ct);
     Task<BatchTransactionResponse> CreateBatchAsync(BatchCreateTransactionRequest request, CancellationToken ct);
-    Task<Result<PagedResult<TransactionResponse>>> GetTransactionsAsync(int customerId, int page, int pageSize, CancellationToken ct);
+    /// <summary>A customer's transactions, newest first, narrowed by <paramref name="filter"/>.</summary>
+    Task<Result<PagedResult<TransactionResponse>>> GetTransactionsAsync(
+        int customerId, TransactionListFilter filter, int page, int pageSize, CancellationToken ct);
     Task<Result<TransactionResponse>> GetTransactionByIdAsync(int transactionId, CancellationToken ct);
     Task<Result<TransactionResponse>> VerifyTransactionAsync(int transactionId, string verifiedBy, CancellationToken ct);
 }
@@ -151,15 +153,33 @@ public class TransactionService(AccountsDbContext db, ILogger<TransactionService
     }
 
     public async Task<Result<PagedResult<TransactionResponse>>> GetTransactionsAsync(
-        int customerId, int page, int pageSize, CancellationToken ct)
+        int customerId, TransactionListFilter filter, int page, int pageSize, CancellationToken ct)
     {
+        if (filter.Problem is { } problem)
+            return Result<PagedResult<TransactionResponse>>.Failure(problem, "INVALID_REQUEST");
+
         var paging = Cog.ServiceDefaults.Http.PageRequest.Normalize(page, pageSize);
         page = paging.Page; pageSize = paging.PageSize;
 
-        var query = db.CustomerTransactions
+        var filtered = db.CustomerTransactions
             .AsNoTracking()
-            .Where(t => t.CustomerId == customerId)
-            .OrderByDescending(t => t.TransactionDate);
+            .Where(t => t.CustomerId == customerId);
+        if (filter.From is { } from)
+        {
+            var fromUtc = from.UtcDateTime;
+            filtered = filtered.Where(t => t.TransactionDate >= fromUtc);
+        }
+        if (filter.To is { } to)
+        {
+            var toUtc = to.UtcDateTime;
+            filtered = filtered.Where(t => t.TransactionDate < toUtc);
+        }
+        if (filter.ExcludeWagers)
+            filtered = filtered.Where(t => t.Type != TransactionListFilter.WagerType);
+
+        var query = filtered
+            .OrderByDescending(t => t.TransactionDate)
+            .ThenByDescending(t => t.Id);
 
         var total = await query.CountAsync(ct);
         var items = await query

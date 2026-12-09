@@ -73,7 +73,7 @@ Every `{id}` route checks the caller's reach first (403 outside it). Writes need
 | `POST` | `/api/transactions` | Post a credit or debit (the caller's role decides which kinds) |
 | `POST` | `/api/transactions/batch` | 1–200 lines, each reported separately; `stopOnFirstError` optional |
 | `GET` | `/api/transactions/{id}` | One transaction (404 also when it is outside the caller's reach) |
-| `GET` | `/api/transactions/by-customer/{customerId}` | A customer's transactions, newest first (paginated) |
+| `GET` | `/api/transactions/by-customer/{customerId}` | A customer's transactions, newest first (paginated); `from` (inclusive) and `to` (exclusive) narrow them to a period, `excludeWagers=true` leaves out the wager settlements; 400 when `to` is not after `from` |
 | `POST` | `/api/transactions/{id}/verify` | Mark verified (409 if already verified) |
 
 ### Balances

@@ -68,17 +68,28 @@ public class TransactionsController(ITransactionService transactionService, IAcc
         return Ok(result.Value);
     }
 
+    /// <summary>
+    /// A customer's transactions, newest first (legacy All Activity / Non-Wager Actions):
+    /// <paramref name="from"/> (inclusive) and <paramref name="to"/> (exclusive) narrow them to a
+    /// period; <paramref name="excludeWagers"/> leaves out the wager settlements.
+    /// </summary>
     [HttpGet("by-customer/{customerId:int}")]
     public async Task<IActionResult> GetCustomerTransactions(
         int customerId,
-        [FromQuery] int page     = 1,
-        [FromQuery] int pageSize = 25,
-        CancellationToken ct     = default)
+        [FromQuery] DateTimeOffset? from = null,
+        [FromQuery] DateTimeOffset? to   = null,
+        [FromQuery] bool excludeWagers   = false,
+        [FromQuery] int page             = 1,
+        [FromQuery] int pageSize         = 25,
+        CancellationToken ct             = default)
     {
         if (!await access.CanAccessCustomerAsync(Caller, customerId, ct))
             return Forbid();
 
-        var result = await transactionService.GetTransactionsAsync(customerId, page, pageSize, ct);
+        var result = await transactionService.GetTransactionsAsync(
+            customerId, new TransactionListFilter(from, to, excludeWagers), page, pageSize, ct);
+        if (!result.IsSuccess)
+            return BadRequest(new { result.Error, result.ErrorCode });
         return Ok(result.Value);
     }
 

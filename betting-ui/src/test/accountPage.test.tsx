@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { AccountPage } from '@/pages/AccountPage'
 import { accountsApi } from '@/api/accountsApi'
 import { bettingApi } from '@/api/bettingApi'
@@ -60,7 +60,26 @@ describe('AccountPage', () => {
       status: 'settled', from: new Date(2026, 11, 7), to: new Date(2026, 11, 14), pageSize: 200,
     })
     expect(screen.queryByTestId('account-free-play')).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: "This week's settled bets" })).toHaveAttribute('href', '/bets?view=settled')
+  })
+
+  it('lists the reports, each linking to its page and period', async () => {
+    renderAccount()
+
+    const reporting = await screen.findByRole('region', { name: 'Reporting' })
+    const links = within(reporting).getAllByRole('link').map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])
+    expect(links).toEqual([
+      ['All activity: This week', '/account/activity?range=week'],
+      ['All activity: Last 4 weeks', '/account/activity?range=4w'],
+      ['All activity: Last 90 days', '/account/activity?range=90d'],
+      ['Non-wager actions: Last 4 weeks', '/account/activity?kind=non-wager&range=4w'],
+      ['Non-wager actions: Last 90 days', '/account/activity?kind=non-wager&range=90d'],
+      ['Pending wagers: Today', '/bets?range=today'],
+      ['Pending wagers: This week', '/bets?range=week'],
+      ['Pending wagers: All pending', '/bets'],
+      ['Graded wagers: This week', '/bets?view=settled'],
+      ['Graded wagers: Last 4 weeks', '/bets?view=settled&range=4w'],
+      ['Graded wagers: Last 90 days', '/bets?view=settled&range=90d'],
+    ])
   })
 
   it('shows free play when there is some, and one open bet in the singular', async () => {

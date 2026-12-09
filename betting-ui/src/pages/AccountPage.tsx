@@ -59,11 +59,74 @@ function PlayerAccountDetails({ customerId }: { customerId: number }): React.Rea
           </dl>
         </>
       )}
-      <p className="text-sm">
-        <Link to="/bets" className="text-indigo-700 hover:underline">Open bets</Link>
-        {' · '}
-        <Link to="/bets?view=settled" className="text-indigo-700 hover:underline">This week&apos;s settled bets</Link>
-      </p>
+      <Reporting />
     </div>
+  )
+}
+
+interface Report {
+  label: string
+  links: { text: string; to: string }[]
+}
+
+/** The account page's reports, as the legacy AlDetails "Reporting" box lists them. */
+const REPORTS: Report[] = [
+  {
+    label: 'All activity',
+    links: [
+      { text: 'This week', to: '/account/activity?range=week' },
+      { text: 'Last 4 weeks', to: '/account/activity?range=4w' },
+      { text: 'Last 90 days', to: '/account/activity?range=90d' },
+    ],
+  },
+  {
+    label: 'Non-wager actions',
+    links: [
+      { text: 'Last 4 weeks', to: '/account/activity?kind=non-wager&range=4w' },
+      { text: 'Last 90 days', to: '/account/activity?kind=non-wager&range=90d' },
+    ],
+  },
+  {
+    label: 'Pending wagers',
+    links: [
+      { text: 'Today', to: '/bets?range=today' },
+      { text: 'This week', to: '/bets?range=week' },
+      { text: 'All pending', to: '/bets' },
+    ],
+  },
+  {
+    label: 'Graded wagers',
+    links: [
+      { text: 'This week', to: '/bets?view=settled' },
+      { text: 'Last 4 weeks', to: '/bets?view=settled&range=4w' },
+      { text: 'Last 90 days', to: '/bets?view=settled&range=90d' },
+    ],
+  },
+]
+
+function Reporting(): React.ReactElement {
+  return (
+    <section aria-labelledby="reporting-heading" className="rounded-xl bg-white ring-1 ring-slate-200">
+      <h2 id="reporting-heading" className="rounded-t-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Reporting</h2>
+      <dl className="divide-y divide-slate-100">
+        {REPORTS.map((report) => (
+          <div key={report.label} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+            <dt className="w-40 text-sm font-medium text-slate-700">{report.label}</dt>
+            <dd className="flex flex-wrap gap-2">
+              {report.links.map((link) => (
+                <Link
+                  key={link.to}
+                  to={link.to}
+                  aria-label={`${report.label}: ${link.text}`}
+                  className="rounded-md bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-900 hover:text-white"
+                >
+                  {link.text}
+                </Link>
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }
