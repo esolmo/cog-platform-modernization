@@ -49,6 +49,15 @@ the type. Above the board a player sees its straight maximums (**Max wager · Sp
 three. A maximum of 0 (no limit) is not shown. betting-service still enforces every limit when
 the bet is quoted.
 
+**Several straights at once** (the legacy board's amount box on every line and its "Your Current
+Wagers" page): on Straight, each pick on the slip has its own **Risk** amount. A single straight is
+confirmed as before. Two or more go to a confirmation (`StraightBetsConfirmation`) that quotes
+each pick as its own straight and lists each bet's risk and to-win with the totals; **Place N Bets**
+sends them one by one, each with its own idempotency key (betting-service takes one play per
+straight). If one is refused, the bets already placed leave the slip and the page says which one
+stopped and why; pressing again places only the rest, with the same keys, so none is placed
+twice. The board then says "3 bets placed: #55, #56, #57". The staff slip page works the same way.
+
 **My Bets** (`/bets`, players only) replaces the legacy pending list (`AlICPlayerPending.asp`)
 and daily figures (`AlDailyFigure.asp`):
 

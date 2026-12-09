@@ -9,22 +9,31 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { bettingApi } from '@/api/bettingApi'
 import { customerLookupError } from '@/lib/customerLookup'
 import { formatDraftLeg } from '@/lib/formatWagerLeg'
+import { money } from '@/lib/money'
 import { PLACEABLE_WAGER_TYPES, WAGER_TYPE_LABELS } from '@/lib/wagerTypes'
 import type { CustomerSummary, Teaser } from '@/types/betting'
 import { useAuthStore } from '@/stores/authStore'
 import { useWagerDraftStore } from '@/stores/wagerDraftStore'
 
+/** The most one wager may risk, whatever the customer's own limits (the server checks those). */
+const MAX_RISK = 100_000
+
 const schema = z
   .object({
     // Staff and agents name the customer; a player (customer login) always wagers for itself.
     customer: z.string().trim().max(100, 'That is not a customer login').optional(),
-    riskAmount: z.coerce
-      .number()
-      .positive('Amount must be positive')
-      .max(100_000, 'Amount exceeds maximum'),
+    // Straights take an amount per pick instead (the draft's stakes).
+    riskAmount: z.preprocess(
+      (value) => (value === '' || value === undefined || Number.isNaN(value) ? undefined : value),
+      z.coerce.number().positive('Amount must be positive').max(MAX_RISK, 'Amount exceeds maximum').optional(),
+    ),
     wagerType: z.enum(PLACEABLE_WAGER_TYPES),
     teaserId: z.coerce.number().optional(),
     continueOnPush: z.boolean().optional(),
+  })
+  .refine((values) => values.wagerType === 'Straight' || values.riskAmount !== undefined, {
+    message: 'Amount must be positive',
+    path: ['riskAmount'],
   })
   .refine((values) => values.wagerType !== 'Teaser' || (values.teaserId ?? 0) > 0, {
     message: 'Choose the teaser to place.',
@@ -32,6 +41,13 @@ const schema = z
   })
 
 type FormValues = z.infer<typeof schema>
+
+/** Why a straight's amount cannot be bet, or null when it can. */
+function stakeError(text: string | undefined): string | null {
+  const amount = Number(text ?? '')
+  if (text === undefined || text.trim() === '' || !(amount > 0)) return 'Enter an amount'
+  return amount > MAX_RISK ? 'Amount exceeds maximum' : null
+}
 
 /** One cache entry per text typed, shared by the lookup shown and the one made on submit. */
 function customerQuery(text: string): {
@@ -67,7 +83,7 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
   const playerCustomerId = useAuthStore((state) => state.customerId)
   const playerLoginName = useAuthStore((state) => state.loginName)
   const isPlayer = playerCustomerId !== null
-  const { items, wagerType: draftWagerType, setCustomer, setRiskAmount, setWagerType, setTeaserId, setContinueOnPush, removeItem } =
+  const { items, stakes, setStake, wagerType: draftWagerType, setCustomer, setRiskAmount, setWagerType, setTeaserId, setContinueOnPush, removeItem } =
     useWagerDraftStore()
   // Coming back from the confirmation keeps what was chosen.
   const draft = useWagerDraftStore.getState()
@@ -94,6 +110,10 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
     if (isPanel) setValue('wagerType', draftWagerType, { shouldValidate: false })
   }, [isPanel, draftWagerType, setValue])
   const wagerType = watch('wagerType')
+  const isStraight = wagerType === 'Straight'
+  // Straights: the picks whose amount is missing or too much, by game period.
+  const [stakeErrors, setStakeErrors] = useState<Record<number, string>>({})
+  const totalStake = items.reduce((sum, item) => sum + (stakeError(stakes[item.gamePeriodId]) === null ? Number(stakes[item.gamePeriodId]) : 0), 0)
   // The customer is opened when the field is left (legacy BetMaker "open customer").
   const [openedText, setOpenedText] = useState<string | null>(null)
   const opened = useQuery({ ...customerQuery(openedText ?? ''), enabled: openedText !== null })
@@ -118,6 +138,16 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
           : 'Pick a teaser'
 
   const onSubmit = async (values: FormValues): Promise<void> => {
+    if (values.wagerType === 'Straight') {
+      const missing = Object.fromEntries(
+        items.flatMap((item) => {
+          const error = stakeError(stakes[item.gamePeriodId])
+          return error === null ? [] : [[item.gamePeriodId, error] as const]
+        }),
+      )
+      setStakeErrors(missing)
+      if (Object.keys(missing).length > 0) return
+    }
     if (values.wagerType === 'Teaser' && items.some((i) => i.itemType !== 'Spread' && i.itemType !== 'Total')) {
       setError('wagerType', { message: 'Only spread and total plays can be teased.' })
       return
@@ -144,7 +174,13 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
       }
       setCustomer(customer.id, customer.loginName)
     }
-    setRiskAmount(String(values.riskAmount))
+    // One straight is confirmed as before; several go to the confirmation as one bet each.
+    const onlyPick = items.length === 1 ? items[0] : undefined
+    setRiskAmount(
+      values.wagerType !== 'Straight'
+        ? String(values.riskAmount)
+        : onlyPick === undefined ? '' : String(Number(stakes[onlyPick.gamePeriodId])),
+    )
     setWagerType(values.wagerType)
     setTeaserId(values.wagerType === 'Teaser' ? (values.teaserId ?? null) : null)
     // An action reverse always continues; the server records it so.
@@ -157,7 +193,8 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
       <div className={isPanel ? 'mb-4 space-y-2' : 'mb-6 space-y-2'}>
         {!isPanel && <h2 className="text-sm font-semibold uppercase text-gray-500">Selected Plays</h2>}
         {items.map((item) => (
-          <div key={item.gamePeriodId} className="flex items-center justify-between rounded border border-gray-200 bg-white px-4 py-2 text-sm">
+          <div key={item.gamePeriodId} className="rounded border border-gray-200 bg-white px-4 py-2 text-sm">
+          <div className="flex items-center justify-between">
             <div>
               <span className="font-medium">{formatDraftLeg(item)}</span>
               <span className="ml-2 text-gray-500">{item.itemType === 'MoneyLine' ? 'Moneyline' : item.itemType}</span>
@@ -172,7 +209,34 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
               Remove
             </button>
           </div>
+          {isStraight && (
+            <div className="mt-2">
+              <div className="flex items-center gap-2">
+                <span aria-hidden="true" className="text-xs text-gray-600">Risk ($)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  inputMode="decimal"
+                  aria-label={`Risk on ${formatDraftLeg(item)}`}
+                  value={stakes[item.gamePeriodId] ?? ''}
+                  onChange={(event) => setStake(item.gamePeriodId, event.target.value)}
+                  className="block w-28 rounded-md border border-gray-300 bg-white px-2 py-1 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+              {stakeErrors[item.gamePeriodId] && (
+                <p className="mt-1 text-xs text-red-600">{stakeErrors[item.gamePeriodId]}</p>
+              )}
+            </div>
+          )}
+          </div>
         ))}
+        {isStraight && items.length > 1 && (
+          <p className="flex justify-between text-xs text-gray-600" data-testid="straight-total">
+            <span>{items.length} bets, one per pick</span>
+            <span>Total risk {money(totalStake)}</span>
+          </p>
+        )}
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -261,6 +325,7 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
           </p>
         )}
 
+        {!isStraight && (
         <div>
           <label htmlFor="riskAmount" className="block text-sm font-medium text-gray-700">Risk Amount ($)</label>
           <input
@@ -272,12 +337,15 @@ export function WagerSlip({ variant = 'page' }: WagerSlipProps): React.ReactElem
           />
           {errors.riskAmount && <p className="mt-1 text-xs text-red-600">{errors.riskAmount.message}</p>}
         </div>
+        )}
 
         <button
           type="submit"
           className="w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
         >
-          {isPanel ? 'Review Bet' : 'Review Wager'}
+          {isStraight && items.length > 1
+            ? `Review ${items.length} ${isPanel ? 'Bets' : 'Wagers'}`
+            : isPanel ? 'Review Bet' : 'Review Wager'}
         </button>
       </form>
     </div>
